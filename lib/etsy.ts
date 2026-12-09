@@ -137,11 +137,13 @@ export async function searchTaxonomy(query: string, limit = 60) {
  */
 function taxonomyScore(path: string) {
   if (/craft supplies/i.test(path)) return -1
+  if (/advent|wall calendar|desk calendar|stickers?|journals?$/i.test(path)) return -1
   let score = 0
-  if (/paper & party supplies/i.test(path)) score += 3
-  if (/calendars? & planners?/i.test(path)) score += 4
-  if (/planners?$/i.test(path)) score += 3
-  if (/templates?$/i.test(path)) score += 1
+  if (/design & templates/i.test(path)) score += 6
+  if (/paper & party supplies/i.test(path)) score += 2
+  if (/planners?/i.test(path)) score += 3
+  if (/templates?$/i.test(path)) score += 2
+  if (/calendars? & planners?/i.test(path)) score += 1
   return score
 }
 
