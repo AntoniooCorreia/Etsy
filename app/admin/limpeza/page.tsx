@@ -129,8 +129,8 @@ export default async function Cleanup({ searchParams }: { searchParams: Promise<
       )}
 
       <div className="kpis">
-        <div className="kpi"><span>Anúncios ativos</span><b>{rows.length.toLocaleString('pt-PT')}</b><small>analisados {ago(state.last_inventory_sync ?? null)}</small></div>
-        <Link className="kpi" href="?tab=cut"><span>A cortar</span><b>{cutCount}</b><small>{settings.mode === 'auto' ? 'renovação desligada em lotes' : 'à espera de decisão'}</small></Link>
+        <div className="kpi"><span>Anúncios ativos</span><b>{rows.length.toLocaleString('pt-PT')}</b><small>analisados {ago(state.last_inventory_sync ?? null)} · todos os dias às 06:00</small></div>
+        <Link className="kpi" href="?tab=cut"><span>A cortar</span><b>{cutCount}</b><small>{settings.mode === 'auto' ? 'cortados na análise diária (06:00)' : 'à espera de decisão'}</small></Link>
         <Link className="kpi" href="?tab=off"><span>Já cortados</span><b>{offCount}</b><small>saem no fim do período</small></Link>
         <div className="kpi"><span>Poupança / ano</span><b>${saving.toFixed(0)}</b><small>3 renovações × $0.20 por anúncio</small></div>
       </div>
@@ -180,7 +180,7 @@ export default async function Cleanup({ searchParams }: { searchParams: Promise<
               <label>
                 Modo
                 <select name="mode" defaultValue={settings.mode}>
-                  <option value="auto">Automático: desliga a renovação sozinho</option>
+                  <option value="auto">Automático: todos os dias às 06:00 desliga a renovação</option>
                   <option value="report">Só relatório: eu decido</option>
                   <option value="off">Desligado</option>
                 </select>

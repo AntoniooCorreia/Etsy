@@ -9,7 +9,7 @@ import { DEFAULT_PRUNE, LEVELS, scoreListing, shopBaseline, type Level, type Pru
  * - Lê as vendas (transações) para saber quanto cada anúncio vendeu.
  * - Guarda uma fotografia diária das views, para calcular as views dos últimos 30 dias.
  * - Pontua cada anúncio (lib/prune-score.ts) e decide: cortar / vigiar / manter / protegido.
- * - Em modo automático, "cortar" = DESLIGAR A RENOVAÇÃO AUTOMÁTICA. O anúncio fica no ar até ao fim
+ * - Todos os dias, em modo automático, desliga a renovação de TODOS os candidatos. "Cortar" = DESLIGAR A RENOVAÇÃO AUTOMÁTICA. O anúncio fica no ar até ao fim
  *   do período que já pagaste e depois expira sozinho, sem custo. Nada é apagado e tudo se reverte.
  *   Se um anúncio cortado por nós voltar a merecer (ex.: vende), a renovação é religada.
  */
@@ -348,7 +348,7 @@ async function applyActions(rows: InventoryRow[], s: PruneSettings, unlimited = 
 /* ------------------------------------------------------------------ ciclo */
 
 /**
- * Corre no cron (a cada 10 min); o trabalho pesado só de 6 em 6 horas, salvo `force`.
+ * Corre no cron (a cada 10 min); a análise e os cortes só uma vez por dia (a partir das 06:00), salvo `force`.
  * Só age no Etsy se as vendas foram lidas com sucesso: sem vendas, não há decisão segura.
  */
 export async function runPruner({ force = false, cutAll = false } = {}) {
@@ -357,7 +357,9 @@ export async function runPruner({ force = false, cutAll = false } = {}) {
   const s = await getPruneSettings()
   if (s.mode === 'off' && !cutAll) return { skipped: 'Desligado' }
   const st = await getPrunerState()
-  const due = !st.last_inventory_sync || Date.now() - new Date(st.last_inventory_sync).getTime() > 6 * 3600_000
+  // uma vez por dia, na primeira passagem do cron a partir das 06:00 (hora de Lisboa ≈ UTC)
+  const lastDay = st.last_inventory_sync?.slice(0, 10)
+  const due = !lastDay || (lastDay < today() && new Date().getUTCHours() >= 6)
   if (!force && !cutAll && !due) return { skipped: 'Ainda não é hora' }
 
   const shopId = await etsyShopId()

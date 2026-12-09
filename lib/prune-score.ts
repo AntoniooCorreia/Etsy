@@ -50,7 +50,7 @@ export const DEFAULT_PRUNE: PruneSettings = {
   level: 'equilibrado',
   minAgeDays: 120,
   protectFavorites: 10,
-  dailyCap: 150,
+  dailyCap: 2000, // na prática sem limite: corta todos os candidatos de cada dia
   periodDays: 120,
   renewFee: 0.2,
 }
