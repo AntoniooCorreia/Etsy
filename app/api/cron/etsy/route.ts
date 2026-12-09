@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { isCronRequest } from '@/lib/auth'
-import { etsyStatus, sendListingToEtsy, defaultTaxonomy } from '@/lib/etsy'
+import { etsyStatus, sendListingToEtsy, resolveTaxonomy } from '@/lib/etsy'
 import { listListings } from '@/lib/listings'
 
 export const runtime = 'nodejs'
@@ -13,7 +13,7 @@ export const maxDuration = 300
 export async function GET(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const status = await etsyStatus()
-  if (!status.connected || !(await defaultTaxonomy())) {
+  if (!status.connected || !(await resolveTaxonomy())) {
     return NextResponse.json({ skipped: 'Etsy não ligado ou sem categoria' })
   }
   const ready = await listListings('ready')

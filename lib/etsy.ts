@@ -115,7 +115,7 @@ export async function etsyStatus() {
 
 type TaxNode = { id: number; name: string; children?: TaxNode[] }
 
-export async function searchTaxonomy(query: string) {
+export async function searchTaxonomy(query: string, limit = 60) {
   const json = (await etsyFetch('/application/seller-taxonomy/nodes', {}, false)) as { results: TaxNode[] }
   const flat: { id: number; path: string; leaf: boolean }[] = []
   const walk = (nodes: TaxNode[], trail: string[]) => {
@@ -127,7 +127,34 @@ export async function searchTaxonomy(query: string) {
   }
   walk(json.results, [])
   const q = query.trim().toLowerCase()
-  return (q ? flat.filter((n) => n.path.toLowerCase().includes(q)) : flat).slice(0, 60)
+  const list = q ? flat.filter((n) => n.path.toLowerCase().includes(q)) : flat
+  return limit ? list.slice(0, limit) : list
+}
+
+/** Categorias preferidas para folhas de cálculo e templates digitais, por ordem. */
+const PREFERRED_TAXONOMY = [
+  /calendars? & planners?$/i,
+  /\btemplates?$/i,
+  /planners?$/i,
+]
+
+/**
+ * Categoria a usar: a escolhida nas Definições, ou — se não houver —
+ * a melhor que o motor encontrar nas categorias do Etsy (fica guardada).
+ */
+export async function resolveTaxonomy() {
+  const current = await defaultTaxonomy()
+  if (current) return current
+  const all = await searchTaxonomy('', 0)
+  for (const rx of PREFERRED_TAXONOMY) {
+    const hit = all.find((n) => n.leaf && rx.test(n.path))
+    if (hit) {
+      const choice = { id: hit.id, path: hit.path, auto: true }
+      await setSetting('etsy_taxonomy', choice)
+      return choice
+    }
+  }
+  return null
 }
 
 export async function defaultTaxonomy() {
@@ -179,8 +206,8 @@ export async function sendListingToEtsy(listing: Listing) {
   if (!listing.delivery_drive_id && !(listing.sheets_drive_id && listing.xlsx_drive_id)) {
     throw new Error('Anúncio sem ficheiro de entrega (precisa do PDF ou dos links Sheets + xlsx).')
   }
-  const taxonomyId = listing.taxonomy_id ?? (await defaultTaxonomy())?.id
-  if (!taxonomyId) throw new Error('Escolhe a categoria do Etsy nas Definições.')
+  const taxonomyId = listing.taxonomy_id ?? (await resolveTaxonomy())?.id
+  if (!taxonomyId) throw new Error('Não encontrei uma categoria adequada no Etsy — escolhe uma nas Definições.')
 
   await updateListing(listing.id, { status: 'sending', etsy_error: null })
   try {
@@ -260,8 +287,8 @@ export async function createEtsyDraft(product: Product) {
   const tokens = await accessToken()
   if (!tokens.shop_id) throw new Error('shop_id em falta — volta a ligar o Etsy')
   if (!product.file_path) throw new Error('Produto sem ficheiro')
-  const taxonomyId = (await defaultTaxonomy())?.id
-  if (!taxonomyId) throw new Error('Escolhe a categoria do Etsy nas Definições.')
+  const taxonomyId = (await resolveTaxonomy())?.id
+  if (!taxonomyId) throw new Error('Não encontrei uma categoria adequada no Etsy — escolhe uma nas Definições.')
 
   const body = new URLSearchParams({
     quantity: '999',

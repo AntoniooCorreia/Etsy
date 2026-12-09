@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { defaultTaxonomy, etsyStatus } from '@/lib/etsy'
+import { etsyStatus, resolveTaxonomy } from '@/lib/etsy'
 import { listListings, type ListingStatus } from '@/lib/listings'
 import { sendAllReady } from './actions'
 import { Flash, ListingRow } from './ui'
@@ -8,14 +8,15 @@ export const maxDuration = 300
 
 export default async function Overview({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { ok, error } = await searchParams
-  const [all, etsy, tax] = await Promise.all([listListings(), etsyStatus(), defaultTaxonomy().catch(() => null)])
+  const [all, etsy] = await Promise.all([listListings(), etsyStatus()])
+  const tax = etsy.connected ? await resolveTaxonomy().catch(() => null) : null
   const n = (s: ListingStatus) => all.filter((l) => l.status === s).length
   const ready = n('ready')
 
   const setup = [
     { done: etsy.configured, text: 'Chaves da app Etsy na Vercel (ETSY_API_KEY, ETSY_SHARED_SECRET)' },
     { done: etsy.connected, text: etsy.connected ? `Loja ligada${etsy.shop_name ? `: ${etsy.shop_name}` : ''}` : 'Ligar a loja Etsy' },
-    { done: !!tax, text: tax ? `Categoria: ${tax.path}` : 'Escolher a categoria dos anúncios' },
+    { done: !!tax, text: tax ? `Categoria: ${tax.path}` : 'Categoria (escolhida automaticamente ao ligar a loja)' },
   ]
   const setupDone = setup.every((s) => s.done)
 

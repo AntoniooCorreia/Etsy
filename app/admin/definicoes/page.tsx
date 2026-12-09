@@ -1,4 +1,4 @@
-import { defaultTaxonomy, etsyStatus, redirectUri, searchTaxonomy } from '@/lib/etsy'
+import { etsyStatus, redirectUri, resolveTaxonomy, searchTaxonomy } from '@/lib/etsy'
 import { chooseTaxonomy, disconnect } from '../actions'
 import { Flash } from '../ui'
 
@@ -9,7 +9,7 @@ export default async function Settings({
 }) {
   const { ok, error, etsy: etsyParam, q } = await searchParams
   const etsy = await etsyStatus()
-  const tax = await defaultTaxonomy().catch(() => null)
+  const tax = etsy.connected ? await resolveTaxonomy().catch(() => null) : null
 
   let results: { id: number; path: string; leaf: boolean }[] = []
   let taxError: string | null = null
@@ -68,7 +68,7 @@ export default async function Settings({
           {tax && <span className="badge active">{tax.path}</span>}
         </header>
         <div className="body">
-          <p className="muted">Usada em todos os rascunhos (pode ser trocada por anúncio). Pesquisa por exemplo “templates” ou “planners”.</p>
+          <p className="muted">O motor escolhe sozinho a categoria mais adequada. Só precisas de mexer aqui se quiseres trocar.</p>
           {!etsy.configured ? (
             <p className="muted">Disponível depois de pores as chaves do Etsy.</p>
           ) : (
