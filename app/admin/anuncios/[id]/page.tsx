@@ -1,3 +1,4 @@
+import { LiveRefresh } from '../../live'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { etsyDescription, etsyEditUrl, etsyTags, etsyTitle } from '@/lib/etsy'
@@ -45,6 +46,7 @@ export default async function ListingDetail({
       </div>
 
       <Flash ok={ok} error={error} />
+      <LiveRefresh active={l.status === 'sending'} />
       {l.etsy_error && l.status === 'failed' && <div className="error-box" style={{ marginBottom: 16 }}>{l.etsy_error}</div>}
 
       <div className="detail">

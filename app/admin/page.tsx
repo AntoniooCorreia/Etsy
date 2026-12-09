@@ -1,3 +1,4 @@
+import { LiveRefresh } from './live'
 import Link from 'next/link'
 import { etsyStatus, resolveTaxonomy } from '@/lib/etsy'
 import { listListings, type ListingStatus } from '@/lib/listings'
@@ -26,16 +27,17 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       <div className="page-head">
         <div>
           <h1>Visão geral</h1>
-          <p>Os produtos chegam à fila todos os dias; daqui seguem como rascunho para o Etsy.</p>
+          <p>Piloto automático: tudo o que entra na fila vai sozinho para rascunho no Etsy (verifica a cada 10 min). Tu só publicas.</p>
         </div>
         <form action={sendAllReady}>
           <Submit className="btn primary" disabled={!ready || !setupDone} pending={`A enviar ${ready}… (~15 s cada)`}>
-            Enviar {ready || ''} para o Etsy
+            Enviar já {ready || ''}
           </Submit>
         </form>
       </div>
 
       <Flash ok={ok} error={error} />
+      <LiveRefresh active={all.some((l) => l.status === 'sending')} />
 
       <div className="kpis">
         <Link className="kpi" href="/admin/anuncios?estado=ready"><span>Na fila</span><b>{ready}</b><small>prontos a enviar</small></Link>
@@ -75,7 +77,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
             <div className="body">
               <ul className="steps">
                 <li className="done"><i>1</i><span>8h40 — pesquisa, produto, imagens e Drive. Entra na fila.</span></li>
-                <li className="done"><i>2</i><span>O motor cria o rascunho no Etsy: texto, tags, 5 imagens e PDF de entrega.</span></li>
+                <li className="done"><i>2</i><span>Em até 10 min o motor cria o rascunho no Etsy: texto, tags, categoria, 5 imagens e PDF de entrega.</span></li>
                 <li className="todo"><i>3</i><span>Tu revês no Etsy e carregas em <b>Publicar</b>.</span></li>
               </ul>
             </div>

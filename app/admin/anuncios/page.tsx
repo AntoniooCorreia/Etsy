@@ -1,3 +1,4 @@
+import { LiveRefresh } from '../live'
 import Link from 'next/link'
 import { listListings, STATUS_LABEL, type ListingStatus } from '@/lib/listings'
 import { sendAllReady, syncAll } from '../actions'
@@ -33,6 +34,7 @@ export default async function Listings({
       </div>
 
       <Flash ok={ok} error={error} />
+      <LiveRefresh active={all.some((l) => l.status === 'sending')} />
 
       <div className="tabs">
         {FILTERS.map((f) => (

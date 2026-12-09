@@ -7,9 +7,14 @@ function safeEqual(a: string, b: string) {
   return ab.length === bb.length && timingSafeEqual(ab, bb)
 }
 
-/** A Vercel envia "Authorization: Bearer <CRON_SECRET>" nas chamadas de cron. */
+/**
+ * Chamadas automáticas autorizadas:
+ * - Vercel Cron envia "Authorization: Bearer <CRON_SECRET>"
+ * - o agendador do Supabase envia "x-sync-token: <SYNC_TOKEN>"
+ */
 export function isCronRequest(req: Request) {
   const secret = env.cronSecret()
-  if (!secret) return false
-  return safeEqual(req.headers.get('authorization') ?? '', `Bearer ${secret}`)
+  if (secret && safeEqual(req.headers.get('authorization') ?? '', `Bearer ${secret}`)) return true
+  const sync = process.env.SYNC_TOKEN
+  return !!sync && safeEqual(req.headers.get('x-sync-token') ?? '', sync)
 }

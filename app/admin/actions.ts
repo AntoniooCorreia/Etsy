@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import { redirect } from 'next/navigation'
 import { setSetting } from '@/lib/db'
 import { disconnectEtsy, sendListingToEtsy, syncListingState } from '@/lib/etsy'
@@ -23,40 +24,35 @@ export async function sendOne(formData: FormData) {
   const id = String(formData.get('id'))
   const listing = await getListing(id)
   if (!listing) go('/admin/anuncios', 'Anúncio não encontrado.', 'error')
-  try {
-    await sendListingToEtsy(listing)
-  } catch (e) {
-    go(`/admin/anuncios/${id}`, `Não foi possível enviar: ${errText(e)}`, 'error')
-  }
+  await updateListing(id, { status: 'sending', etsy_error: null })
+  // corre em segundo plano: a página volta logo e atualiza-se sozinha
+  after(async () => {
+    try {
+      await sendListingToEtsy(listing)
+    } catch {
+      /* o erro fica gravado no anúncio */
+    }
+  })
   revalidatePath('/admin', 'layout')
-  go(`/admin/anuncios/${id}`, 'Rascunho criado no Etsy. Revê e publica lá.')
+  go(`/admin/anuncios/${id}`, 'A criar o rascunho no Etsy…')
 }
 
 export async function sendAllReady() {
   await guard()
   const ready = await listListings('ready')
-  let ok = 0
-  const failed: string[] = []
-  for (const l of ready) {
-    try {
-      await sendListingToEtsy(l)
-      ok++
-    } catch {
-      failed.push(displayName(l))
-    }
-  }
-  // acerta a categoria dos rascunhos que já estão no Etsy
-  for (const d of await listListings('draft')) {
-    try {
-      await syncListingState(d)
-    } catch {
-      /* segue */
-    }
-  }
-  revalidatePath('/admin', 'layout')
   if (!ready.length) go('/admin/anuncios', 'Não há anúncios prontos a enviar.')
-  if (failed.length) go('/admin/anuncios', `${ok} enviados, ${failed.length} falharam: ${failed.join('; ')}`, 'error')
-  go('/admin/anuncios?estado=draft', `${ok} rascunhos criados no Etsy.`)
+  for (const l of ready) await updateListing(l.id, { status: 'sending', etsy_error: null })
+  after(async () => {
+    for (const l of ready) {
+      try {
+        await sendListingToEtsy(l)
+      } catch {
+        /* o erro fica gravado no anúncio */
+      }
+    }
+  })
+  revalidatePath('/admin', 'layout')
+  go('/admin/anuncios', `A enviar ${ready.length} para o Etsy em segundo plano…`)
 }
 
 export async function syncOne(formData: FormData) {
