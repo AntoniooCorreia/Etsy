@@ -11,7 +11,7 @@ import { displayName, fetchDriveFile, driveDownload, sheetsCopy, updateListing, 
  */
 
 const API = 'https://api.etsy.com/v3'
-const SCOPES = 'listings_r listings_w shops_r'
+const SCOPES = 'listings_r listings_w shops_r transactions_r'
 
 type Tokens = { access_token: string; refresh_token: string; expires_at: number; user_id: string; shop_id?: number; shop_name?: string }
 
@@ -92,12 +92,19 @@ async function accessToken(): Promise<Tokens> {
   return merged
 }
 
-async function etsyFetch(path: string, init: RequestInit = {}, auth = true) {
+export async function etsyFetch(path: string, init: RequestInit = {}, auth = true) {
   const headers: Record<string, string> = { 'x-api-key': apiKeyHeader(), ...((init.headers as Record<string, string>) ?? {}) }
   if (auth) headers.Authorization = `Bearer ${(await accessToken()).access_token}`
   const res = await fetch(`${API}${path}`, { ...init, headers, cache: 'no-store' })
   if (!res.ok) throw new Error(`Etsy ${init.method ?? 'GET'} ${path} → ${res.status}: ${(await res.text()).slice(0, 400)}`)
   return res.json()
+}
+
+/** shop_id da loja ligada (lança erro se não estiver ligada). */
+export async function etsyShopId() {
+  const t = await accessToken()
+  if (!t.shop_id) throw new Error('Loja Etsy sem shop_id: liga a loja outra vez.')
+  return t.shop_id
 }
 
 export async function etsyStatus() {

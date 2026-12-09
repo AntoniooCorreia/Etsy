@@ -148,3 +148,37 @@
 
 .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- limpeza da loja ---------- */
+.grid-2.cleanup { grid-template-columns: 1fr; }
+.grid-2.cleanup > div { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+.grid-2.cleanup > div .panel + .panel { margin-top: 0; }
+@media (max-width: 1000px) { .grid-2.cleanup > div { grid-template-columns: 1fr; } }
+.table-wrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--p-muted); padding: 10px 12px; border-bottom: 1px solid var(--p-line); white-space: nowrap; }
+.table td { padding: 10px 12px; border-bottom: 1px solid var(--p-line); vertical-align: top; }
+.table tr:hover td { background: #faf9f5; }
+.table td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.table td small { display: block; color: var(--p-muted); font-size: 11px; margin-top: 3px; font-weight: 500; }
+.table td small.err { color: var(--p-red); }
+.table td.t { min-width: 280px; max-width: 420px; }
+.table td.t a { color: var(--p-ink); font-weight: 650; text-decoration: none; }
+.table td.t a:hover { text-decoration: underline; }
+.scorebar { position: relative; width: 92px; height: 20px; background: #eeece6; border-radius: 6px; overflow: hidden; }
+.scorebar i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; opacity: .85; }
+.scorebar b { position: relative; display: block; text-align: center; font-size: 12px; line-height: 20px; color: var(--p-ink); }
+.btn.sm { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
+.actions.tight { gap: 4px; flex-wrap: nowrap; }
+.levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.level { border: 1px solid var(--p-line); border-radius: 12px; padding: 10px 12px; cursor: pointer; display: flex !important; flex-direction: column; gap: 4px !important; font-weight: 500 !important; }
+.level input { display: none; }
+.level b { font-size: 14px; }
+.level span { font-size: 12px; color: var(--p-muted); line-height: 1.35; }
+.level em { font-style: normal; font-weight: 800; font-size: 13px; color: var(--p-red); }
+.level.on, .level:has(input:checked) { border-color: var(--p-teal); box-shadow: 0 0 0 2px rgba(38, 91, 102, .18); background: #f4f8f7; }
+.form select { border: 1px solid var(--p-line); border-radius: 10px; padding: 10px 12px; font-size: 14px; background: #fff; color: var(--p-ink); }
+.form-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.formula ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.45; }
+.formula code { display: block; margin-top: 4px; background: #f4f2ec; border: 1px solid var(--p-line); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; }
+.formula p { font-size: 13px; margin: 12px 0 0; }

@@ -1,14 +1,28 @@
 import { NextResponse } from 'next/server'
 import { isCronRequest } from '@/lib/auth'
 import { runAutopilot } from '@/lib/autopilot'
+import { runPruner } from '@/lib/pruner'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
 
-/** Envia os anúncios prontos como RASCUNHO e sincroniza estados. Nunca publica. */
+const safe = async <T,>(fn: () => Promise<T>) => {
+  try {
+    return await fn()
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+}
+
+/**
+ * 1. Envia os anúncios prontos como RASCUNHO e sincroniza estados. Nunca publica.
+ * 2. Gestor de limpeza: de 6 em 6 horas analisa a loja e desliga a renovação do que não compensa.
+ */
 export async function GET(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  return NextResponse.json(await runAutopilot())
+  const autopilot = await safe(runAutopilot)
+  const pruner = await safe(() => runPruner())
+  return NextResponse.json({ autopilot, pruner })
 }
 
 export const POST = GET
