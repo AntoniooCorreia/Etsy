@@ -15,7 +15,9 @@
  * 5. Receita esperada R = E × m. Rácio = R / mínimo exigido pelo nível de rigor.
  *    Pontuação 0–100 = 100 × rácio / (rácio + 1)  →  50 = exatamente no limite.
  *
- * Nível de rigor (receita mínima esperada em 4 meses para valer a pena ficar):
+ * Nível "só o que vende" (por defeito): fica quem vendeu nos últimos 12 meses; o resto sai.
+ *
+ * Outros níveis de rigor (receita mínima esperada em 4 meses para valer a pena ficar):
  *   económico   $0.20  (só paga a taxa de renovação)
  *   equilibrado $1.00
  *   agressivo   $3.00
@@ -28,8 +30,9 @@
  * ou marcados à mão.
  */
 
-export type Level = 'economico' | 'equilibrado' | 'agressivo'
+export type Level = 'interesse' | 'economico' | 'equilibrado' | 'agressivo'
 export const LEVELS: Record<Level, { label: string; min: number; hint: string }> = {
+  interesse: { label: 'Só o que vende', min: 1, hint: 'Fica só quem vendeu nos últimos 12 meses. O resto sai.' },
   economico: { label: 'Económico', min: 0.2, hint: 'Só corta o que nem paga os $0.20 da renovação.' },
   equilibrado: { label: 'Equilibrado', min: 1, hint: 'Corta o que não deve render pelo menos $1 em 4 meses.' },
   agressivo: { label: 'Agressivo', min: 3, hint: 'Fica só o que deve render $3+ em 4 meses.' },
@@ -47,7 +50,7 @@ export type PruneSettings = {
 
 export const DEFAULT_PRUNE: PruneSettings = {
   mode: 'auto',
-  level: 'equilibrado',
+  level: 'interesse',
   minAgeDays: 120,
   protectFavorites: 10,
   dailyCap: 2000, // na prática sem limite: corta todos os candidatos de cada dia
@@ -108,10 +111,23 @@ export function scoreListing(x: PruneInput, base: ShopBaseline, s: PruneSettings
 
   const vpd = viewsPerDay < 1 ? viewsPerDay.toFixed(2) : viewsPerDay.toFixed(1)
   const facts = `${x.views} views (${vpd}/dia), ${x.sales} vendas, ${x.favorers} favoritos`
-  const soldRecently = x.last_sale_at && now - new Date(x.last_sale_at).getTime() < 365 * DAY
 
+  const soldRecently = !!x.last_sale_at && now - new Date(x.last_sale_at).getTime() < 365 * DAY
   if (x.protected) return { ...out, decision: 'protected', reason: 'Protegido à mão.' }
   if (ageDays < s.minAgeDays) return { ...out, decision: 'new', reason: `Só tem ${Math.floor(ageDays)} dias: ainda a ganhar tração (mínimo ${s.minAgeDays}).` }
+
+  // Regra "só o que vende": a única prova de interesse é uma venda nos últimos 12 meses.
+  // (Testado no histórico da loja: sem venda num ano, um anúncio rende depois ~$0.65/ano, menos que as renovações.)
+  if (s.level === 'interesse') {
+    if (soldRecently) return { ...out, decision: 'keep', reason: `Vendeu ${x.sales_365}× nos últimos 12 meses (última: ${x.last_sale_at?.slice(0, 10)}).` }
+    return {
+      ...out,
+      decision: 'cut',
+      reason: x.sales
+        ? `Sem vendas há mais de 12 meses (${x.sales} vendas no total, última: ${x.last_sale_at?.slice(0, 10)}). ${facts}.`
+        : `Nunca vendeu. ${facts}.`,
+    }
+  }
   if (soldRecently) return { ...out, decision: 'protected', reason: `Vendeu no último ano (${x.sales_365} vendas em 12 meses).` }
   if (x.favorers >= s.protectFavorites) return { ...out, decision: 'protected', reason: `${x.favorers} favoritos: há procura.` }
 

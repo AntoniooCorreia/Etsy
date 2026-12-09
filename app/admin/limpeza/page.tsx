@@ -208,7 +208,10 @@ export default async function Cleanup({ searchParams }: { searchParams: Promise<
                 <li><b>Pontuação</b> = receita ÷ (receita + mínimo do nível) × 100. Abaixo de 50 corta; 50–70 vigia.</li>
               </ol>
               <p className="muted">
-                Nunca corta: anúncios com menos de {settings.minAgeDays} dias, com venda nos últimos 12 meses, com {settings.protectFavorites}+ favoritos, ou protegidos por ti. Se um anúncio cortado volta a vender, a renovação é religada sozinha.
+                {settings.level === 'interesse'
+                  ? `Regra ativa: só fica quem vendeu nos últimos 12 meses. Nunca corta anúncios com menos de ${settings.minAgeDays} dias nem os que protegeres. A fórmula acima serve só para ordenar.`
+                  : `Nunca corta: anúncios com menos de ${settings.minAgeDays} dias, com venda nos últimos 12 meses, com ${settings.protectFavorites}+ favoritos, ou protegidos por ti.`}{' '}
+                Se um anúncio cortado volta a vender, a renovação é religada sozinha.
               </p>
             </div>
           </section>

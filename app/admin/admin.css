@@ -170,7 +170,7 @@
 .scorebar b { position: relative; display: block; text-align: center; font-size: 12px; line-height: 20px; color: var(--p-ink); }
 .btn.sm { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
 .actions.tight { gap: 4px; flex-wrap: nowrap; }
-.levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.levels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .level { border: 1px solid var(--p-line); border-radius: 12px; padding: 10px 12px; cursor: pointer; display: flex !important; flex-direction: column; gap: 4px !important; font-weight: 500 !important; }
 .level input { display: none; }
 .level b { font-size: 14px; }

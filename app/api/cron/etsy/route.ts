@@ -22,6 +22,8 @@ export async function GET(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   // ?check=1 → só testa o acesso às vendas e recalcula (sem tocar em anúncios)
   if (new URL(req.url).searchParams.get('check') === '1') return NextResponse.json(await safe(checkSales))
+  // ?cutall=1 → mesmo que o botão "Cortar todos agora"
+  if (new URL(req.url).searchParams.get('cutall') === '1') return NextResponse.json(await safe(() => runPruner({ cutAll: true })))
   const autopilot = await safe(runAutopilot)
   const pruner = await safe(() => runPruner())
   return NextResponse.json({ autopilot, pruner })

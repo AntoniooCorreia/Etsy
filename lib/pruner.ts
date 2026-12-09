@@ -262,7 +262,7 @@ export async function analyze(settings?: PruneSettings) {
 
 /** Quantos anúncios cada nível cortaria (para comparar no painel). */
 export function simulateLevels(rows: InventoryRow[], s: PruneSettings, cr: number) {
-  const out: Record<Level, number> = { economico: 0, equilibrado: 0, agressivo: 0 }
+  const out: Record<Level, number> = { interesse: 0, economico: 0, equilibrado: 0, agressivo: 0 }
   for (const level of Object.keys(LEVELS) as Level[]) {
     out[level] = rows.filter((r) => r.state === 'active' && scoreListing(r, { cr }, { ...s, level }).decision === 'cut').length
   }
