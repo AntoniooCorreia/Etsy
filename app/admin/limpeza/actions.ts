@@ -82,3 +82,17 @@ export async function renew(formData: FormData) {
   revalidatePath(PAGE)
   go(on ? 'Renovação religada e anúncio protegido.' : 'Renovação desligada: o anúncio sai no fim do período.')
 }
+
+/** Desliga a renovação de TODOS os candidatos de uma vez (sem limite diário). Só age com vendas lidas. */
+export async function cutAllNow() {
+  await guard()
+  after(async () => {
+    try {
+      await runPruner({ cutAll: true })
+    } catch {
+      /* o estado fica gravado em pruner_state */
+    }
+  })
+  revalidatePath(PAGE)
+  go('A cortar todos os candidatos em segundo plano (~2 min para 800). A página atualiza sozinha.', 'ok', '&live=1&tab=off')
+}

@@ -5,7 +5,7 @@ import { Submit } from '../submit'
 import { etsyStatus } from '@/lib/etsy'
 import { LEVELS, shopBaseline, type Level } from '@/lib/prune-score'
 import { getPruneSettings, getPrunerState, listInventory, simulateLevels, type InventoryRow } from '@/lib/pruner'
-import { protect, renew, runNow, saveSettings } from './actions'
+import { cutAllNow, protect, renew, runNow, saveSettings } from './actions'
 
 export const maxDuration = 300
 
@@ -90,6 +90,7 @@ export default async function Cleanup({ searchParams }: { searchParams: Promise<
   const sim = rows.length ? simulateLevels(rows, settings, base.cr) : null
   const offCount = count('off')
   const cutCount = count('cut')
+  const cutPending = rows.filter((r) => r.decision === 'cut' && r.auto_renew).length
   const saving = (cutCount + offCount) * settings.renewFee * 3
   const running = live === '1' && (!state.last_run || now - new Date(state.last_run).getTime() > 60_000)
 
@@ -102,9 +103,16 @@ export default async function Cleanup({ searchParams }: { searchParams: Promise<
             Corta os anúncios que não pagam a renovação. Cortar = desligar a renovação automática: o anúncio fica até ao fim do período que já pagaste e sai sozinho. Nada é apagado.
           </p>
         </div>
-        <form action={runNow}>
-          <Submit className="btn primary" disabled={!etsy.connected} pending="A pedir análise…">Analisar agora</Submit>
-        </form>
+        <div className="actions">
+          <form action={runNow}>
+            <Submit className="btn" disabled={!etsy.connected} pending="A pedir análise…">Analisar agora</Submit>
+          </form>
+          <form action={cutAllNow}>
+            <Submit className="btn primary" disabled={!etsy.connected || !state.sales_ok || !cutPending} pending="A cortar…">
+              {cutPending ? `Cortar todos agora (${cutPending})` : 'Nada para cortar'}
+            </Submit>
+          </form>
+        </div>
       </div>
 
       <Flash ok={ok} error={error} />
@@ -115,6 +123,7 @@ export default async function Cleanup({ searchParams }: { searchParams: Promise<
         <div className="alert info">
           <b>Falta o acesso às vendas.</b> Sem saber o que cada anúncio vendeu, o gestor não corta nada. Vai a{' '}
           <Link href="/admin/definicoes">Definições</Link>, carrega em <b>Desligar</b> e depois em <b>Ligar loja Etsy</b> (o Etsy vai pedir também &quot;ver transações&quot;).
+          {' '}O botão “Cortar todos agora” fica ativo assim que as vendas forem lidas.
           {state.sales_error && <small style={{ display: 'block', marginTop: 4, opacity: 0.8 }}>{state.sales_error.slice(0, 160)}</small>}
         </div>
       )}

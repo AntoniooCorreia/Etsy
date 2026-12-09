@@ -305,9 +305,9 @@ export async function toggleListing(listingId: number, on: boolean) {
   await log(listingId, on ? 'renew_on' : 'renew_off', 'manual')
 }
 
-async function applyActions(rows: InventoryRow[], s: PruneSettings) {
+async function applyActions(rows: InventoryRow[], s: PruneSettings, unlimited = false) {
   const shopId = await etsyShopId()
-  let budget = Math.max(0, s.dailyCap - (await changesToday()))
+  let budget = unlimited ? Number.MAX_SAFE_INTEGER : Math.max(0, s.dailyCap - (await changesToday()))
   const res = { renewOff: 0, renewOn: 0, errors: 0, capped: false }
   // 1. religar o que cortámos e voltou a valer (vendeu, ganhou favoritos, foi protegido)
   const revive = rows.filter((r) => r.cut_by_us && !r.auto_renew && r.decision && r.decision !== 'cut')
@@ -331,7 +331,7 @@ async function applyActions(rows: InventoryRow[], s: PruneSettings) {
         await db().from('inventory').update({ action_error: (e as Error).message.slice(0, 300) }).eq('listing_id', r.listing_id)
       }
       budget--
-      await sleep(150)
+      await sleep(unlimited ? 110 : 150) // Etsy: máx. 10 pedidos por segundo
     }
   }
   return res
@@ -343,14 +343,14 @@ async function applyActions(rows: InventoryRow[], s: PruneSettings) {
  * Corre no cron (a cada 10 min); o trabalho pesado só de 6 em 6 horas, salvo `force`.
  * Só age no Etsy se as vendas foram lidas com sucesso: sem vendas, não há decisão segura.
  */
-export async function runPruner({ force = false } = {}) {
+export async function runPruner({ force = false, cutAll = false } = {}) {
   const status = await etsyStatus()
   if (!status.connected) return { skipped: 'Etsy não ligado' }
   const s = await getPruneSettings()
-  if (s.mode === 'off') return { skipped: 'Desligado' }
+  if (s.mode === 'off' && !cutAll) return { skipped: 'Desligado' }
   const st = await getPrunerState()
   const due = !st.last_inventory_sync || Date.now() - new Date(st.last_inventory_sync).getTime() > 6 * 3600_000
-  if (!force && !due) return { skipped: 'Ainda não é hora' }
+  if (!force && !cutAll && !due) return { skipped: 'Ainda não é hora' }
 
   const shopId = await etsyShopId()
   const listings = await syncInventory(shopId)
@@ -373,8 +373,9 @@ export async function runPruner({ force = false } = {}) {
   }
 
   let actions: Awaited<ReturnType<typeof applyActions>> | { skipped: string } = { skipped: 'modo relatório' }
-  if (s.mode === 'auto') {
-    actions = salesOk ? await applyActions(rows, s) : { skipped: 'sem acesso às vendas: liga o Etsy outra vez' }
+  if (s.mode === 'auto' || cutAll) {
+    // sem vendas não há decisão segura: nunca age às cegas
+    actions = salesOk ? await applyActions(rows, s, cutAll) : { skipped: 'sem acesso às vendas: liga o Etsy outra vez' }
   }
   const result = {
     listings,
