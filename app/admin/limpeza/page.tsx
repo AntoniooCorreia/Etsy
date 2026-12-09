@@ -195,7 +195,7 @@ export default async function Cleanup({ searchParams }: { searchParams: Promise<
                   <code>p = (vendas + 0,15 × favoritos + 300 × média) ÷ (views + 300)</code>
                 </li>
                 <li><b>Vendas esperadas em 4 meses</b> = views/dia × 120 × p</li>
-                <li><b>Receita esperada</b> = vendas esperadas × (preço − 9,5% − $0,25 de taxas)</li>
+                <li><b>Receita esperada</b> = vendas esperadas × (preço − 9,5% − $0,45 de taxas por venda)</li>
                 <li><b>Pontuação</b> = receita ÷ (receita + mínimo do nível) × 100. Abaixo de 50 corta; 50–70 vigia.</li>
               </ol>
               <p className="muted">

@@ -241,6 +241,7 @@ export async function sendListingToEtsy(listing: Listing) {
         taxonomy_id: String(taxonomyId),
         type: 'download',
         is_supply: 'false',
+        should_auto_renew: 'true', // a API cria com renovação desligada; o gestor de limpeza decide depois
       })
       for (const t of etsyTags(listing.tags)) body.append('tags[]', t)
       const created = (await etsyFetch(`/application/shops/${shop}/listings`, {
@@ -316,6 +317,7 @@ export async function createEtsyDraft(product: Product) {
     taxonomy_id: String(taxonomyId),
     type: 'download',
     is_supply: 'false',
+    should_auto_renew: 'true',
   })
   for (const t of etsyTags(product.tags)) body.append('tags[]', t)
   const listing = (await etsyFetch(`/application/shops/${tokens.shop_id}/listings`, {

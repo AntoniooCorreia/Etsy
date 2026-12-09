@@ -10,7 +10,8 @@
  *      p = (vendas + 0.15 × favoritos + K × CR_loja) / (views + K)
  *    K = 300 views de "peso" da média da loja. Cada favorito conta como 0.15 de venda.
  * 3. Vendas esperadas nos próximos 4 meses: E = views_por_dia × 120 × p
- * 4. O que fica de cada venda depois das taxas do Etsy: m = preço × (1 − 6.5% − 3%) − $0.25
+ * 4. O que fica de cada venda depois das taxas do Etsy: m = preço × (1 − 6.5% − 3%) − $0.25 − $0.20
+ *    (os $0.20 são a renovação automática que o Etsy cobra a cada venda)
  * 5. Receita esperada R = E × m. Rácio = R / mínimo exigido pelo nível de rigor.
  *    Pontuação 0–100 = 100 × rácio / (rácio + 1)  →  50 = exatamente no limite.
  *
@@ -90,7 +91,7 @@ export function shopBaseline(rows: { views: number; sales: number }[]): ShopBase
 }
 
 export function netPerSale(price: number) {
-  return Math.max(0, price * (1 - 0.065 - 0.03) - 0.25)
+  return Math.max(0, price * (1 - 0.065 - 0.03) - 0.25 - 0.2)
 }
 
 export function scoreListing(x: PruneInput, base: ShopBaseline, s: PruneSettings, now = Date.now()): PruneResult {
