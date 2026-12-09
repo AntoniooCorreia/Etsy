@@ -45,6 +45,14 @@ export async function sendAllReady() {
       failed.push(displayName(l))
     }
   }
+  // acerta a categoria dos rascunhos que já estão no Etsy
+  for (const d of await listListings('draft')) {
+    try {
+      await syncListingState(d)
+    } catch {
+      /* segue */
+    }
+  }
   revalidatePath('/admin', 'layout')
   if (!ready.length) go('/admin/anuncios', 'Não há anúncios prontos a enviar.')
   if (failed.length) go('/admin/anuncios', `${ok} enviados, ${failed.length} falharam: ${failed.join('; ')}`, 'error')
@@ -95,7 +103,14 @@ export async function chooseTaxonomy(formData: FormData) {
   const path = String(formData.get('path') ?? '')
   if (!id) go('/admin/definicoes', 'Categoria inválida.', 'error')
   await setSetting('etsy_taxonomy', { id, path })
-  go('/admin/definicoes', `Categoria escolhida: ${path}`)
+  for (const d of await listListings('draft')) {
+    try {
+      await syncListingState(d)
+    } catch {
+      /* segue */
+    }
+  }
+  go('/admin/definicoes', `Categoria escolhida: ${path} (rascunhos atualizados)`)
 }
 
 export async function disconnect() {

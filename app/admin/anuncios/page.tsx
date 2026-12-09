@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { listListings, STATUS_LABEL, type ListingStatus } from '@/lib/listings'
 import { sendAllReady, syncAll } from '../actions'
 import { Flash, ListingRow } from '../ui'
+import { Submit } from '../submit'
 
 export const maxDuration = 300
 
@@ -26,8 +27,8 @@ export default async function Listings({
           <p>Tudo o que entrou na fila e o estado de cada um no Etsy.</p>
         </div>
         <div className="actions">
-          <form action={syncAll}><button className="btn">Atualizar estados</button></form>
-          <form action={sendAllReady}><button className="btn primary" disabled={!count('ready')}>Enviar prontos ({count('ready')})</button></form>
+          <form action={syncAll}><Submit pending="A atualizar…">Atualizar estados</Submit></form>
+          <form action={sendAllReady}><Submit className="btn primary" disabled={!count('ready')} pending={`A enviar… (~15 s cada)`}>Enviar prontos ({count('ready')})</Submit></form>
         </div>
       </div>
 

@@ -145,3 +145,6 @@
 .form small { font-weight: 500; }
 .auth-switch { text-align: center; margin: 20px 0 0; font-size: 14px; }
 .auth-switch a { color: var(--p-teal); font-weight: 700; }
+
+.spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

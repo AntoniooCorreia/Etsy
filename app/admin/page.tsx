@@ -3,6 +3,7 @@ import { etsyStatus, resolveTaxonomy } from '@/lib/etsy'
 import { listListings, type ListingStatus } from '@/lib/listings'
 import { sendAllReady } from './actions'
 import { Flash, ListingRow } from './ui'
+import { Submit } from './submit'
 
 export const maxDuration = 300
 
@@ -28,9 +29,9 @@ export default async function Overview({ searchParams }: { searchParams: Promise
           <p>Os produtos chegam à fila todos os dias; daqui seguem como rascunho para o Etsy.</p>
         </div>
         <form action={sendAllReady}>
-          <button className="btn primary" disabled={!ready || !setupDone}>
+          <Submit className="btn primary" disabled={!ready || !setupDone} pending={`A enviar ${ready}… (~15 s cada)`}>
             Enviar {ready || ''} para o Etsy
-          </button>
+          </Submit>
         </form>
       </div>
 

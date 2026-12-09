@@ -131,12 +131,19 @@ export async function searchTaxonomy(query: string, limit = 60) {
   return limit ? list.slice(0, limit) : list
 }
 
-/** Categorias preferidas para folhas de cálculo e templates digitais, por ordem. */
-const PREFERRED_TAXONOMY = [
-  /calendars? & planners?$/i,
-  /\btemplates?$/i,
-  /planners?$/i,
-]
+/**
+ * Pontua uma categoria do Etsy para folhas de cálculo / planners digitais.
+ * Evita "Craft Supplies" (moldes e materiais físicos).
+ */
+function taxonomyScore(path: string) {
+  if (/craft supplies/i.test(path)) return -1
+  let score = 0
+  if (/paper & party supplies/i.test(path)) score += 3
+  if (/calendars? & planners?/i.test(path)) score += 4
+  if (/planners?$/i.test(path)) score += 3
+  if (/templates?$/i.test(path)) score += 1
+  return score
+}
 
 /**
  * Categoria a usar: a escolhida nas Definições, ou — se não houver —
@@ -145,16 +152,16 @@ const PREFERRED_TAXONOMY = [
 export async function resolveTaxonomy() {
   const current = await defaultTaxonomy()
   if (current) return current
-  const all = await searchTaxonomy('', 0)
-  for (const rx of PREFERRED_TAXONOMY) {
-    const hit = all.find((n) => n.leaf && rx.test(n.path))
-    if (hit) {
-      const choice = { id: hit.id, path: hit.path, auto: true }
-      await setSetting('etsy_taxonomy', choice)
-      return choice
-    }
+  const leaves = (await searchTaxonomy('', 0)).filter((n) => n.leaf)
+  let best: { id: number; path: string; score: number } | null = null
+  for (const n of leaves) {
+    const score = taxonomyScore(n.path)
+    if (score > 0 && (!best || score > best.score)) best = { id: n.id, path: n.path, score }
   }
-  return null
+  if (!best) return null
+  const choice = { id: best.id, path: best.path, auto: true }
+  await setSetting('etsy_taxonomy', choice)
+  return choice
 }
 
 export async function defaultTaxonomy() {
@@ -273,7 +280,17 @@ export async function sendListingToEtsy(listing: Listing) {
 /** Lê o estado real no Etsy (rascunho / ativo / removido). */
 export async function syncListingState(listing: Listing) {
   if (!listing.etsy_listing_id) return listing.status
-  const json = (await etsyFetch(`/application/listings/${listing.etsy_listing_id}`)) as { state: string }
+  const json = (await etsyFetch(`/application/listings/${listing.etsy_listing_id}`)) as { state: string; taxonomy_id?: number }
+  // rascunhos ficam sempre na categoria atual (corrige rascunhos antigos)
+  const wanted = listing.taxonomy_id ?? (await resolveTaxonomy())?.id
+  if (json.state === 'draft' && wanted && json.taxonomy_id !== wanted) {
+    const tokens = await accessToken()
+    await etsyFetch(`/application/shops/${tokens.shop_id}/listings/${listing.etsy_listing_id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ taxonomy_id: String(wanted) }),
+    })
+  }
   const status = json.state === 'active' ? 'active' : json.state === 'draft' ? 'draft' : 'archived'
   if (status !== listing.status) await updateListing(listing.id, { status })
   return status

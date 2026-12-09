@@ -4,6 +4,7 @@ import { etsyDescription, etsyEditUrl, etsyTags, etsyTitle } from '@/lib/etsy'
 import { displayName, driveDownload, driveFolder, driveThumb, getListing, sheetsCopy } from '@/lib/listings'
 import { sendOne, setStatus, syncOne } from '../../actions'
 import { Badge, Flash, money, when } from '../../ui'
+import { Submit } from '../../submit'
 
 export const maxDuration = 300
 
@@ -33,11 +34,11 @@ export default async function ListingDetail({
         </div>
         <div className="actions">
           {l.etsy_listing_id && <a className="btn accent" href={etsyEditUrl(l.etsy_listing_id)} target="_blank" rel="noreferrer">Abrir no Etsy</a>}
-          {l.etsy_listing_id && <form action={syncOne}><input type="hidden" name="id" value={l.id} /><button className="btn">Atualizar estado</button></form>}
+          {l.etsy_listing_id && <form action={syncOne}><input type="hidden" name="id" value={l.id} /><Submit pending="A atualizar…">Atualizar estado</Submit></form>}
           {canSend && (
             <form action={sendOne}>
               <input type="hidden" name="id" value={l.id} />
-              <button className="btn primary">{l.status === 'failed' ? 'Tentar outra vez' : 'Enviar para o Etsy'}</button>
+              <Submit className="btn primary" pending="A criar rascunho no Etsy…">{l.status === 'failed' ? 'Tentar outra vez' : 'Enviar para o Etsy'}</Submit>
             </form>
           )}
         </div>
