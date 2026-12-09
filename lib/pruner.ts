@@ -402,3 +402,18 @@ export async function runPruner({ force = false, cutAll = false } = {}) {
   await patchState({ last_run: new Date().toISOString(), last_result: result })
   return result
 }
+
+/** Só lê as vendas e recalcula as decisões. Nunca mexe em anúncios no Etsy. */
+export async function checkSales() {
+  const st = await getPrunerState()
+  const shopId = await etsyShopId()
+  try {
+    const added = await syncSales(shopId, !st.sales_ok)
+    await patchState({ sales_ok: true, sales_error: null, last_sales_sync: new Date().toISOString() })
+    const { rows } = await analyze()
+    return { sales_ok: true, added, cut: rows.filter((r) => r.decision === 'cut').length }
+  } catch (e) {
+    await patchState({ sales_ok: false, sales_error: (e as Error).message })
+    return { sales_ok: false, error: (e as Error).message }
+  }
+}

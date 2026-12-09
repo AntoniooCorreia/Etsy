@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { isCronRequest } from '@/lib/auth'
 import { runAutopilot } from '@/lib/autopilot'
-import { runPruner } from '@/lib/pruner'
+import { checkSales, runPruner } from '@/lib/pruner'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -20,9 +20,10 @@ const safe = async <T,>(fn: () => Promise<T>) => {
  */
 export async function GET(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  // ?check=1 → só testa o acesso às vendas e recalcula (sem tocar em anúncios)
+  if (new URL(req.url).searchParams.get('check') === '1') return NextResponse.json(await safe(checkSales))
   const autopilot = await safe(runAutopilot)
-  const force = new URL(req.url).searchParams.get('force') === '1'
-  const pruner = await safe(() => runPruner({ force }))
+  const pruner = await safe(() => runPruner())
   return NextResponse.json({ autopilot, pruner })
 }
 
