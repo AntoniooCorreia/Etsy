@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     return new NextResponse(`Falha a ligar o Etsy: ${(err as Error).message}`, { status: 500 })
   }
-  const res = NextResponse.redirect(new URL('/admin?etsy=ok', env.siteUrl()), 302)
+  const res = NextResponse.redirect(new URL('/admin/definicoes?etsy=ok', env.siteUrl()), 302)
   res.cookies.set('etsy_verifier', '', { path: '/api/etsy', maxAge: 0 })
   res.cookies.set('etsy_state', '', { path: '/api/etsy', maxAge: 0 })
   return res

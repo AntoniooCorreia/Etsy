@@ -33,5 +33,8 @@ export const env = {
   stripeWebhookSecret: () => required('STRIPE_WEBHOOK_SECRET'),
   etsyApiKey: () => required('ETSY_API_KEY'),
   etsySharedSecret: () => process.env.ETSY_SHARED_SECRET || '',
-  etsyTaxonomyId: () => Number(required('ETSY_TAXONOMY_ID')),
+  etsyTaxonomyId: () => (process.env.ETSY_TAXONOMY_ID ? Number(process.env.ETSY_TAXONOMY_ID) : null),
+  supabaseAnonKey: () => required('NEXT_PUBLIC_SUPABASE_ANON_KEY'),
+  /** Único email com acesso ao painel. */
+  adminEmail: () => required('ADMIN_EMAIL').trim().toLowerCase(),
 }

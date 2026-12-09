@@ -1,66 +1,105 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { db, type Product } from '@/lib/db'
-import { runResearch, produceOne, setProductStatus } from '@/lib/pipeline'
-import { createEtsyDraft } from '@/lib/etsy'
+import { setSetting } from '@/lib/db'
+import { disconnectEtsy, sendListingToEtsy, syncListingState } from '@/lib/etsy'
+import { displayName, getListing, listListings, updateListing } from '@/lib/listings'
+import { currentAdmin } from '@/lib/session'
 
-function back(msg: string): never {
-  redirect(`/admin?msg=${encodeURIComponent(msg)}`)
+async function guard() {
+  if (!(await currentAdmin())) redirect('/login')
 }
 
-async function attempt(fn: () => Promise<string>) {
-  let msg: string
+function go(path: string, msg: string, kind: 'ok' | 'error' = 'ok'): never {
+  const sep = path.includes('?') ? '&' : '?'
+  redirect(`${path}${sep}${kind}=${encodeURIComponent(msg)}`)
+}
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+export async function sendOne(formData: FormData) {
+  await guard()
+  const id = String(formData.get('id'))
+  const listing = await getListing(id)
+  if (!listing) go('/admin/anuncios', 'Anúncio não encontrado.', 'error')
   try {
-    msg = await fn()
-  } catch (err) {
-    msg = `Erro: ${(err as Error).message}`
+    await sendListingToEtsy(listing)
+  } catch (e) {
+    go(`/admin/anuncios/${id}`, `Não foi possível enviar: ${errText(e)}`, 'error')
   }
-  back(msg)
+  revalidatePath('/admin', 'layout')
+  go(`/admin/anuncios/${id}`, 'Rascunho criado no Etsy. Revê e publica lá.')
 }
 
-export async function researchNow() {
-  await attempt(async () => {
-    const n = await runResearch()
-    return n.length ? `Pesquisa feita: ${n.length} nichos novos.` : 'Pesquisa feita: nada de novo.'
-  })
+export async function sendAllReady() {
+  await guard()
+  const ready = await listListings('ready')
+  let ok = 0
+  const failed: string[] = []
+  for (const l of ready) {
+    try {
+      await sendListingToEtsy(l)
+      ok++
+    } catch {
+      failed.push(displayName(l))
+    }
+  }
+  revalidatePath('/admin', 'layout')
+  if (!ready.length) go('/admin/anuncios', 'Não há anúncios prontos a enviar.')
+  if (failed.length) go('/admin/anuncios', `${ok} enviados, ${failed.length} falharam: ${failed.join('; ')}`, 'error')
+  go('/admin/anuncios?estado=draft', `${ok} rascunhos criados no Etsy.`)
 }
 
-export async function produceNow(formData: FormData) {
-  const nicheId = String(formData.get('niche_id') || '') || undefined
-  await attempt(async () => {
-    const p = await produceOne(nicheId)
-    return p ? `Produto criado: ${p.slug} (${p.status})` : 'Não há nichos ativos.'
-  })
+export async function syncOne(formData: FormData) {
+  await guard()
+  const id = String(formData.get('id'))
+  const listing = await getListing(id)
+  if (!listing) go('/admin/anuncios', 'Anúncio não encontrado.', 'error')
+  try {
+    await syncListingState(listing)
+  } catch (e) {
+    go(`/admin/anuncios/${id}`, errText(e), 'error')
+  }
+  revalidatePath('/admin', 'layout')
+  go(`/admin/anuncios/${id}`, 'Estado atualizado a partir do Etsy.')
 }
 
-export async function setNiche(formData: FormData) {
+export async function syncAll() {
+  await guard()
+  const rows = (await listListings()).filter((l) => l.etsy_listing_id && (l.status === 'draft' || l.status === 'active'))
+  for (const l of rows) {
+    try {
+      await syncListingState(l)
+    } catch {
+      /* segue para o próximo */
+    }
+  }
+  revalidatePath('/admin', 'layout')
+  go('/admin/anuncios', `Estado de ${rows.length} anúncios atualizado.`)
+}
+
+export async function setStatus(formData: FormData) {
+  await guard()
   const id = String(formData.get('id'))
   const status = String(formData.get('status'))
-  if (!['idea', 'active', 'dropped'].includes(status)) back('Estado inválido')
-  await attempt(async () => {
-    const { error } = await db().from('niches').update({ status }).eq('id', id)
-    if (error) throw error
-    return `Nicho atualizado para ${status}.`
-  })
+  if (status !== 'archived' && status !== 'ready') go(`/admin/anuncios/${id}`, 'Estado inválido.', 'error')
+  await updateListing(id, { status, ...(status === 'ready' ? { etsy_error: null } : {}) })
+  revalidatePath('/admin', 'layout')
+  go(`/admin/anuncios/${id}`, status === 'archived' ? 'Anúncio arquivado.' : 'Anúncio de volta à fila.')
 }
 
-export async function setProduct(formData: FormData) {
-  const id = String(formData.get('id'))
-  const status = String(formData.get('status')) as Product['status']
-  if (!['review', 'published', 'archived'].includes(status)) back('Estado inválido')
-  await attempt(async () => {
-    await setProductStatus(id, status)
-    return `Produto atualizado para ${status}.`
-  })
+export async function chooseTaxonomy(formData: FormData) {
+  await guard()
+  const id = Number(formData.get('id'))
+  const path = String(formData.get('path') ?? '')
+  if (!id) go('/admin/definicoes', 'Categoria inválida.', 'error')
+  await setSetting('etsy_taxonomy', { id, path })
+  go('/admin/definicoes', `Categoria escolhida: ${path}`)
 }
 
-export async function etsyDraft(formData: FormData) {
-  const id = String(formData.get('id'))
-  await attempt(async () => {
-    const { data, error } = await db().from('products').select('*').eq('id', id).single()
-    if (error) throw error
-    const listingId = await createEtsyDraft(data as Product)
-    return `Rascunho criado no Etsy (listing ${listingId}). Revê e publica no Etsy.`
-  })
+export async function disconnect() {
+  await guard()
+  await disconnectEtsy()
+  go('/admin/definicoes', 'Loja Etsy desligada.')
 }

@@ -38,7 +38,7 @@ export default async function ThankYou({ searchParams }: { searchParams: Promise
       <p style={{ marginTop: 24, fontSize: 14 }}>
         Using Google Sheets? Open <a href="https://sheets.google.com" target="_blank" rel="noreferrer">Google Sheets</a> → File → Import → Upload.
       </p>
-      <p style={{ marginTop: 24 }}><Link href="/">← Back to the store</Link></p>
+      <p style={{ marginTop: 24 }}><Link href="/loja">← Back to the store</Link></p>
     </section>
   )
 }

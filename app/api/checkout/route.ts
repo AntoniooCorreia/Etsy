@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   const slug = String(form.get('slug') ?? '')
   const consent = form.get('consent') === 'yes'
   if (!consent) {
-    return NextResponse.redirect(new URL(`/p/${slug}?erro=consentimento`, env.siteUrl()), 303)
+    return NextResponse.redirect(new URL(`/loja/p/${slug}?erro=consentimento`, env.siteUrl()), 303)
   }
   const { data } = await db().from('products').select('*').eq('slug', slug).eq('status', 'published').maybeSingle()
   if (!data) return new NextResponse('Produto não encontrado', { status: 404 })
@@ -30,8 +30,8 @@ export async function POST(req: Request) {
       },
     }],
     metadata: { product_id: product.id, consent_immediate_delivery: 'yes' },
-    success_url: `${env.siteUrl()}/obrigado?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${env.siteUrl()}/p/${product.slug}`,
+    success_url: `${env.siteUrl()}/loja/obrigado?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${env.siteUrl()}/loja/p/${product.slug}`,
   })
   return NextResponse.redirect(session.url!, 303)
 }

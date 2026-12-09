@@ -1,26 +1,42 @@
+import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-/** Protege o /admin e as rotas da Etsy com Basic Auth (utilizador "admin", senha ADMIN_PASSWORD). */
-export function proxy(request: NextRequest) {
-  const password = process.env.ADMIN_PASSWORD
-  if (!password) {
-    return new NextResponse('ADMIN_PASSWORD não está definida', { status: 503 })
+/**
+ * Protege o painel e as rotas privadas com a sessão do Supabase Auth.
+ * Só o email em ADMIN_EMAIL entra.
+ */
+export async function proxy(request: NextRequest) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  const admin = process.env.ADMIN_EMAIL?.trim().toLowerCase()
+  if (!url || !key || !admin) {
+    return new NextResponse('Faltam NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY ou ADMIN_EMAIL', { status: 503 })
   }
-  const header = request.headers.get('authorization') ?? ''
-  const [scheme, encoded] = header.split(' ')
-  if (scheme === 'Basic' && encoded) {
-    const decoded = atob(encoded)
-    const sep = decoded.indexOf(':')
-    const user = decoded.slice(0, sep)
-    const pass = decoded.slice(sep + 1)
-    if (user === 'admin' && pass === password) return NextResponse.next()
-  }
-  return new NextResponse('Autenticação necessária', {
-    status: 401,
-    headers: { 'WWW-Authenticate': 'Basic realm="admin"' },
+
+  let response = NextResponse.next({ request })
+  const supabase = createServerClient(url, key, {
+    cookies: {
+      getAll: () => request.cookies.getAll(),
+      setAll: (list) => {
+        for (const { name, value } of list) request.cookies.set(name, value)
+        response = NextResponse.next({ request })
+        for (const { name, value, options } of list) response.cookies.set(name, value, options)
+      },
+    },
   })
+
+  const { data } = await supabase.auth.getUser()
+  const ok = data.user?.email?.trim().toLowerCase() === admin
+  if (ok) return response
+
+  if (request.nextUrl.pathname.startsWith('/api/')) {
+    return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
+  }
+  const login = new URL('/login', request.url)
+  login.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search)
+  return NextResponse.redirect(login)
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/api/etsy/:path*', '/api/admin/:path*'],
+  matcher: ['/admin/:path*', '/api/admin/:path*', '/api/etsy/:path*'],
 }

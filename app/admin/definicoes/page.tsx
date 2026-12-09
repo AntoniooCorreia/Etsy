@@ -1,0 +1,116 @@
+import { defaultTaxonomy, etsyStatus, redirectUri, searchTaxonomy } from '@/lib/etsy'
+import { chooseTaxonomy, disconnect } from '../actions'
+import { Flash } from '../ui'
+
+export default async function Settings({
+  searchParams,
+}: {
+  searchParams: Promise<{ ok?: string; error?: string; etsy?: string; q?: string }>
+}) {
+  const { ok, error, etsy: etsyParam, q } = await searchParams
+  const etsy = await etsyStatus()
+  const tax = await defaultTaxonomy().catch(() => null)
+
+  let results: { id: number; path: string; leaf: boolean }[] = []
+  let taxError: string | null = null
+  if (etsy.configured && q !== undefined) {
+    try {
+      results = await searchTaxonomy(q)
+    } catch (e) {
+      taxError = (e as Error).message
+    }
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Definições</h1>
+          <p>Ligação à loja e regras dos anúncios.</p>
+        </div>
+      </div>
+
+      <Flash ok={ok ?? (etsyParam === 'ok' ? 'Loja Etsy ligada.' : undefined)} error={error} />
+
+      <section className="panel">
+        <header>
+          <h2>Loja Etsy</h2>
+          {etsy.connected ? <span className="badge active">Ligada</span> : <span className="badge ready">Por ligar</span>}
+        </header>
+        <div className="body">
+          {!etsy.configured ? (
+            <>
+              <p>Faltam as chaves da tua app de developer do Etsy na Vercel:</p>
+              <ul className="steps">
+                <li className="todo"><i>1</i><span><code>ETSY_API_KEY</code> = Keystring</span></li>
+                <li className="todo"><i>2</i><span><code>ETSY_SHARED_SECRET</code> = Shared secret</span></li>
+                <li className="todo"><i>3</i><span>Callback URL na app do Etsy: <code>{redirectUri()}</code></span></li>
+              </ul>
+            </>
+          ) : etsy.connected ? (
+            <div className="actions" style={{ alignItems: 'center' }}>
+              <span>Loja <b>{etsy.shop_name ?? etsy.shop_id}</b></span>
+              <a className="btn" href="/api/etsy/connect">Voltar a ligar</a>
+              <form action={disconnect}><button className="btn danger">Desligar</button></form>
+            </div>
+          ) : (
+            <>
+              <p className="muted">Callback URL registada na app do Etsy: <code>{redirectUri()}</code></p>
+              <a className="btn primary" href="/api/etsy/connect">Ligar a minha loja Etsy</a>
+            </>
+          )}
+        </div>
+      </section>
+
+      <section className="panel">
+        <header>
+          <h2>Categoria dos anúncios</h2>
+          {tax && <span className="badge active">{tax.path}</span>}
+        </header>
+        <div className="body">
+          <p className="muted">Usada em todos os rascunhos (pode ser trocada por anúncio). Pesquisa por exemplo “templates” ou “planners”.</p>
+          {!etsy.configured ? (
+            <p className="muted">Disponível depois de pores as chaves do Etsy.</p>
+          ) : (
+            <>
+              <form className="search" method="get">
+                <input name="q" defaultValue={q ?? ''} placeholder="Pesquisar categorias do Etsy…" />
+                <button className="btn">Pesquisar</button>
+              </form>
+              {taxError && <div className="error-box" style={{ marginTop: 12 }}>{taxError}</div>}
+              {q !== undefined && !taxError && (
+                <ul className="tax-list">
+                  {results.length ? (
+                    results.map((r) => (
+                      <li key={r.id}>
+                        <span>{r.path}</span>
+                        <form action={chooseTaxonomy}>
+                          <input type="hidden" name="id" value={r.id} />
+                          <input type="hidden" name="path" value={r.path} />
+                          <button className="btn">Usar</button>
+                        </form>
+                      </li>
+                    ))
+                  ) : (
+                    <li className="muted">Sem resultados.</li>
+                  )}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+
+      <section className="panel">
+        <header><h2>Regras fixas</h2></header>
+        <div className="body">
+          <ul className="steps">
+            <li className="done"><i>✓</i><span>O motor só cria <b>rascunhos</b>. Publicar é sempre o teu clique no Etsy.</span></li>
+            <li className="done"><i>✓</i><span>A declaração de IA fica só no anúncio; os ficheiros e o PDF de entrega não a mencionam.</span></li>
+            <li className="done"><i>✓</i><span>Tipo “download digital”, feito por ti, quantidade 999.</span></li>
+          </ul>
+        </div>
+      </section>
+    </>
+  )
+}

@@ -1,17 +1,19 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { env } from './env'
 import { db, getSetting, setSetting, FILES_BUCKET, type Product } from './db'
+import { buildDeliveryPdf } from './delivery-pdf'
+import { displayName, fetchDriveFile, driveDownload, sheetsCopy, updateListing, type Listing } from './listings'
 
 /**
- * Integração Etsy (Open API v3) — cria apenas RASCUNHOS.
- * A publicação é sempre feita por ti no Etsy: a política deles proíbe anúncios
- * criados por bots sem envolvimento humano.
+ * Integração Etsy (Open API v3).
+ * O motor cria RASCUNHOS completos (texto, tags, imagens e ficheiro digital).
+ * Publicar é sempre o último clique do dono da loja, no Etsy.
  */
 
 const API = 'https://api.etsy.com/v3'
 const SCOPES = 'listings_r listings_w shops_r'
 
-type Tokens = { access_token: string; refresh_token: string; expires_at: number; user_id: string; shop_id?: number }
+type Tokens = { access_token: string; refresh_token: string; expires_at: number; user_id: string; shop_id?: number; shop_name?: string }
 
 const apiKeyHeader = () => {
   const secret = env.etsySharedSecret()
@@ -21,6 +23,10 @@ const apiKeyHeader = () => {
 export const redirectUri = () => `${env.siteUrl()}/api/etsy/callback`
 
 const b64url = (buf: Buffer) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
+export function etsyConfigured() {
+  return !!process.env.ETSY_API_KEY
+}
 
 export function startOAuth() {
   const verifier = b64url(randomBytes(32))
@@ -61,16 +67,24 @@ export async function finishOAuth(code: string, verifier: string) {
     code_verifier: verifier,
   })
   await setSetting('etsy_tokens', tokens)
-  const shops = await etsyFetch(`/application/users/${tokens.user_id}/shops`)
-  const shopId = (shops as { shop_id?: number }).shop_id ?? (shops as { results?: { shop_id: number }[] }).results?.[0]?.shop_id
-  if (!shopId) throw new Error('Não encontrei nenhuma loja Etsy nesta conta')
-  await setSetting('etsy_tokens', { ...tokens, shop_id: shopId })
-  return shopId
+  const shops = (await etsyFetch(`/application/users/${tokens.user_id}/shops`)) as {
+    shop_id?: number
+    shop_name?: string
+    results?: { shop_id: number; shop_name: string }[]
+  }
+  const shop = shops.shop_id ? shops : shops.results?.[0]
+  if (!shop?.shop_id) throw new Error('Não encontrei nenhuma loja Etsy nesta conta')
+  await setSetting('etsy_tokens', { ...tokens, shop_id: shop.shop_id, shop_name: shop.shop_name })
+  return shop.shop_id
+}
+
+export async function disconnectEtsy() {
+  await setSetting('etsy_tokens', null)
 }
 
 async function accessToken(): Promise<Tokens> {
   const tokens = await getSetting<Tokens>('etsy_tokens')
-  if (!tokens) throw new Error('Etsy não está ligado — abre /api/etsy/connect')
+  if (!tokens) throw new Error('O Etsy não está ligado — liga a loja nas Definições.')
   if (Date.now() < tokens.expires_at) return tokens
   const fresh = await tokenRequest({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token })
   const merged = { ...tokens, ...fresh }
@@ -78,55 +92,195 @@ async function accessToken(): Promise<Tokens> {
   return merged
 }
 
-async function etsyFetch(path: string, init: RequestInit = {}) {
-  const tokens = await accessToken()
-  const res = await fetch(`${API}${path}`, {
-    ...init,
-    headers: {
-      'x-api-key': apiKeyHeader(),
-      Authorization: `Bearer ${tokens.access_token}`,
-      ...(init.headers ?? {}),
-    },
-  })
-  if (!res.ok) throw new Error(`Etsy ${init.method ?? 'GET'} ${path} → ${res.status}: ${await res.text()}`)
+async function etsyFetch(path: string, init: RequestInit = {}, auth = true) {
+  const headers: Record<string, string> = { 'x-api-key': apiKeyHeader(), ...((init.headers as Record<string, string>) ?? {}) }
+  if (auth) headers.Authorization = `Bearer ${(await accessToken()).access_token}`
+  const res = await fetch(`${API}${path}`, { ...init, headers, cache: 'no-store' })
+  if (!res.ok) throw new Error(`Etsy ${init.method ?? 'GET'} ${path} → ${res.status}: ${(await res.text()).slice(0, 400)}`)
   return res.json()
 }
 
 export async function etsyStatus() {
+  if (!etsyConfigured()) return { configured: false, connected: false, shop_id: null as number | null, shop_name: null as string | null }
   const tokens = await getSetting<Tokens>('etsy_tokens')
-  return tokens ? { connected: true, shop_id: tokens.shop_id ?? null } : { connected: false, shop_id: null }
+  return {
+    configured: true,
+    connected: !!tokens,
+    shop_id: tokens?.shop_id ?? null,
+    shop_name: tokens?.shop_name ?? null,
+  }
 }
 
-const AI_NOTE: Record<string, string> = {
-  en: '\n\nCreated with AI assistance and reviewed before listing. Digital download only — no physical item will be shipped.',
-  pt: '\n\nCriado com assistência de IA e revisto antes de ser anunciado. Apenas download digital — não é enviado nenhum artigo físico.',
-  es: '\n\nCreado con ayuda de IA y revisado antes de publicarse. Solo descarga digital: no se envía ningún artículo físico.',
+/* ---------- categorias ---------- */
+
+type TaxNode = { id: number; name: string; children?: TaxNode[] }
+
+export async function searchTaxonomy(query: string) {
+  const json = (await etsyFetch('/application/seller-taxonomy/nodes', {}, false)) as { results: TaxNode[] }
+  const flat: { id: number; path: string; leaf: boolean }[] = []
+  const walk = (nodes: TaxNode[], trail: string[]) => {
+    for (const n of nodes) {
+      const path = [...trail, n.name]
+      flat.push({ id: n.id, path: path.join(' › '), leaf: !n.children?.length })
+      if (n.children?.length) walk(n.children, path)
+    }
+  }
+  walk(json.results, [])
+  const q = query.trim().toLowerCase()
+  return (q ? flat.filter((n) => n.path.toLowerCase().includes(q)) : flat).slice(0, 60)
 }
 
-/** Cria um rascunho no Etsy com o ficheiro e as imagens de pré-visualização. */
+export async function defaultTaxonomy() {
+  const saved = await getSetting<{ id: number; path: string }>('etsy_taxonomy')
+  if (saved?.id) return saved
+  const fromEnv = env.etsyTaxonomyId()
+  return fromEnv ? { id: fromEnv, path: `ID ${fromEnv}` } : null
+}
+
+/* ---------- regras de texto do Etsy ---------- */
+
+/** %, :, & e + só podem aparecer uma vez no título. */
+export function etsyTitle(raw: string) {
+  const seen = new Set<string>()
+  const out = raw.replace(/[%:&+]/g, (ch) => {
+    if (!seen.has(ch)) {
+      seen.add(ch)
+      return ch
+    }
+    return ch === '&' || ch === '+' ? 'and' : ''
+  })
+  return out.replace(/\s{2,}/g, ' ').trim().slice(0, 140)
+}
+
+export function etsyTags(tags: string[]) {
+  const clean = tags
+    .map((t) => t.replace(/[^\p{L}\p{N}\s\-'™©®]/gu, '').replace(/\s{2,}/g, ' ').trim().toLowerCase().slice(0, 20).trim())
+    .filter(Boolean)
+  return [...new Set(clean)].slice(0, 13)
+}
+
+/** A declaração de IA vive só no anúncio. Acrescenta-a se ainda não estiver lá. */
+export function etsyDescription(raw: string) {
+  const text = raw.trim()
+  return /\bAI\b/.test(text) ? text : `${text}\n\nDesigned by me with AI assistance.`
+}
+
+/* ---------- enviar um anúncio da fila ---------- */
+
+async function count(path: string) {
+  const json = (await etsyFetch(path)) as { count?: number; results?: unknown[] }
+  return json.count ?? json.results?.length ?? 0
+}
+
+export async function sendListingToEtsy(listing: Listing) {
+  const tokens = await accessToken()
+  if (!tokens.shop_id) throw new Error('Falta a loja — volta a ligar o Etsy nas Definições.')
+  if (!listing.image_drive_ids.length) throw new Error('Anúncio sem imagens.')
+  if (!listing.delivery_drive_id && !(listing.sheets_drive_id && listing.xlsx_drive_id)) {
+    throw new Error('Anúncio sem ficheiro de entrega (precisa do PDF ou dos links Sheets + xlsx).')
+  }
+  const taxonomyId = listing.taxonomy_id ?? (await defaultTaxonomy())?.id
+  if (!taxonomyId) throw new Error('Escolhe a categoria do Etsy nas Definições.')
+
+  await updateListing(listing.id, { status: 'sending', etsy_error: null })
+  try {
+    const shop = tokens.shop_id
+    let listingId = listing.etsy_listing_id
+
+    if (!listingId) {
+      const body = new URLSearchParams({
+        quantity: '999',
+        title: etsyTitle(listing.title),
+        description: etsyDescription(listing.description),
+        price: Number(listing.price).toFixed(2),
+        who_made: 'i_did',
+        when_made: 'made_to_order',
+        taxonomy_id: String(taxonomyId),
+        type: 'download',
+        is_supply: 'false',
+      })
+      for (const t of etsyTags(listing.tags)) body.append('tags[]', t)
+      const created = (await etsyFetch(`/application/shops/${shop}/listings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body,
+      })) as { listing_id: number }
+      listingId = created.listing_id
+      await updateListing(listing.id, { etsy_listing_id: listingId })
+    }
+
+    // ficheiro digital (PDF de entrega)
+    if ((await count(`/application/shops/${shop}/listings/${listingId}/files`)) === 0) {
+      const pdf = listing.delivery_drive_id
+        ? (await fetchDriveFile(listing.delivery_drive_id)).bytes
+        : await buildDeliveryPdf({
+            productName: displayName(listing),
+            sheetsCopyUrl: sheetsCopy(listing.sheets_drive_id!),
+            xlsxUrl: driveDownload(listing.xlsx_drive_id!),
+          })
+      const form = new FormData()
+      const name = `${listing.slug}-download.pdf`
+      form.append('file', new Blob([pdf as BlobPart], { type: 'application/pdf' }), name)
+      form.append('name', name)
+      await etsyFetch(`/application/shops/${shop}/listings/${listingId}/files`, { method: 'POST', body: form })
+    }
+
+    // imagens, pela ordem (a 1.ª é a capa)
+    const existing = await count(`/application/listings/${listingId}/images`)
+    for (let i = existing; i < Math.min(listing.image_drive_ids.length, 10); i++) {
+      const img = await fetchDriveFile(listing.image_drive_ids[i])
+      const form = new FormData()
+      form.append('image', new Blob([img.bytes], { type: img.type.startsWith('image/') ? img.type : 'image/jpeg' }), `image-${i + 1}.jpg`)
+      form.append('rank', String(i + 1))
+      await etsyFetch(`/application/shops/${shop}/listings/${listingId}/images`, { method: 'POST', body: form })
+    }
+
+    await updateListing(listing.id, { status: 'draft', sent_at: new Date().toISOString(), etsy_error: null })
+    return listingId
+  } catch (err) {
+    await updateListing(listing.id, { status: 'failed', etsy_error: (err as Error).message })
+    throw err
+  }
+}
+
+/** Lê o estado real no Etsy (rascunho / ativo / removido). */
+export async function syncListingState(listing: Listing) {
+  if (!listing.etsy_listing_id) return listing.status
+  const json = (await etsyFetch(`/application/listings/${listing.etsy_listing_id}`)) as { state: string }
+  const status = json.state === 'active' ? 'active' : json.state === 'draft' ? 'draft' : 'archived'
+  if (status !== listing.status) await updateListing(listing.id, { status })
+  return status
+}
+
+export const etsyEditUrl = (listingId: number) => `https://www.etsy.com/your/shops/me/listing-editor/edit/${listingId}`
+
+/* ---------- plano B: produtos gerados pelo próprio motor ---------- */
+
 export async function createEtsyDraft(product: Product) {
   const tokens = await accessToken()
   if (!tokens.shop_id) throw new Error('shop_id em falta — volta a ligar o Etsy')
   if (!product.file_path) throw new Error('Produto sem ficheiro')
+  const taxonomyId = (await defaultTaxonomy())?.id
+  if (!taxonomyId) throw new Error('Escolhe a categoria do Etsy nas Definições.')
 
+  const body = new URLSearchParams({
+    quantity: '999',
+    title: etsyTitle(product.title),
+    description: etsyDescription(product.description),
+    price: (product.price_cents / 100).toFixed(2),
+    who_made: 'i_did',
+    when_made: 'made_to_order',
+    taxonomy_id: String(taxonomyId),
+    type: 'download',
+    is_supply: 'false',
+  })
+  for (const t of etsyTags(product.tags)) body.append('tags[]', t)
   const listing = (await etsyFetch(`/application/shops/${tokens.shop_id}/listings`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      quantity: '999',
-      title: product.title.slice(0, 140),
-      description: product.description + (AI_NOTE[product.language] ?? AI_NOTE.en),
-      price: (product.price_cents / 100).toFixed(2),
-      who_made: 'i_did',
-      when_made: 'made_to_order',
-      taxonomy_id: String(env.etsyTaxonomyId()),
-      type: 'download',
-      is_supply: 'false',
-      tags: product.tags.slice(0, 13).join(','),
-    }),
+    body,
   })) as { listing_id: number }
 
-  // ficheiro digital
   const { data: file, error } = await db().storage.from(FILES_BUCKET).download(product.file_path)
   if (error || !file) throw error ?? new Error('Falha a ler o ficheiro')
   const fileForm = new FormData()
@@ -134,7 +288,6 @@ export async function createEtsyDraft(product: Product) {
   fileForm.append('name', `${product.slug}.xlsx`)
   await etsyFetch(`/application/shops/${tokens.shop_id}/listings/${listing.listing_id}/files`, { method: 'POST', body: fileForm })
 
-  // imagens: pré-visualizações reais geradas a partir do conteúdo do ficheiro
   const sheets = ['dashboard', ...product.spec.workbook.sheets.map((_, i) => String(i))].slice(0, 5)
   for (let i = 0; i < sheets.length; i++) {
     const img = await fetch(`${env.siteUrl()}/api/preview/${product.slug}/${sheets[i]}`)
