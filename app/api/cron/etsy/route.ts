@@ -21,7 +21,8 @@ const safe = async <T,>(fn: () => Promise<T>) => {
 export async function GET(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const autopilot = await safe(runAutopilot)
-  const pruner = await safe(() => runPruner())
+  const force = new URL(req.url).searchParams.get('force') === '1'
+  const pruner = await safe(() => runPruner({ force }))
   return NextResponse.json({ autopilot, pruner })
 }
 

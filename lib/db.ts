@@ -66,6 +66,12 @@ export async function getSetting<T>(key: string): Promise<T | null> {
 }
 
 export async function setSetting(key: string, value: unknown) {
+  if (value === null || value === undefined) {
+    // a coluna "value" não aceita null: apagar a linha é o mesmo que limpar a definição
+    const { error } = await db().from('settings').delete().eq('key', key)
+    if (error) throw error
+    return
+  }
   const { error } = await db()
     .from('settings')
     .upsert({ key, value, updated_at: new Date().toISOString() })
