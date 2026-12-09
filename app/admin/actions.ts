@@ -99,14 +99,7 @@ export async function chooseTaxonomy(formData: FormData) {
   const path = String(formData.get('path') ?? '')
   if (!id) go('/admin/definicoes', 'Categoria inválida.', 'error')
   await setSetting('etsy_taxonomy', { id, path })
-  for (const d of await listListings('draft')) {
-    try {
-      await syncListingState(d)
-    } catch {
-      /* segue */
-    }
-  }
-  go('/admin/definicoes', `Categoria escolhida: ${path} (rascunhos atualizados)`)
+  go('/admin/definicoes', `Categoria escolhida: ${path}`)
 }
 
 export async function disconnect() {

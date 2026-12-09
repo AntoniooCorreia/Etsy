@@ -280,17 +280,7 @@ export async function sendListingToEtsy(listing: Listing) {
 /** Lê o estado real no Etsy (rascunho / ativo / removido). */
 export async function syncListingState(listing: Listing) {
   if (!listing.etsy_listing_id) return listing.status
-  const json = (await etsyFetch(`/application/listings/${listing.etsy_listing_id}`)) as { state: string; taxonomy_id?: number }
-  // rascunhos ficam sempre na categoria atual (corrige rascunhos antigos)
-  const wanted = listing.taxonomy_id ?? (await resolveTaxonomy())?.id
-  if (json.state === 'draft' && wanted && json.taxonomy_id !== wanted) {
-    const tokens = await accessToken()
-    await etsyFetch(`/application/shops/${tokens.shop_id}/listings/${listing.etsy_listing_id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ taxonomy_id: String(wanted) }),
-    })
-  }
+  const json = (await etsyFetch(`/application/listings/${listing.etsy_listing_id}`)) as { state: string }
   const status = json.state === 'active' ? 'active' : json.state === 'draft' ? 'draft' : 'archived'
   if (status !== listing.status) await updateListing(listing.id, { status })
   return status
