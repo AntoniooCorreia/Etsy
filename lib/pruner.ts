@@ -315,23 +315,31 @@ async function applyActions(rows: InventoryRow[], s: PruneSettings, unlimited = 
   const cut = rows
     .filter((r) => r.decision === 'cut' && r.auto_renew)
     .sort((a, b) => (a.score ?? 0) - (b.score ?? 0))
+  const one = async (r: InventoryRow, on: boolean) => {
+    try {
+      await setAutoRenew(shopId, r.listing_id, on)
+      await db().from('inventory').update({ auto_renew: on, cut_by_us: !on, action_at: new Date().toISOString(), action_error: null }).eq('listing_id', r.listing_id)
+      await log(r.listing_id, on ? 'renew_on' : 'renew_off', `auto · pontuação ${r.score} · ${r.reason}`)
+      if (on) res.renewOn++
+      else res.renewOff++
+    } catch (e) {
+      res.errors++
+      await db().from('inventory').update({ action_error: (e as Error).message.slice(0, 300) }).eq('listing_id', r.listing_id)
+    }
+  }
+  // lotes de 5 em paralelo, ~1 lote por 0,6 s → ~8 pedidos/s (o Etsy deixa 10/s)
+  const started = Date.now()
   for (const [list, on] of [[revive, true], [cut, false]] as const) {
-    for (const r of list) {
-      if (budget <= 0) {
-        res.capped = true
+    for (let i = 0; i < list.length; i += 5) {
+      if (budget <= 0 || Date.now() - started > 240_000) {
+        res.capped = true // o resto fica para a próxima passagem (cron ou novo clique)
         break
       }
-      try {
-        await setAutoRenew(shopId, r.listing_id, on)
-        await db().from('inventory').update({ auto_renew: on, cut_by_us: !on, action_at: new Date().toISOString(), action_error: null }).eq('listing_id', r.listing_id)
-        await log(r.listing_id, on ? 'renew_on' : 'renew_off', `auto · pontuação ${r.score} · ${r.reason}`)
-        on ? res.renewOn++ : res.renewOff++
-      } catch (e) {
-        res.errors++
-        await db().from('inventory').update({ action_error: (e as Error).message.slice(0, 300) }).eq('listing_id', r.listing_id)
-      }
-      budget--
-      await sleep(unlimited ? 110 : 150) // Etsy: máx. 10 pedidos por segundo
+      const batch = list.slice(i, i + Math.min(5, budget))
+      const t0 = Date.now()
+      await Promise.all(batch.map((r) => one(r, on)))
+      budget -= batch.length
+      await sleep(Math.max(0, 600 - (Date.now() - t0)))
     }
   }
   return res
@@ -353,16 +361,22 @@ export async function runPruner({ force = false, cutAll = false } = {}) {
   if (!force && !cutAll && !due) return { skipped: 'Ainda não é hora' }
 
   const shopId = await etsyShopId()
-  const listings = await syncInventory(shopId)
-  await patchState({ last_inventory_sync: new Date().toISOString() })
+  const fresh = cutAll && st.sales_ok && st.last_inventory_sync && Date.now() - new Date(st.last_inventory_sync).getTime() < 15 * 60_000
+  let listings = 0
+  if (!fresh) {
+    listings = await syncInventory(shopId)
+    await patchState({ last_inventory_sync: new Date().toISOString() })
+  }
 
-  let salesOk = false
+  let salesOk = !!fresh
   let salesError: string | null = null
-  try {
-    await syncSales(shopId, !st.sales_ok)
-    salesOk = true
-  } catch (e) {
-    salesError = (e as Error).message
+  if (!fresh) {
+    try {
+      await syncSales(shopId, !st.sales_ok)
+      salesOk = true
+    } catch (e) {
+      salesError = (e as Error).message
+    }
   }
   await patchState({ sales_ok: salesOk, sales_error: salesError, last_sales_sync: salesOk ? new Date().toISOString() : st.last_sales_sync })
 
