@@ -1,0 +1,25 @@
+SPEC = dict(
+    P="12372E", A="FF8A5C", A_on_light="E2683C", file_title="Rental-Property-Manager.xlsx",
+    kicker="For landlords with 1 to 20 units",
+    headline=["Every unit.", "Every dollar.", "One file."], accent=["every", "dollar."], hsize=112,
+    sub=["Rent roll, late payments, deposits, expenses", "and Schedule E totals, always up to date."],
+    bullets=["Paid, partial or unpaid at a glance", "Leases ending soon flagged for you", "Schedule E ready for tax time"],
+    chips=[("Net cash flow", "$21,507", True), ("Occupancy", "83.3%", False), ("Rent outstanding", "$2,730", False)],
+    inside_title="7 connected tabs", phone_page=3,
+    tabs=[(2, "Dashboard", "Collected, outstanding, occupancy and net cash flow per property."),
+          (3, "Rent Roll", "Tenants, rent, lease dates and deposits. Status for any month."),
+          (4, "Payments", "Rent, late fees and deposits. Deposits are kept out of income."),
+          (5, "Expenses", "Every bill by property and Schedule E category."),
+          (6, "Schedule E", "Yearly totals per property, line by line, for your tax preparer."),
+          (7, "Settings", "Properties, categories, tax year, late fee and alert window.")],
+    dash_title="Your whole portfolio on one screen", dash_points=[
+        ("Cash flow", "Income vs expenses month by month, and net per property."),
+        ("Who still owes", "Outstanding rent for the month you pick, updated as you log payments."),
+        ("Where it goes", "Mortgage, taxes, repairs and more, split by category.")],
+    feature=dict(page=6, kicker="Tax time, sorted", title="Schedule E totals, done", crop=(0, 0, 0.6, 1), points=[
+        ("Per property", "Rents and every expense line for each property, side by side."),
+        ("IRS categories", "Expenses follow the Schedule E lines your preparer uses."),
+        ("Deposits handled", "Security deposits are tracked but never counted as income.")]),
+    how_track="Log a payment or a bill in seconds. Rent roll, cash flow and Schedule E update by themselves.",
+    included=["Excel file + one-click Google Sheets copy", "Example portfolio to see how it works", "Edit properties, categories and alerts"],
+)

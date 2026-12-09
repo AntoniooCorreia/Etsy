@@ -1,0 +1,25 @@
+SPEC = dict(
+    P="14213D", A="C6F432", file_title="Driver-Profit-Tax-Tracker.xlsx",
+    kicker="For rideshare & delivery drivers",
+    headline=["Know your", "TRUE hourly", "pay."], accent=["true", "hourly"], hsize=118,
+    sub=["Profit after gas & wear, mileage deduction", "and quarterly taxes, worked out for you."],
+    bullets=["Real $/hour and $/mile per app", "Standard vs actual: best deduction", "Tax to set aside every quarter"],
+    chips=[("True $ per hour", "$23.15", True), ("Tax to set aside", "$4,665", False), ("Mileage deduction", "$12,470", False)],
+    inside_title="6 connected tabs", phone_page=3,
+    tabs=[(2, "Dashboard", "True profit, $/hour, best app and monthly trend at a glance."),
+          (3, "Shifts", "Hours, miles, payout, tips and bonuses. Profit and $/hour calculate."),
+          (4, "Expenses", "Gas, repairs, phone, insurance. Vehicle vs other, business %."),
+          (5, "Taxes", "Standard vs actual method and IRS quarterly estimates."),
+          (6, "Settings", "Mileage rate, your car cost per mile, tax rates, apps."),
+          (1, "Start Here", "3-step setup, color key and Google Sheets tips.")],
+    dash_title="Your whole year on one screen", dash_points=[
+        ("True profit", "Earnings minus what each mile really costs your car, not just the payout."),
+        ("Best app", "Profit per hour and earned per mile for every app, side by side."),
+        ("Month by month", "See slow months coming and plan your hours and goals.")],
+    feature=dict(page=5, kicker="Tax season, sorted", title="Pick the deduction that saves more", crop=(0, 0, 0.62, 1), points=[
+        ("Two methods", "Standard mileage vs actual vehicle costs, compared automatically."),
+        ("Quarterly estimates", "IRS periods and due dates with what to set aside and what's left."),
+        ("No surprises", "Self-employment and income tax estimated from your own rates.")]),
+    how_track="Log a shift in 20 seconds. Profit, $/hour and taxes update by themselves.",
+    included=["Excel file + one-click Google Sheets copy", "Example data to see how it works", "Edit apps, categories and rates"],
+)

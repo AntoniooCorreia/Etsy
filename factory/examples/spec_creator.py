@@ -1,0 +1,25 @@
+SPEC = dict(
+    P="2A1052", A="FF5FA2", A_on_light="E0307E", file_title="Brand-Deal-Income-Tracker.xlsx",
+    kicker="For content creators & influencers",
+    headline=["Never chase", "a late brand", "payment again."], accent=["late", "brand"], hsize=104,
+    sub=["Every deal from pitch to paid,", "overdue invoices flagged for you."],
+    bullets=["Overdue invoices flagged in red", "Weighted pipeline forecast", "Rate calculator for quotes"],
+    chips=[("Paid this year", "$33,800", True), ("Overdue", "$1,550", False), ("Win rate", "85.7%", False)],
+    inside_title="6 connected tabs", phone_page=3,
+    tabs=[(2, "Dashboard", "Paid, waiting, overdue, pipeline, win rate and income by platform."),
+          (3, "Deals", "Brand, platform, deliverable, stage, fee, invoice and payment dates."),
+          (4, "Expenses", "Gear, software, editors and travel. Net profit updates live."),
+          (5, "Rate Calculator", "Your followers, views and CPM become a price to quote."),
+          (6, "Settings", "Platforms, stages, deliverables, terms and price uplifts."),
+          (1, "Start Here", "3-step setup, color key and Google Sheets tips.")],
+    dash_title="Know exactly where your money is", dash_points=[
+        ("Waiting vs overdue", "See what brands owe you and which invoices are late."),
+        ("Pipeline by stage", "Pitched to paid, with a weighted value of what will close."),
+        ("Best platforms", "Which platform and which months really pay you.")],
+    feature=dict(page=5, kicker="Stop guessing your rates", title="Quote with confidence", crop=(0, 0, 0.72, 1), points=[
+        ("From your numbers", "Views, engagement and CPM per platform give you a base rate."),
+        ("Usage & exclusivity", "Add the uplift automatically when a brand wants more rights."),
+        ("Ask for more", "A rounded 'ask for' price, because brands negotiate down.")]),
+    how_track="Add a deal in seconds. Status, overdue days, pipeline and profit update by themselves.",
+    included=["Excel file + one-click Google Sheets copy", "Example deals to see how it works", "Edit platforms, stages and rates"],
+)

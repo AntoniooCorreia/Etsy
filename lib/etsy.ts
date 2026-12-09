@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { env } from './env'
 import { db, getSetting, setSetting, FILES_BUCKET, type Product } from './db'
 import { buildDeliveryPdf } from './delivery-pdf'
-import { displayName, fetchDriveFile, driveDownload, sheetsCopy, updateListing, type Listing } from './listings'
+import { deliveryOf, displayName, fetchDriveFile, updateListing, type Listing } from './listings'
 
 /**
  * Integração Etsy (Open API v3).
@@ -219,8 +219,8 @@ export async function sendListingToEtsy(listing: Listing) {
   const tokens = await accessToken()
   if (!tokens.shop_id) throw new Error('Falta a loja — volta a ligar o Etsy nas Definições.')
   if (!listing.image_drive_ids.length) throw new Error('Anúncio sem imagens.')
-  if (!listing.delivery_drive_id && !(listing.sheets_drive_id && listing.xlsx_drive_id)) {
-    throw new Error('Anúncio sem ficheiro de entrega (precisa do PDF ou dos links Sheets + xlsx).')
+  if (!listing.delivery_drive_id && !deliveryOf(listing)?.items.length) {
+    throw new Error('Anúncio sem entrega (precisa do PDF, de entregas ou dos links Sheets + xlsx).')
   }
   const taxonomyId = listing.taxonomy_id ?? (await resolveTaxonomy())?.id
   if (!taxonomyId) throw new Error('Não encontrei uma categoria adequada no Etsy — escolhe uma nas Definições.')
@@ -257,11 +257,7 @@ export async function sendListingToEtsy(listing: Listing) {
     if ((await count(`/application/shops/${shop}/listings/${listingId}/files`)) === 0) {
       const pdf = listing.delivery_drive_id
         ? (await fetchDriveFile(listing.delivery_drive_id)).bytes
-        : await buildDeliveryPdf({
-            productName: displayName(listing),
-            sheetsCopyUrl: sheetsCopy(listing.sheets_drive_id!),
-            xlsxUrl: driveDownload(listing.xlsx_drive_id!),
-          })
+        : await buildDeliveryPdf({ productName: displayName(listing), ...deliveryOf(listing)! })
       const form = new FormData()
       const name = `${listing.slug}-download.pdf`
       form.append('file', new Blob([pdf as BlobPart], { type: 'application/pdf' }), name)

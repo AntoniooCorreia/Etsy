@@ -17,6 +17,9 @@ export type Listing = {
   xlsx_drive_id: string | null
   sheets_drive_id: string | null
   delivery_drive_id: string | null
+  format: string | null
+  deliverables: { label: string; sub?: string; button: string; url?: string; drive_id?: string }[]
+  steps: string[] | null
   drive_folder_id: string | null
   status: ListingStatus
   etsy_listing_id: number | null
@@ -77,3 +80,32 @@ export async function fetchDriveFile(id: string): Promise<{ bytes: ArrayBuffer; 
 
 /** Nome curto para mostrar (painel e PDF de entrega). */
 export const displayName = (l: Pick<Listing, 'short_name' | 'title'>) => l.short_name || l.title.split(',')[0].trim()
+
+
+/** Entregas do PDF: as do anúncio (qualquer formato) ou, nos antigos, Google Sheets + Excel. */
+export function deliveryOf(l: Listing) {
+  if (l.deliverables?.length) {
+    return {
+      format: l.format ?? undefined,
+      steps: l.steps ?? undefined,
+      items: l.deliverables
+        .map((d) => ({ label: d.label, sub: d.sub, button: d.button, url: d.url ?? (d.drive_id ? driveDownload(d.drive_id) : '') }))
+        .filter((d) => d.url),
+    }
+  }
+  if (l.sheets_drive_id && l.xlsx_drive_id) {
+    return {
+      format: l.format ?? 'Excel & Google Sheets',
+      steps: l.steps ?? [
+        'Click your link above and make a copy (Google Sheets) or download the file (Excel).',
+        "Open the 'Start Here' tab and follow the steps.",
+        'Delete the example rows and add your own data.',
+      ],
+      items: [
+        { label: 'Open in Google Sheets', sub: 'Click to make your own private copy', button: 'Make my copy', url: sheetsCopy(l.sheets_drive_id) },
+        { label: 'Download for Excel', sub: 'Download the .xlsx file', button: 'Download XLSX', url: driveDownload(l.xlsx_drive_id) },
+      ],
+    }
+  }
+  return null
+}

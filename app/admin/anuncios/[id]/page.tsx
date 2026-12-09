@@ -2,7 +2,7 @@ import { LiveRefresh } from '../../live'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { etsyDescription, etsyEditUrl, etsyTags, etsyTitle } from '@/lib/etsy'
-import { displayName, driveDownload, driveFolder, driveThumb, getListing, sheetsCopy } from '@/lib/listings'
+import { deliveryOf, displayName, driveFolder, driveThumb, getListing } from '@/lib/listings'
 import { sendOne, setStatus, syncOne } from '../../actions'
 import { Badge, Flash, money, when } from '../../ui'
 import { Submit } from '../../submit'
@@ -81,8 +81,10 @@ export default async function ListingDetail({
             <header><h2>Entrega ao comprador</h2></header>
             <div className="body links">
               <a href={`/api/admin/delivery/${l.id}`} target="_blank" rel="noreferrer">Ver o PDF de entrega →</a>
-              {l.sheets_drive_id && <a href={sheetsCopy(l.sheets_drive_id)} target="_blank" rel="noreferrer">Testar “Make my copy” (Sheets)</a>}
-              {l.xlsx_drive_id && <a href={driveDownload(l.xlsx_drive_id)} target="_blank" rel="noreferrer">Testar download do .xlsx</a>}
+              {l.format && <span className="muted">Formato: {l.format}</span>}
+              {(deliveryOf(l)?.items ?? []).map((d) => (
+                <a key={d.url} href={d.url} target="_blank" rel="noreferrer">Testar “{d.button}” ({d.label})</a>
+              ))}
               {l.drive_folder_id && <a href={driveFolder(l.drive_folder_id)} target="_blank" rel="noreferrer">Pasta no Google Drive</a>}
             </div>
           </section>

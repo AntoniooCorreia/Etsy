@@ -50,7 +50,19 @@ function link(page: PDFPage, doc: PDFDocument, x: number, y: number, w: number, 
   else page.node.set(PDFName.of('Annots'), doc.context.obj([ref]))
 }
 
-export async function buildDeliveryPdf(opts: { productName: string; sheetsCopyUrl: string; xlsxUrl: string }) {
+export type Deliverable = { label: string; sub?: string; button: string; url: string }
+
+const DEFAULT_STEPS = [
+  'Use the links above to get your files (make a copy, open the template or download).',
+  'Follow the "Start Here" page or notes included in the product.',
+  'Replace the example content with your own.',
+]
+
+/**
+ * PDF de entrega genérico: um bloco por entrega (Google Sheets, Excel, Canva, Notion, ZIP...).
+ * `format` aparece por baixo do nome do produto (ex.: "Canva template").
+ */
+export async function buildDeliveryPdf(opts: { productName: string; format?: string; items: Deliverable[]; steps?: string[] }) {
   const doc = await PDFDocument.create()
   doc.setTitle(clean(`${opts.productName} - download links`))
   doc.setAuthor('')
@@ -61,6 +73,8 @@ export async function buildDeliveryPdf(opts: { productName: string; sheetsCopyUr
   const reg = await doc.embedFont(StandardFonts.Helvetica)
   const M = 46
   const W = 612 - M * 2
+  const items = opts.items.slice(0, 4)
+  const compact = items.length > 2
 
   page.drawRectangle({ x: 0, y: 0, width: 612, height: 792, color: CREAM })
 
@@ -70,42 +84,45 @@ export async function buildDeliveryPdf(opts: { productName: string; sheetsCopyUr
   page.drawText('your purchase!', { x: M, y, size: 50, font: bold, color: TEAL })
 
   y -= 40
-  for (const l of wrap(`${opts.productName} -`, bold, 21, W)) {
+  const lines = wrap(`${opts.productName}${opts.format ? ' -' : ''}`, bold, 21, W)
+  for (const l of lines) {
     page.drawText(l, { x: M, y, size: 21, font: bold, color: TEAL })
     y -= 26
   }
-  page.drawText('Excel & Google Sheets', { x: M, y, size: 21, font: bold, color: TEAL })
-  y -= 30
+  if (opts.format) {
+    page.drawText(clean(opts.format), { x: M, y, size: 21, font: bold, color: TEAL })
+    y -= 30
+  } else y -= 4
 
-  const box = (top: number, heading: string, sub: string, button: string, url: string) => {
-    const h = 138
+  const box = (top: number, it: Deliverable) => {
+    const h = compact ? 100 : 138
     const bottom = top - h
     page.drawRectangle({ x: M, y: bottom, width: W, height: h, color: PAPER, borderColor: YELLOW, borderWidth: 2 })
-    page.drawRectangle({ x: M, y: top - 48, width: W, height: 48, color: YELLOW })
-    page.drawText(heading.toUpperCase(), { x: M + 24, y: top - 32, size: 20, font: bold, color: TEAL })
-    page.drawText(sub, { x: M + 24, y: top - 72, size: 14, font: reg, color: TEAL })
+    const hh = compact ? 36 : 48
+    page.drawRectangle({ x: M, y: top - hh, width: W, height: hh, color: YELLOW })
+    page.drawText(clean(it.label).toUpperCase(), { x: M + 24, y: top - (compact ? 25 : 32), size: compact ? 16 : 20, font: bold, color: TEAL })
+    if (it.sub && !compact) page.drawText(clean(it.sub), { x: M + 24, y: top - 72, size: 14, font: reg, color: TEAL })
     const bw = 300
-    const bh = 38
+    const bh = compact ? 34 : 38
     const bx = M + 24
-    const by = bottom + 18
+    const by = bottom + (compact ? 14 : 18)
     page.drawRectangle({ x: bx, y: by, width: bw, height: bh, color: TEAL })
-    const tw = bold.widthOfTextAtSize(button, 14)
-    page.drawText(button, { x: bx + (bw - tw) / 2, y: by + 13, size: 14, font: bold, color: LIGHT })
-    link(page, doc, bx, by, bw, bh, url)
+    const label = clean(it.button).toUpperCase()
+    const tw = bold.widthOfTextAtSize(label, 14)
+    page.drawText(label, { x: bx + (bw - tw) / 2, y: by + (compact ? 11 : 13), size: 14, font: bold, color: LIGHT })
+    link(page, doc, bx, by, bw, bh, it.url)
+    if (it.sub && compact) {
+      const sx = bx + bw + 16
+      for (const [i, l] of wrap(it.sub, reg, 11, W - bw - 64).slice(0, 2).entries()) page.drawText(l, { x: sx, y: by + 20 - i * 13, size: 11, font: reg, color: TEAL })
+    }
     return bottom
   }
-
-  y = box(y, 'Open in Google Sheets', 'Click to make your own private copy', 'MAKE MY COPY', opts.sheetsCopyUrl) - 16
-  y = box(y, 'Download for Excel', 'Download the .xlsx file', 'DOWNLOAD XLSX', opts.xlsxUrl) - 34
+  for (const it of items) y = box(y, it) - (compact ? 12 : 16)
+  y -= compact ? 14 : 18
 
   page.drawText('Get started in 3 steps', { x: M, y, size: 20, font: bold, color: TEAL })
   y -= 26
-  const steps = [
-    'Click your link above and make a copy (Google Sheets) or download the file (Excel).',
-    "Open the 'Start Here' tab and follow the steps.",
-    'Delete the example rows and add your own data.',
-  ]
-  steps.forEach((s, i) => {
+  ;(opts.steps?.length ? opts.steps : DEFAULT_STEPS).slice(0, 3).forEach((s, i) => {
     page.drawText(`${i + 1}.`, { x: M + 4, y, size: 13, font: bold, color: TEAL })
     for (const l of wrap(s, reg, 13, W - 30)) {
       page.drawText(l, { x: M + 24, y, size: 13, font: reg, color: TEAL })
@@ -114,10 +131,12 @@ export async function buildDeliveryPdf(opts: { productName: string; sheetsCopyUr
     y -= 2
   })
 
-  y -= 22
-  page.drawText('Need help?', { x: M, y, size: 20, font: bold, color: TEAL })
-  y -= 22
-  page.drawText("Message us on Etsy and we'll help within 1 business day.", { x: M, y, size: 13, font: reg, color: TEAL })
+  if (y > 120) {
+    y -= 22
+    page.drawText('Need help?', { x: M, y, size: 20, font: bold, color: TEAL })
+    y -= 22
+    page.drawText("Message us on Etsy and we'll help within 1 business day.", { x: M, y, size: 13, font: reg, color: TEAL })
+  }
 
   page.drawText("For personal use in your own business. Please don't share or resell this file or its links.", {
     x: M,

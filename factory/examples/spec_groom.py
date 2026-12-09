@@ -1,0 +1,25 @@
+SPEC = dict(
+    P="0E3B47", A="FF8C61", A_on_light="E8673A", file_title="Dog-Grooming-Business-Manager.xlsx",
+    kicker="For dog groomers & grooming salons",
+    headline=["Run your", "salon from", "one file."], accent=["salon"], hsize=112,
+    sub=["Prices by size and coat, rebook reminders,", "vaccine alerts and your real profit."],
+    bullets=["Price by size & coat, filled in for you", "Who's due to rebook, flagged", "Rabies expiry alerts for every pet"],
+    chips=[("Net profit", "$19,558", True), ("Rebooks due", "15 pets", False), ("Average ticket", "$88", False)],
+    inside_title="7 connected tabs", phone_page=4,
+    tabs=[(2, "Dashboard", "Revenue, profit, tips, rebooks due, vaccine alerts and no-show rate."),
+          (3, "Appointments", "Pick the pet and service. Price, minutes and $/hour fill in."),
+          (4, "Clients & Pets", "Owners, breeds, size, coat, visits, next due and vaccine status."),
+          (5, "Price List", "Your price and time grid by size and coat, plus service %."),
+          (6, "Expenses", "Rent, products, blades, insurance and more."),
+          (7, "Settings", "Sizes, coats, services, statuses and alert windows.")],
+    dash_title="Your salon at a glance", dash_points=[
+        ("Revenue & profit", "Month by month, after rent, products and every other cost."),
+        ("Calls to make", "Pets due to rebook and vaccines expiring, counted for you."),
+        ("Best dogs per hour", "Revenue and $/hour by size, so you price big dogs right.")],
+    feature=dict(page=4, kicker="Never lose a regular", title="Rebook & vaccine alerts", crop=(0.3, 0.115, 0.9, 1), points=[
+        ("Next due date", "From each pet's last visit and how often they should come back."),
+        ("Due soon or overdue", "Pets to call this week, highlighted. Booked ones turn green."),
+        ("Vaccine status", "Rabies certificates expired or expiring in 30 days are flagged.")]),
+    how_track="Book in seconds. Prices, rebook dates, vaccine alerts and profit update by themselves.",
+    included=["Excel file + one-click Google Sheets copy", "Example salon data to see how it works", "Edit prices, services and alerts"],
+)

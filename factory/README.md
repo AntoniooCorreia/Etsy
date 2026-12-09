@@ -1,0 +1,49 @@
+# Fábrica de produtos digitais
+
+Guia da tarefa diária (e de quem trabalha no projeto). Qualquer formato digital é bem-vindo,
+desde que passe nos três filtros: **procura provada**, **qualidade que eu consigo garantir**, **regras do Etsy**.
+
+## Regras que nunca mudam
+- Nunca publicar no Etsy. O motor cria RASCUNHOS; o António revê e publica.
+- Nada sobre IA dentro dos ficheiros nem no PDF de entrega. A declaração de IA fica só no anúncio
+  (o site acrescenta "Designed by me with AI assistance." sozinho).
+- Proibido pelo Etsy (desde 22/10/2026): padrões, receitas, instruções/how-to feitos com IA, packs de prompts.
+  Também fora: PLR, marcas de terceiros, personagens/IP de terceiros, fotos de pessoas reais.
+- Pré-visualizações = capturas REAIS do produto entregue.
+- Mesmo padrão visual em todas as capas (covers.py): fundo escuro em gradiente, título grande com palavra em
+  destaque, dispositivos com o produto real, cartões com números/factos reais, selos de formato.
+
+## Formatos (todos possíveis; escolhe o que melhor resolve o problema)
+| Formato | Como fazer | Entregas (deliverables) | Capturas para as capas |
+|---|---|---|---|
+| Folha de cálculo Excel + Google Sheets | `kit2.py` (ver `examples/p*.py`); recalcular com o LibreOffice, 0 erros | Make my copy (Sheets) + Download XLSX (Drive) | LibreOffice → PDF → `pdftoppm -r 220` (PREVIEW=1 define áreas de impressão) |
+| Template Canva (redes sociais, branding, convites, menus, CV, apresentações) | Conector Canva: criar o design, editar, partilhar como link de template | "Open in Canva" (link de template) por peça | Exportar PNG pelo Canva |
+| Template Notion | Conector Notion: página/base de dados pública duplicável | "Duplicate in Notion" | Captura da página (browser) |
+| Secção/tema Shopify, landing page HTML, template Framer/Carrd, kit de e-mail HTML | Código a sério (Liquid / HTML+Tailwind), testado no browser | ZIP no Drive + guia de instalação curto do próprio produto | Capturas reais no browser (desktop + mobile) |
+| Documentos editáveis (CV, propostas, contratos-modelo com aviso legal, faturas) | skills docx/pptx; Google Docs | Download DOCX/PPTX + Make a copy (Google) | LibreOffice → PDF → PNG |
+| Planner/imprimível PDF com links (GoodNotes, A4/Letter) | Gerado por código (reportlab/pdf-lib) | Download PDF (Drive) | `pdftoppm` |
+| Outros (packs de ícones SVG, mockups, gráficos, wallpapers, etc.) | Só se a qualidade for comparável aos melhores do Etsy | ZIP/PNG/SVG no Drive | Capturas reais |
+
+## Fluxo de um produto
+1. **Prova de procura** (com links): anúncios parecidos no Etsy com reviews / Bestseller / "in X carts".
+2. **Fabricar** no formato escolhido. Dados de exemplo realistas. Verificar (fórmulas, links, browser).
+3. **Capturas reais** → `python factory/render.py <nome> <pasta_capturas> <saída>` com um `spec_<nome>.py`
+   (ver `examples/spec_*.py`; `pages` = capturas numeradas `hi-1.png`, `hi-2.png`, …). 5 imagens 2000×1500.
+4. **Drive**: pasta do produto dentro de `1TjQFZ-FozHKIBKE64bxAWjCqTjF9Qk3m`; carregar cada ficheiro e partilhar
+   CADA ficheiro (nunca a pasta) como "anyone with the link: reader".
+5. **Fila do site**: inserir em `shop.listings` (Supabase, projeto `bbakabvmyxgbybmfikzu`) com `status='ready'`:
+   `slug, short_name, title (≤140), description, tags (13, ≤20 car.), price, niche, problem, image_drive_ids[] (capa primeiro),
+   drive_folder_id, format, deliverables` — ex.:
+   ```json
+   [{"label":"Invitation (5x7)","sub":"Opens in Canva (free account works)","button":"Open in Canva","url":"https://www.canva.com/design/.../view?utm_content=...&mode=preview"},
+    {"label":"Download files","sub":"ZIP with all sizes","button":"Download ZIP","drive_id":"<id do ficheiro>"}]
+   ```
+   (Folhas de cálculo podem continuar a usar `xlsx_drive_id` + `sheets_drive_id` em vez de `deliverables`.)
+   `steps`: 3 passos curtos para o PDF (opcional).
+   O piloto automático cria o rascunho no Etsy em ≤10 min (PDF de entrega gerado sozinho com estes botões).
+6. **Projeto**: `produtos/<slug>.md` com quem/problema/prova/ângulo/título/tags/descrição/preço/ficheiros.
+
+## Aprender com as vendas
+- `shop.sales` (transações) e `shop.inventory` (views, favoritos, decisão do gestor) dizem o que vende na loja.
+- Antes de escolher ideias, ver que nichos/formatos venderam nos últimos 90 dias e fazer mais do que funciona
+  (sem repetir o mesmo produto).

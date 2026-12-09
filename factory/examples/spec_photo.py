@@ -1,0 +1,25 @@
+SPEC = dict(
+    P="1F1D1B", A="D4A373", A_on_light="A8743F", file_title="Photography-Business-Tracker.xlsx",
+    kicker="For portrait, wedding & family photographers",
+    headline=["Charge what", "your time is", "worth."], accent=["worth."], hsize=112,
+    sub=["Sessions, deposits and balances, profit per", "hour and your cost of doing business."],
+    bullets=["Real profit per hour, editing included", "Minimum price for every session type", "Deposits & balances tracked for you"],
+    chips=[("Profit per hour", "$76", True), ("Minimum price", "$854", False), ("Still owed", "$3,475", False)],
+    inside_title="6 connected tabs", phone_page=3,
+    tabs=[(2, "Dashboard", "Booked, collected, still owed, profit per hour and best session types."),
+          (3, "Sessions", "Client, package, deposit, balance, hours shooting and editing."),
+          (5, "Pricing", "Your cost of doing business and the minimum price per session."),
+          (4, "Expenses", "Gear, software, insurance, studio and second shooters."),
+          (6, "Settings", "Session types, lead sources, mileage and per-session costs."),
+          (1, "Start Here", "3-step setup, color key and Google Sheets tips.")],
+    dash_title="Your studio's numbers at a glance", dash_points=[
+        ("Collected vs owed", "Deposits and balances in, and what clients still owe."),
+        ("Profit per hour", "After costs, counting the hours you spend editing."),
+        ("Best sessions", "Which session types really pay, per hour and per booking.")],
+    feature=dict(page=5, kicker="Cost of doing business", title="Know your minimum price", crop=(0, 0, 0.9, 1), points=[
+        ("Your real costs", "Expenses, salary goal and tax, spread across your sessions."),
+        ("Per session type", "A minimum price for weddings, minis, newborns and more."),
+        ("Red means raise it", "Types priced below what they cost you are flagged.")]),
+    how_track="Log a booking in seconds. Balances, profit per hour and pricing update by themselves.",
+    included=["Excel file + one-click Google Sheets copy", "Example studio data to see how it works", "Edit session types, costs and goals"],
+)
