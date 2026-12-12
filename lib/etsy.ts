@@ -202,10 +202,12 @@ export function etsyTags(tags: string[]) {
   return [...new Set(clean)].slice(0, 13)
 }
 
-/** A declaração de IA vive só no anúncio. Acrescenta-a se ainda não estiver lá. */
+/**
+ * Descrição tal como vem da fila. Não acrescenta nada sobre IA:
+ * o António declara o uso de IA ele próprio no Etsy (decisão de 12/12/2026).
+ */
 export function etsyDescription(raw: string) {
-  const text = raw.trim()
-  return /\bAI\b/.test(text) ? text : `${text}\n\nDesigned by me with AI assistance.`
+  return raw.trim()
 }
 
 /* ---------- enviar um anúncio da fila ---------- */
