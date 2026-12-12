@@ -161,6 +161,23 @@ def window(canvas, shot, x, y, w, h, title=""):
     canvas.paste(scr, (x + 2, y + bar + 2), m)
 
 
+def sheet(canvas, img, cx, cy, h, angle=0):
+    """Folha impressa (retrato) rodada, com sombra, centrada em (cx, cy)."""
+    im = img.convert("RGB")
+    w = int(h * im.width / im.height)
+    im = im.resize((w, h), Image.LANCZOS)
+    pad = 60
+    layer = Image.new("RGBA", (w + pad * 2, h + pad * 2), (0, 0, 0, 0))
+    sh = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rectangle([pad + 6, pad + 18, pad + w + 6, pad + h + 18], fill=(0, 0, 0, 120))
+    sh = sh.filter(ImageFilter.GaussianBlur(22))
+    layer.alpha_composite(sh)
+    layer.paste(im, (pad, pad))
+    ImageDraw.Draw(layer).rectangle([pad, pad, pad + w - 1, pad + h - 1], outline=(0, 0, 0, 28), width=2)
+    layer = layer.rotate(angle, resample=Image.BICUBIC, expand=True)
+    canvas.alpha_composite(layer, (int(cx - layer.width / 2), int(cy - layer.height / 2)))
+
+
 def chip(canvas, x, y, label, value, P, A, dark=False, w=None):
     """Cartão flutuante com um número real."""
     d = ImageDraw.Draw(canvas)
@@ -219,11 +236,18 @@ def cover(out, s, pages):
         check(d, x, y + 4, A, P)
         d.text((x + 60, y), b, font=f(SEMI, 34), fill=(255, 255, 255))
         y += 64
-    # dispositivos
-    dash = trim(pages[2])
-    lap = laptop(c, crop_frac(dash, 0, 0, 1, 0.62), 930, 250, 990)
-    side_shot = trim(pages[s.get("phone_page", 3)])
-    device(c, crop_frac(side_shot, 0, 0, 0.42, 1), 820, 690, 330, 640, radius=46, bezel=14)
+    if s.get("paper"):
+        # folhas impressas empilhadas (produtos PDF / imprimíveis)
+        a, b, cpage = s["cover_pages"]
+        sheet(c, pages[a], 1250, 760, 900, angle=8)
+        sheet(c, pages[b], 1690, 700, 900, angle=-6)
+        sheet(c, pages[cpage], 1460, 820, 980, angle=1)
+    else:
+        # dispositivos
+        dash = trim(pages[2])
+        lap = laptop(c, crop_frac(dash, 0, 0, 1, 0.62), 930, 250, 990)
+        side_shot = trim(pages[s.get("phone_page", 3)])
+        device(c, crop_frac(side_shot, 0, 0, 0.42, 1), 820, 690, 330, 640, radius=46, bezel=14)
     # cartões com números reais
     cx = 1300
     for i, (lab, val, dark) in enumerate(s["chips"]):
@@ -231,7 +255,7 @@ def cover(out, s, pages):
     # rodapé: selos
     yb = H - 130
     xb = x
-    for t in ("EXCEL", "GOOGLE SHEETS", "INSTANT DOWNLOAD"):
+    for t in s.get("badges", ("EXCEL", "GOOGLE SHEETS", "INSTANT DOWNLOAD")):
         xb = pill(d, xb, yb, t, mixc(rgb(P), (255, 255, 255), 0.12), (255, 255, 255), size=24, padx=24, pady=14) + 16
     c.convert("RGB").save(out, quality=93)
 
@@ -250,7 +274,7 @@ def inside(out, s, pages):
         shadow(c, (cx, cy, cx + gw, cy + gh), radius=26, blur=26, alpha=120, offset=(0, 14))
         d.rounded_rectangle([cx, cy, cx + gw, cy + gh], 26, fill=(255, 255, 255))
         shot = trim(pages[pg])
-        th = fit(crop_frac(shot, 0, 0, 0.62, 0.5), gw - 32, 300)
+        th = fit(crop_frac(shot, *s.get("inside_crop", (0, 0, 0.62, 0.5))), gw - 32, 300)
         c.alpha_composite(rounded(th, 16), (cx + 16, cy + 16))
         d.rounded_rectangle([cx + 26, cy + 336, cx + 26 + 8, cy + 380], 4, fill=rgb(A) if A != "FFFFFF" else rgb(P))
         d.text((cx + 50, cy + 334), name, font=f(XB, 40), fill=rgb(P))
@@ -314,9 +338,9 @@ def how(out, s, pages):
     d = ImageDraw.Draw(c)
     pill(d, 100, 80, "HOW IT WORKS", rgb(A), rgb(P), size=24)
     headline(d, 100, 150, ["Ready in 2 minutes"], ["2", "minutes"], A, size=84)
-    steps = [("Download", "Get the PDF from your Etsy purchases. It has two buttons."),
-             ("Open", "Make your own Google Sheets copy in one click, or download the Excel file."),
-             ("Track", s["how_track"])]
+    steps = s.get("how_steps") or [("Download", "Get the PDF from your Etsy purchases. It has two buttons."),
+                                   ("Open", "Make your own Google Sheets copy in one click, or download the Excel file."),
+                                   ("Track", s["how_track"])]
     x0, y0, w, h, gap = 100, 340, 580, 470, 30
     for i, (t, b) in enumerate(steps):
         x = x0 + i * (w + gap)
@@ -329,7 +353,7 @@ def how(out, s, pages):
     y = 880
     d.text((100, y), "WORKS WITH", font=f(BOLD, 26), fill=mixc(rgb(P), (255, 255, 255), 0.7))
     xb = 100
-    for t in ("Microsoft Excel 2010+", "Google Sheets (free)", "Windows · Mac · iPad · Web"):
+    for t in s.get("works_with", ("Microsoft Excel 2010+", "Google Sheets (free)", "Windows · Mac · iPad · Web")):
         xb = pill(d, xb, y + 46, t, (255, 255, 255), rgb(P), size=30, padx=30, pady=18, font_path=SEMI) + 18
     y2 = 1060
     d.text((100, y2), "INCLUDED", font=f(BOLD, 26), fill=mixc(rgb(P), (255, 255, 255), 0.7))
@@ -343,7 +367,7 @@ def how(out, s, pages):
     d.rounded_rectangle([px, py, px + pw, py + ph], 22, fill=(243, 241, 234))
     d.text((px + 34, py + 34), "Thank you for", font=f(BLACK, 40), fill=rgb("265B66"))
     d.text((px + 34, py + 80), "your purchase!", font=f(BLACK, 40), fill=rgb("265B66"))
-    for k, (hd, btn) in enumerate((("OPEN IN GOOGLE SHEETS", "MAKE MY COPY"), ("DOWNLOAD FOR EXCEL", "DOWNLOAD XLSX"))):
+    for k, (hd, btn) in enumerate(s.get("delivery_buttons", (("OPEN IN GOOGLE SHEETS", "MAKE MY COPY"), ("DOWNLOAD FOR EXCEL", "DOWNLOAD XLSX")))[:2]):
         by = py + 160 + k * 160
         d.rounded_rectangle([px + 30, by, px + pw - 30, by + 140], 10, fill=(250, 249, 245), outline=rgb("E3B517"), width=3)
         d.rounded_rectangle([px + 30, by, px + pw - 30, by + 40], 10, fill=rgb("E3B517"))
@@ -358,7 +382,8 @@ def render_all(s, pages, outdir):
     os.makedirs(outdir, exist_ok=True)
     cover(f"{outdir}/01-cover.jpg", s, pages)
     inside(f"{outdir}/02-whats-inside.jpg", s, pages)
-    spotlight(f"{outdir}/03-dashboard.jpg", s, pages, 2, s["dash_title"], "Live dashboard", s["dash_points"], crop=(0, 0, 1, 0.66), light=True)
+    spotlight(f"{outdir}/03-dashboard.jpg", s, pages, s.get("dash_page", 2), s["dash_title"], s.get("dash_kicker", "Live dashboard"),
+              s["dash_points"], crop=s.get("dash_crop", (0, 0, 1, 0.66)), light=True)
     sp = s["feature"]
     spotlight(f"{outdir}/04-feature.jpg", s, pages, sp["page"], sp["title"], sp["kicker"], sp["points"], crop=sp.get("crop", (0, 0, 1, 0.7)), light=False)
     how(f"{outdir}/05-how-it-works.jpg", s, pages)
