@@ -1,12 +1,13 @@
-import { etsyStatus, resolveTaxonomy, sendListingToEtsy, syncListingState } from './etsy'
+import { etsyStatus, publishListing, resolveTaxonomy, sendListingToEtsy, syncListingState } from './etsy'
 import { listListings, updateListing } from './listings'
 
 /**
  * Piloto automático: corre a cada 10 minutos (Supabase pg_cron) e uma vez por dia (Vercel).
  * 1. Desbloqueia envios que ficaram presos.
  * 2. Envia tudo o que está "pronto" para RASCUNHO no Etsy.
- * 3. Lê o estado dos rascunhos (para saber o que já publicaste).
- * Nunca publica.
+ * 3. Publica os rascunhos que o António aprovou (status 'publish').
+ * 4. Lê o estado dos rascunhos (para saber o que já publicaste).
+ * Só publica o que foi aprovado.
  */
 export async function runAutopilot() {
   const status = await etsyStatus()
@@ -22,11 +23,19 @@ export async function runAutopilot() {
     }
   }
 
-  const result = { sent: 0, failed: [] as { slug: string; error: string }[], synced: 0 }
+  const result = { sent: 0, published: 0, failed: [] as { slug: string; error: string }[], synced: 0 }
   for (const l of all.filter((x) => x.status === 'ready')) {
     try {
       await sendListingToEtsy(l)
       result.sent++
+    } catch (e) {
+      result.failed.push({ slug: l.slug, error: (e as Error).message })
+    }
+  }
+  for (const l of all.filter((x) => x.status === 'publish')) {
+    try {
+      await publishListing(l)
+      result.published++
     } catch (e) {
       result.failed.push({ slug: l.slug, error: (e as Error).message })
     }

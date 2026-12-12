@@ -1,6 +1,6 @@
 import { db } from './db'
 
-export type ListingStatus = 'ready' | 'sending' | 'draft' | 'active' | 'failed' | 'archived'
+export type ListingStatus = 'ready' | 'sending' | 'draft' | 'publish' | 'active' | 'failed' | 'archived'
 
 export type Listing = {
   id: string
@@ -33,6 +33,7 @@ export const STATUS_LABEL: Record<ListingStatus, string> = {
   ready: 'Pronto a enviar',
   sending: 'A enviar…',
   draft: 'Rascunho no Etsy',
+  publish: 'A publicar…',
   active: 'Publicado',
   failed: 'Falhou',
   archived: 'Arquivado',

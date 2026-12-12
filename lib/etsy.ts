@@ -285,6 +285,26 @@ export async function sendListingToEtsy(listing: Listing) {
   }
 }
 
+/**
+ * Publica um rascunho que o António aprovou (status 'publish').
+ * Só corre para anúncios que ele aprovou um a um; nunca para rascunhos acabados de criar.
+ */
+export async function publishListing(listing: Listing) {
+  if (!listing.etsy_listing_id) throw new Error('Anúncio sem rascunho no Etsy.')
+  const shop = await etsyShopId()
+  try {
+    await etsyFetch(`/application/shops/${shop}/listings/${listing.etsy_listing_id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ state: 'active' }),
+    })
+    await updateListing(listing.id, { status: 'active', etsy_error: null })
+  } catch (err) {
+    await updateListing(listing.id, { status: 'draft', etsy_error: `Publicar: ${(err as Error).message}` })
+    throw err
+  }
+}
+
 /** Lê o estado real no Etsy (rascunho / ativo / removido). */
 export async function syncListingState(listing: Listing) {
   if (!listing.etsy_listing_id) return listing.status

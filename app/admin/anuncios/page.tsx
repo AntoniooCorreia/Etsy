@@ -7,7 +7,7 @@ import { Submit } from '../submit'
 
 export const maxDuration = 300
 
-const FILTERS: (ListingStatus | 'todos')[] = ['todos', 'ready', 'draft', 'active', 'failed', 'archived']
+const FILTERS: (ListingStatus | 'todos')[] = ['todos', 'ready', 'draft', 'publish', 'active', 'failed', 'archived']
 
 export default async function Listings({
   searchParams,
