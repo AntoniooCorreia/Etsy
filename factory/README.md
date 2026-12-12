@@ -5,8 +5,8 @@ desde que passe nos três filtros: **procura provada**, **qualidade que eu consi
 
 ## Regras que nunca mudam
 - Nunca publicar no Etsy. O motor cria RASCUNHOS; o António revê e publica.
-- Nada sobre IA dentro dos ficheiros nem no PDF de entrega. A declaração de IA fica só no anúncio
-  (o site acrescenta "Designed by me with AI assistance." sozinho).
+- Nada sobre IA dentro dos ficheiros, no PDF de entrega nem na descrição do anúncio.
+  O António declara o uso de IA ele próprio no Etsy.
 - Proibido pelo Etsy (desde 22/10/2026): padrões, receitas, instruções/how-to feitos com IA, packs de prompts.
   Também fora: PLR, marcas de terceiros, personagens/IP de terceiros, fotos de pessoas reais.
 - Pré-visualizações = capturas REAIS do produto entregue.
