@@ -47,3 +47,28 @@ desde que passe nos três filtros: **procura provada**, **qualidade que eu consi
 - `shop.sales` (transações) e `shop.inventory` (views, favoritos, decisão do gestor) dizem o que vende na loja.
 - Antes de escolher ideias, ver que nichos/formatos venderam nos últimos 90 dias e fazer mais do que funciona
   (sem repetir o mesmo produto).
+
+## Gestor no Telegram (desde 13 Dez 2026)
+
+Todas as manhãs (9:47) o bot @EtsyAntonio_bot manda ao António um resumo curto do que foi feito. Para o resumo ter conteúdo, **cada produto inserido em `shop.listings` leva também**:
+
+| coluna | o que escrever | exemplo |
+|---|---|---|
+| `family` | família do produto (ver `claude/estrategia-diversificacao.md` no projeto) | `Jogos de festa` |
+| `expectation` | expectativa curta e honesta, com base nos dados | `5–15 vendas/mês a partir de janeiro` |
+| `rationale` | porquê este produto, numa frase com o dado principal | `n.º1 vende ~250/mês a $14; só 4 concorrentes fortes` |
+
+**Notas do gestor** (o que estás a pensar, decisões, trocas, alertas): uma linha por nota em `shop.bot_messages` com `direction='note'`. Saem no resumo seguinte.
+
+```sql
+insert into shop.bot_messages(direction, text) values ('note', 'Troquei 3 planners por wall art: o nicho tem 4x menos concorrência.');
+```
+
+**Mensagens do António** (feedback e pedidos que ele escreve no Telegram): lê no início de cada lote e marca-as como lidas depois de as aplicar.
+
+```sql
+select id, at, text from shop.bot_messages where direction='in' and handled_at is null order by at;
+update shop.bot_messages set handled_at = now() where id in (...);
+```
+
+Responde-lhes com uma nota (`direction='note'`), por exemplo: "Pediste menos jogos: esta semana ficam 4 em vez de 10."

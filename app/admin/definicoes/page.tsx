@@ -1,5 +1,6 @@
 import { etsyStatus, redirectUri, resolveTaxonomy, searchTaxonomy } from '@/lib/etsy'
-import { chooseTaxonomy, disconnect } from '../actions'
+import { chooseTaxonomy, disconnect, telegramConnect, telegramDisconnect, telegramTest } from '../actions'
+import { tgConfigured, tgState } from '@/lib/telegram'
 import { Flash } from '../ui'
 
 export default async function Settings({
@@ -9,6 +10,8 @@ export default async function Settings({
 }) {
   const { ok, error, etsy: etsyParam, q } = await searchParams
   const etsy = await etsyStatus()
+  const tg = await tgState()
+  const tgOn = tgConfigured()
   const tax = etsy.connected ? await resolveTaxonomy().catch(() => null) : null
 
   let results: { id: number; path: string; leaf: boolean }[] = []
@@ -96,6 +99,29 @@ export default async function Settings({
                   )}
                 </ul>
               )}
+            </>
+          )}
+        </div>
+      </section>
+
+      <section className="panel">
+        <header>
+          <h2>Telegram (resumo da manhã)</h2>
+          {tg.chat_id ? <span className="badge active">Ligado</span> : <span className="badge ready">Por ligar</span>}
+        </header>
+        <div className="body">
+          {!tgOn ? (
+            <p>Falta a variável <code>TELEGRAM_BOT_TOKEN</code> na Vercel (token do @BotFather).</p>
+          ) : tg.chat_id ? (
+            <div className="actions" style={{ alignItems: 'center' }}>
+              <span>Bot <b>@{tg.bot_username}</b> a falar com <b>{tg.chat_name ?? tg.chat_id}</b>. Resumo todos os dias às 9:47.</span>
+              <form action={telegramTest}><button className="btn">Enviar resumo agora</button></form>
+              <form action={telegramDisconnect}><button className="btn danger">Desligar</button></form>
+            </div>
+          ) : (
+            <>
+              <p className="muted">Abre o Telegram pelo botão e carrega em <b>Start</b>. Só esse chat fica a receber o resumo.</p>
+              <form action={telegramConnect}><button className="btn primary">Ligar o meu Telegram</button></form>
             </>
           )}
         </div>

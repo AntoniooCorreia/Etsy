@@ -107,3 +107,35 @@ export async function disconnect() {
   await disconnectEtsy()
   go('/admin/definicoes', 'Loja Etsy desligada.')
 }
+
+/* ---------- Telegram ---------- */
+
+export async function telegramConnect() {
+  await guard()
+  const { tgSetup } = await import('@/lib/telegram')
+  let link = ''
+  try {
+    link = (await tgSetup()).link
+  } catch (e) {
+    go('/admin/definicoes', errText(e), 'error')
+  }
+  redirect(link)
+}
+
+export async function telegramTest() {
+  await guard()
+  const { buildDigest, tgSend } = await import('@/lib/telegram')
+  try {
+    await tgSend((await buildDigest({ since: new Date(Date.now() - 86_400_000) })).text)
+  } catch (e) {
+    go('/admin/definicoes', errText(e), 'error')
+  }
+  go('/admin/definicoes', 'Resumo enviado para o Telegram.')
+}
+
+export async function telegramDisconnect() {
+  await guard()
+  const { tgDisconnect } = await import('@/lib/telegram')
+  await tgDisconnect()
+  go('/admin/definicoes', 'Telegram desligado.')
+}
