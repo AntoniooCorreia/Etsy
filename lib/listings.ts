@@ -47,6 +47,21 @@ export async function listListings(status?: ListingStatus) {
   return (data ?? []) as Listing[]
 }
 
+/** Colunas para as listas do painel (sem descrição nem entregas: muito mais leve). */
+const LIST_COLS = 'id,slug,short_name,title,price,niche,status,image_drive_ids,etsy_listing_id,created_at,sent_at,updated_at'
+export type ListingSummary = Pick<Listing, 'id' | 'slug' | 'short_name' | 'title' | 'price' | 'niche' | 'status' | 'image_drive_ids' | 'etsy_listing_id' | 'created_at' | 'sent_at' | 'updated_at'>
+
+export async function listListingSummaries() {
+  const { data, error } = await db().from('listings').select(LIST_COLS).order('created_at', { ascending: false }).limit(300)
+  if (error) throw error
+  return (data ?? []) as unknown as ListingSummary[]
+}
+
+export async function countByStatus(status: ListingStatus) {
+  const { count } = await db().from('listings').select('id', { count: 'exact', head: true }).eq('status', status)
+  return count ?? 0
+}
+
 export async function getListing(id: string) {
   const { data, error } = await db().from('listings').select('*').eq('id', id).maybeSingle()
   if (error) throw error

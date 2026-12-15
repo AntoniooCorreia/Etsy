@@ -6,12 +6,12 @@ import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
 import { LEVELS, type Level, type PruneSettings } from '@/lib/prune-score'
 import { analyze, runPruner, savePruneSettings, toggleListing } from '@/lib/pruner'
-import { currentAdmin } from '@/lib/session'
+import { verifiedAdmin } from '@/lib/session'
 
 const PAGE = '/admin/limpeza'
 
 async function guard() {
-  if (!(await currentAdmin())) redirect('/login')
+  if (!(await verifiedAdmin())) redirect('/login')
 }
 function go(msg: string, kind: 'ok' | 'error' = 'ok', extra = ''): never {
   redirect(`${PAGE}?${kind}=${encodeURIComponent(msg)}${extra}`)

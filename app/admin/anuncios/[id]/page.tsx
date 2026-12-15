@@ -1,4 +1,6 @@
+import { Suspense } from 'react'
 import { LiveRefresh } from '../../live'
+import { ListingPerformance } from '../../performance'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { etsyDescription, etsyEditUrl, etsyTags, etsyTitle } from '@/lib/etsy'
@@ -48,6 +50,14 @@ export default async function ListingDetail({
       <Flash ok={ok} error={error} />
       <LiveRefresh active={l.status === 'sending'} />
       {l.etsy_error && l.status === 'failed' && <div className="error-box" style={{ marginBottom: 16 }}>{l.etsy_error}</div>}
+
+      {l.etsy_listing_id && (
+        <div style={{ marginBottom: 18 }}>
+          <Suspense fallback={<div className="sk sk-panel" style={{ height: 180 }} />}>
+            <ListingPerformance listingId={l.etsy_listing_id} />
+          </Suspense>
+        </div>
+      )}
 
       <div className="detail">
         <div>

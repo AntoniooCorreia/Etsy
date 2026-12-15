@@ -25,8 +25,10 @@ export async function proxy(request: NextRequest) {
     },
   })
 
-  const { data } = await supabase.auth.getUser()
-  const ok = data.user?.email?.trim().toLowerCase() === admin
+  // getClaims valida o JWT (localmente com chaves assimétricas) e renova a sessão quando expira
+  const { data } = await supabase.auth.getClaims()
+  const email = data?.claims?.email
+  const ok = typeof email === 'string' && email.trim().toLowerCase() === admin
   if (ok) return response
 
   if (request.nextUrl.pathname.startsWith('/api/')) {
