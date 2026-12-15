@@ -41,7 +41,10 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
   const week = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(semana ?? '') ? semana! : today)
   const [items, weeks] = await Promise.all([getWeekPlan(week), plannedWeeks()])
   const days = Array.from({ length: 7 }, (_, k) => addDays(week, k))
-  const made = items.filter((i) => i.listing).length
+  // produtos trocados ficam no fim do dia, a cinzento, e não contam para o total
+  const gone = (i: PlanItem) => i.status === 'replaced' || i.status === 'skipped'
+  const active = items.filter((i) => !gone(i))
+  const made = active.filter((i) => i.listing).length
   const live = items.filter((i) => i.listing?.status === 'active').length
   const views = items.reduce((a, i) => a + (i.stats?.views ?? 0), 0)
   const favs = items.reduce((a, i) => a + (i.stats?.favorers ?? 0), 0)
@@ -65,7 +68,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
 
       <div className="kpis">
         <div className="kpi"><span>Semana</span><b style={{ fontSize: 22 }}>{fmtDay(week)} – {fmtDay(addDays(week, 6))}</b><small>{isThisWeek ? 'esta semana' : weeks.includes(week) ? 'com plano' : 'sem plano'}</small></div>
-        <div className="kpi"><span>Planeados</span><b>{items.length}</b><small>{made} já feitos</small></div>
+        <div className="kpi"><span>Planeados</span><b>{active.length}</b><small>{made} já feitos</small></div>
         <div className="kpi"><span>Publicados</span><b>{live}</b><small>ativos no Etsy</small></div>
         <div className="kpi"><span>Views dos feitos</span><b>{num(views)}</b><small>{favs} favoritos</small></div>
       </div>
@@ -80,12 +83,13 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
         </section>
       ) : (
         days.map((d, k) => {
-          const rows = items.filter((i) => i.day === d)
+          const rows = items.filter((i) => i.day === d).sort((a, b) => Number(gone(a)) - Number(gone(b)) || a.position - b.position)
+          const live = rows.filter((r) => !gone(r))
           return (
             <section key={d} className={`panel day-panel ${d === today ? 'today' : ''}`}>
               <header>
                 <h2>{WEEKDAY[k]}, {fmtDay(d)} {d === today && <span className="badge sending" style={{ marginLeft: 6 }}>Hoje</span>}</h2>
-                <span className="muted">{rows.length ? `${rows.filter((r) => r.listing).length}/${rows.length} feitos` : 'nada planeado'}</span>
+                <span className="muted">{live.length ? `${live.filter((r) => r.listing).length}/${live.length} feitos` : 'nada planeado'}</span>
               </header>
               {rows.length > 0 && (
                 <div className="table-wrap">
@@ -95,7 +99,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                     </thead>
                     <tbody>
                       {rows.map((i) => (
-                        <tr key={i.id}>
+                        <tr key={i.id} className={gone(i) ? 'row-gone' : ''}>
                           <td className="n">{i.position}</td>
                           <td className="t compact">
                             {i.listing ? <Link href={`/admin/anuncios/${i.listing.id}`}>{i.name}</Link> : <b>{i.name}</b>}

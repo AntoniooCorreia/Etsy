@@ -238,3 +238,4 @@
 .day-panel .table th:nth-child(5) { width: 150px; }
 .day-panel .table th:nth-child(7) { width: 140px; }
 .day-panel .table td.t { min-width: 0; max-width: none; }
+.table tr.row-gone td { opacity: .45; } .table tr.row-gone td.t a, .table tr.row-gone td.t b { text-decoration: line-through; }
