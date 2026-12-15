@@ -22,7 +22,7 @@ function NicheBar({ v }: { v: number | null }) {
 
 function State({ i, today }: { i: PlanItem; today: string }) {
   if (i.status === 'skipped') return <span className="badge archived">Saltado</span>
-  if (i.status === 'replaced') return <span className="badge archived">Substituído</span>
+  if (i.status === 'replaced' && !i.listing) return <span className="badge archived">Substituído</span>
   if (i.listing) {
     const age = Math.max(0, Math.floor((Date.now() - new Date(i.listing.created_at).getTime()) / DAY))
     return (
@@ -42,7 +42,8 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
   const [items, weeks] = await Promise.all([getWeekPlan(week), plannedWeeks()])
   const days = Array.from({ length: 7 }, (_, k) => addDays(week, k))
   // produtos trocados ficam no fim do dia, a cinzento, e não contam para o total
-  const gone = (i: PlanItem) => i.status === 'replaced' || i.status === 'skipped'
+  // (uma troca feita pelo lote fica com o anúncio do substituto: essa conta como feita)
+  const gone = (i: PlanItem) => i.status === 'skipped' || (i.status === 'replaced' && !i.listing)
   const active = items.filter((i) => !gone(i))
   const made = active.filter((i) => i.listing).length
   const live = items.filter((i) => i.listing?.status === 'active').length
@@ -103,7 +104,8 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                           <td className="n">{i.position}</td>
                           <td className="t compact">
                             {i.listing ? <Link href={`/admin/anuncios/${i.listing.id}`}>{i.name}</Link> : <b>{i.name}</b>}
-                            <small>{i.format ?? 'formato por definir'}{i.listing ? ` · feito: ${i.listing.short_name || i.listing.title.split(',')[0]}` : ''}</small>
+                            <small>{i.format ?? 'formato por definir'}{i.listing ? ` · ${i.status === 'replaced' ? 'trocado por' : 'feito'}: ${i.listing.short_name || i.listing.title.split(',')[0]}` : ''}</small>
+                            {i.note && <small>Nota: {i.note}</small>}
                             {i.evidence && <small>{i.evidence}</small>}
                           </td>
                           <td className="n">{price(i)}</td>
