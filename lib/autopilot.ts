@@ -1,4 +1,4 @@
-import { etsyStatus, publishListing, resolveTaxonomy, sendListingToEtsy, syncListingState } from './etsy'
+import { etsyStatus, publishListing, resolveTaxonomy, sendListingToEtsy, syncListingState, syncTaxonomies } from './etsy'
 import { listListings, updateListing } from './listings'
 
 /**
@@ -7,6 +7,7 @@ import { listListings, updateListing } from './listings'
  * 2. Envia tudo o que está "pronto" para RASCUNHO no Etsy.
  * 3. Publica os rascunhos que o António aprovou (status 'publish').
  * 4. Lê o estado dos rascunhos (para saber o que já publicaste).
+ * 5. Corrige no Etsy a categoria de anúncios já criados (listings.taxonomy_id).
  * Só publica o que foi aprovado.
  */
 export async function runAutopilot() {
@@ -23,7 +24,13 @@ export async function runAutopilot() {
     }
   }
 
-  const result = { sent: 0, published: 0, failed: [] as { slug: string; error: string }[], synced: 0 }
+  const result = {
+    sent: 0,
+    published: 0,
+    failed: [] as { slug: string; error: string }[],
+    synced: 0,
+    taxonomy: null as Awaited<ReturnType<typeof syncTaxonomies>> | null,
+  }
   for (const l of all.filter((x) => x.status === 'ready')) {
     try {
       await sendListingToEtsy(l)
@@ -47,6 +54,11 @@ export async function runAutopilot() {
     } catch {
       /* segue */
     }
+  }
+  try {
+    result.taxonomy = await syncTaxonomies(all)
+  } catch (e) {
+    result.failed.push({ slug: 'categorias', error: (e as Error).message })
   }
   return result
 }

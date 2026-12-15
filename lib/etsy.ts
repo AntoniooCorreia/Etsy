@@ -3,6 +3,7 @@ import { env } from './env'
 import { db, getSetting, setSetting, FILES_BUCKET, type Product } from './db'
 import { buildDeliveryPdf } from './delivery-pdf'
 import { deliveryOf, displayName, fetchDriveFile, updateListing, type Listing } from './listings'
+import { pickTaxonomyId } from './taxonomy'
 
 /**
  * Integração Etsy (Open API v3).
@@ -224,10 +225,11 @@ export async function sendListingToEtsy(listing: Listing) {
   if (!listing.delivery_drive_id && !deliveryOf(listing)?.items.length) {
     throw new Error('Anúncio sem entrega (precisa do PDF, de entregas ou dos links Sheets + xlsx).')
   }
-  const taxonomyId = listing.taxonomy_id ?? (await resolveTaxonomy())?.id
+  // categoria própria de cada produto (fila → regras por título → categoria por defeito)
+  const taxonomyId = listing.taxonomy_id ?? pickTaxonomyId(listing) ?? (await resolveTaxonomy())?.id
   if (!taxonomyId) throw new Error('Não encontrei uma categoria adequada no Etsy — escolhe uma nas Definições.')
 
-  await updateListing(listing.id, { status: 'sending', etsy_error: null })
+  await updateListing(listing.id, { status: 'sending', etsy_error: null, taxonomy_id: taxonomyId })
   try {
     const shop = tokens.shop_id
     let listingId = listing.etsy_listing_id
@@ -253,6 +255,7 @@ export async function sendListingToEtsy(listing: Listing) {
       })) as { listing_id: number }
       listingId = created.listing_id
       await updateListing(listing.id, { etsy_listing_id: listingId })
+      await markTaxonomyPushed(listingId, taxonomyId)
     }
 
     // ficheiro digital (PDF de entrega)
@@ -312,6 +315,53 @@ export async function syncListingState(listing: Listing) {
   const status = json.state === 'active' ? 'active' : json.state === 'draft' ? 'draft' : 'archived'
   if (status !== listing.status) await updateListing(listing.id, { status })
   return status
+}
+
+/* ---------- corrigir a categoria de anúncios já criados ---------- */
+
+type Pushed = Record<string, number>
+
+async function markTaxonomyPushed(etsyListingId: number, taxonomyId: number) {
+  const pushed = (await getSetting<Pushed>('taxonomy_pushed')) ?? {}
+  pushed[String(etsyListingId)] = taxonomyId
+  await setSetting('taxonomy_pushed', pushed)
+}
+
+/**
+ * Leva para o Etsy a categoria guardada na fila (listings.taxonomy_id).
+ * Só mexe em anúncios que ainda estão na categoria por defeito do motor:
+ * se o António já mudou a categoria à mão no Etsy, fica a dele.
+ * Cada anúncio é tratado uma vez (fica registado em settings.taxonomy_pushed).
+ */
+export async function syncTaxonomies(listings: Listing[], max = 25) {
+  const pushed = (await getSetting<Pushed>('taxonomy_pushed')) ?? {}
+  const fallback = (await defaultTaxonomy())?.id ?? null
+  const shop = await etsyShopId()
+  const out = { changed: 0, kept: 0, failed: [] as { slug: string; error: string }[] }
+  const todo = listings.filter(
+    (l) => l.etsy_listing_id && l.taxonomy_id && (l.status === 'active' || l.status === 'draft') && pushed[String(l.etsy_listing_id)] !== l.taxonomy_id,
+  )
+  for (const l of todo.slice(0, max)) {
+    const id = l.etsy_listing_id!
+    try {
+      const live = (await etsyFetch(`/application/listings/${id}`)) as { taxonomy_id: number }
+      if (live.taxonomy_id !== l.taxonomy_id && (fallback === null || live.taxonomy_id === fallback)) {
+        await etsyFetch(`/application/shops/${shop}/listings/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ taxonomy_id: String(l.taxonomy_id) }),
+        })
+        out.changed++
+      } else {
+        out.kept++
+      }
+      pushed[String(id)] = l.taxonomy_id!
+    } catch (e) {
+      out.failed.push({ slug: l.slug, error: (e as Error).message })
+    }
+  }
+  await setSetting('taxonomy_pushed', pushed)
+  return out
 }
 
 export const etsyEditUrl = (listingId: number) => `https://www.etsy.com/your/shops/me/listing-editor/edit/${listingId}`

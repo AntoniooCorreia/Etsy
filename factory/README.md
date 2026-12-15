@@ -40,6 +40,10 @@ desde que passe nos três filtros: **procura provada**, **qualidade que eu consi
    ```
    (Folhas de cálculo podem continuar a usar `xlsx_drive_id` + `sheets_drive_id` em vez de `deliverables`.)
    `steps`: 3 passos curtos para o PDF (opcional).
+   `taxonomy_id` (opcional): categoria do Etsy. Se ficar vazio, o motor escolhe pelo título (`lib/taxonomy.ts`):
+   jogos de festa 1350, fichas 12471, flashcards 12472, quadros de tarefas/rotinas 12479, finanças pessoais 12487,
+   negócio/contabilidade 12478, diários de leitura 12475, planners 12476 (por defeito). Mudar `taxonomy_id` num anúncio
+   já publicado faz o motor corrigir a categoria no Etsy (só se ainda estiver na categoria por defeito).
    O piloto automático cria o rascunho no Etsy em ≤10 min (PDF de entrega gerado sozinho com estes botões).
 6. **Projeto**: `produtos/<slug>.md` com quem/problema/prova/ângulo/título/tags/descrição/preço/ficheiros.
 
