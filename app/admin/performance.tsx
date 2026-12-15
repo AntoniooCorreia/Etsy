@@ -23,11 +23,14 @@ export async function ListingPerformance({ listingId, showTitle = false }: { lis
   const favRate = i.views ? i.favorers / i.views : null
   const cr = i.views ? d.sales.count / i.views : null
   const last7 = d.views_daily.slice(-7).reduce((a, x) => a + x.views, 0)
+  const pct = (v: number | null | undefined, d: number) => (v == null ? '—' : `${(v * 100).toFixed(d)}%`)
+  // só compara com a loja quando há uma mediana positiva
   const verdict =
     vpd == null ? null
-    : shopVpd != null && vpd >= shopVpd * 2 ? 'Tem bem mais tráfego do que o anúncio típico da loja.'
-    : shopVpd != null && vpd >= shopVpd ? 'Tráfego igual ou acima do anúncio típico da loja.'
-    : ageDays! < 21 ? 'Ainda é novo: o Etsy costuma levar 2–4 semanas a mostrar um anúncio.'
+    : ageDays! < 21 && !(shopVpd && vpd >= shopVpd) ? 'Ainda é novo: o Etsy costuma levar 2–4 semanas a mostrar um anúncio.'
+    : !shopVpd ? null
+    : vpd >= shopVpd * 2 ? 'Tem bem mais tráfego do que o anúncio típico da loja.'
+    : vpd >= shopVpd ? 'Tráfego igual ou acima do anúncio típico da loja.'
     : 'Tráfego abaixo do anúncio típico da loja: título, tags e foto de capa são o primeiro sítio a mexer.'
 
   return (
@@ -51,10 +54,10 @@ export async function ListingPerformance({ listingId, showTitle = false }: { lis
           <div className="mini-stats">
             <div><span>Views</span><b>{num(i.views)}</b><small>{vpd != null ? `${vpd.toFixed(2)}/dia · loja: ${shopVpd ?? '—'}/dia` : ''}</small></div>
             <div><span>Views 7 dias</span><b>{num(last7)}</b><small>{i.views_30d != null ? `${i.views_30d} em 30 dias` : 'histórico desde 9 dez'}</small></div>
-            <div><span>Favoritos</span><b>{num(i.favorers)}</b><small>{favRate != null ? `${(favRate * 100).toFixed(1)}% das views · loja ${((d.shop.fav_rate ?? 0) * 100).toFixed(1)}%` : ''}</small></div>
+            <div><span>Favoritos</span><b>{num(i.favorers)}</b><small>{favRate != null ? `${pct(favRate, 1)} das views · loja ${pct(d.shop.fav_rate, 1)}` : ''}</small></div>
             <div><span>Vendas</span><b>{num(d.sales.count)}</b><small>{d.sales.sales_30} nos últimos 30 dias</small></div>
             <div><span>Receita</span><b>{eur(d.sales.revenue)}</b><small>{d.sales.last ? `última venda ${new Date(d.sales.last).toLocaleDateString('pt-PT')}` : 'sem vendas'}</small></div>
-            <div><span>Conversão</span><b>{cr != null ? `${(cr * 100).toFixed(2)}%` : '—'}</b><small>loja {((d.shop.cr ?? 0) * 100).toFixed(2)}%</small></div>
+            <div><span>Conversão</span><b>{pct(cr, 2)}</b><small>loja {pct(d.shop.cr, 2)}</small></div>
           </div>
           {verdict && <div className="verdict" style={{ marginTop: 14 }}>{verdict}</div>}
         </div>

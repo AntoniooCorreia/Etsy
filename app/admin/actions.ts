@@ -6,10 +6,10 @@ import { redirect } from 'next/navigation'
 import { setSetting } from '@/lib/db'
 import { disconnectEtsy, sendListingToEtsy, syncListingState } from '@/lib/etsy'
 import { displayName, getListing, listListings, updateListing } from '@/lib/listings'
-import { currentAdmin } from '@/lib/session'
+import { verifiedAdmin } from '@/lib/session'
 
 async function guard() {
-  if (!(await currentAdmin())) redirect('/login')
+  if (!(await verifiedAdmin())) redirect('/login')
 }
 
 function go(path: string, msg: string, kind: 'ok' | 'error' = 'ok'): never {

@@ -40,7 +40,8 @@ export async function getOverview(): Promise<Overview> {
   if (error) throw new Error(error.message)
   const o = data as Overview
   // anúncios com menos de 7 dias ainda não têm fotografia antiga: as views de toda a vida são as da semana
-  for (const r of o.ours) if (r.views_7d == null && r.views != null) r.views_7d = r.views
+  const weekAgo = Date.now() - 7 * 86_400_000
+  for (const r of o.ours) if (r.views_7d == null && r.views != null && new Date(r.created_at).getTime() > weekAgo) r.views_7d = r.views
   return o
 }
 
