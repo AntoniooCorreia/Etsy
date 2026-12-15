@@ -10,7 +10,12 @@ const price = (i: PlanItem) => {
   const hi = i.price_max ?? i.price_min
   return lo == null ? '—' : hi != null && hi !== lo ? `$${lo}–${hi}` : `$${lo}`
 }
-const validDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(new Date(`${s}T12:00:00Z`).getTime())
+// aceita só datas reais (2026-02-31 não passa: o Date normalizava-a para março)
+const validDay = (s?: string) => {
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+  const d = new Date(`${s}T12:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+}
 const DAY = 86_400_000
 
 function NicheBar({ v }: { v: number | null }) {
@@ -43,7 +48,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
   const { semana } = await searchParams
   const today = todayLisbon()
   const week = mondayOf(validDay(semana) ? semana! : today)
-  const items = await getWeekPlan(week)
+  const { items, statsError } = await getWeekPlan(week)
   const days = Array.from({ length: 7 }, (_, k) => addDays(week, k))
   // produtos trocados ficam no fim do dia, a cinzento, e não contam para o total
   // (uma troca feita pelo lote fica com o anúncio do substituto: essa conta como feita)
@@ -70,6 +75,8 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
           <Link className="btn" href={`/admin/programacao?semana=${next}`}>Semana seguinte →</Link>
         </div>
       </div>
+
+      {statsError && <div className="alert info">Não consegui ler as views do Etsy agora ({statsError}). O plano está completo, só faltam os números reais.</div>}
 
       <div className="kpis">
         <div className="kpi"><span>Semana</span><b style={{ fontSize: 22 }}>{fmtDay(week)} – {fmtDay(addDays(week, 6))}</b><small>{isThisWeek ? 'esta semana' : items.length ? 'com plano' : 'sem plano'}</small></div>

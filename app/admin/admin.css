@@ -237,5 +237,6 @@
 .day-panel .table th:nth-child(4) { width: 110px; }
 .day-panel .table th:nth-child(5) { width: 150px; }
 .day-panel .table th:nth-child(7) { width: 140px; }
+/* de propósito: com table-layout fixed as larguras vêm dos th, por isso o min-width das .compact não se aplica aqui */
 .day-panel .table td.t { min-width: 0; max-width: none; }
 .table tr.row-gone td { opacity: .45; } .table tr.row-gone td.t a, .table tr.row-gone td.t b { text-decoration: line-through; }
