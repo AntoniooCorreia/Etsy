@@ -55,7 +55,8 @@ export async function getWeekPlan(weekStart: string) {
   // números reais do Etsy para os produtos já feitos
   const ids = items.map((i) => i.listing?.etsy_listing_id).filter((x): x is number => !!x)
   if (ids.length) {
-    const { data: inv } = await db().from('inventory').select('listing_id,views,favorers').in('listing_id', ids)
+    const { data: inv, error: invErr } = await db().from('inventory').select('listing_id,views,favorers').in('listing_id', ids)
+    if (invErr) throw new Error(invErr.message)
     const byId = new Map((inv ?? []).map((r) => [Number(r.listing_id), { views: r.views as number, favorers: r.favorers as number }]))
     for (const i of items) i.stats = i.listing?.etsy_listing_id ? byId.get(i.listing.etsy_listing_id) ?? null : null
   }

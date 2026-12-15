@@ -5,8 +5,12 @@ import { num } from '../charts'
 
 const WEEKDAY = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo']
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', timeZone: 'UTC' }).replace('.', '')
-const price = (i: PlanItem) =>
-  i.price_min == null ? '—' : i.price_max && i.price_max !== i.price_min ? `$${i.price_min}–${i.price_max}` : `$${i.price_min}`
+const price = (i: PlanItem) => {
+  const lo = i.price_min ?? i.price_max
+  const hi = i.price_max ?? i.price_min
+  return lo == null ? '—' : hi != null && hi !== lo ? `$${lo}–${hi}` : `$${lo}`
+}
+const validDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(new Date(`${s}T12:00:00Z`).getTime())
 const DAY = 86_400_000
 
 function NicheBar({ v }: { v: number | null }) {
@@ -38,7 +42,7 @@ function State({ i, today }: { i: PlanItem; today: string }) {
 export default async function Schedule({ searchParams }: { searchParams: Promise<{ semana?: string }> }) {
   const { semana } = await searchParams
   const today = todayLisbon()
-  const week = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(semana ?? '') ? semana! : today)
+  const week = mondayOf(validDay(semana) ? semana! : today)
   const items = await getWeekPlan(week)
   const days = Array.from({ length: 7 }, (_, k) => addDays(week, k))
   // produtos trocados ficam no fim do dia, a cinzento, e não contam para o total
@@ -46,9 +50,9 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
   const gone = (i: PlanItem) => i.status === 'skipped' || (i.status === 'replaced' && !i.listing)
   const active = items.filter((i) => !gone(i))
   const made = active.filter((i) => i.listing).length
-  const live = items.filter((i) => i.listing?.status === 'active').length
-  const views = items.reduce((a, i) => a + (i.stats?.views ?? 0), 0)
-  const favs = items.reduce((a, i) => a + (i.stats?.favorers ?? 0), 0)
+  const live = active.filter((i) => i.listing?.status === 'active').length
+  const views = active.reduce((a, i) => a + (i.stats?.views ?? 0), 0)
+  const favs = active.reduce((a, i) => a + (i.stats?.favorers ?? 0), 0)
   const prev = addDays(week, -7)
   const next = addDays(week, 7)
   const isThisWeek = week === mondayOf(today)
