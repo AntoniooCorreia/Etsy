@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link, { useLinkStatus } from 'next/link'
 import { usePathname } from 'next/navigation'
 
 const LINKS = [
@@ -10,7 +10,13 @@ const LINKS = [
   { href: '/admin/definicoes', label: 'Definições' },
 ]
 
-export function Nav({ readyCount }: { readyCount: number }) {
+/** Mostra um pequeno indicador no link clicado enquanto a página abre. */
+function Pending() {
+  const { pending } = useLinkStatus()
+  return pending ? <span className="spinner" aria-hidden /> : null
+}
+
+export function Nav({ readyBadge }: { readyBadge?: React.ReactNode }) {
   const path = usePathname()
   const on = (href: string, exact?: boolean) => (exact ? path === href : path.startsWith(href))
   return (
@@ -18,11 +24,12 @@ export function Nav({ readyCount }: { readyCount: number }) {
       {LINKS.map((l) => (
         <Link key={l.href} href={l.href} className={on(l.href, l.exact) ? 'on' : ''}>
           {l.label}
-          {l.href === '/admin/anuncios' && readyCount > 0 && <span className="count">{readyCount}</span>}
+          <Pending />
+          {l.href === '/admin/anuncios' && readyBadge}
         </Link>
       ))}
       <div className="nav-label">Plano B</div>
-      <Link href="/admin/motor" className={on('/admin/motor') ? 'on' : ''}>Motor (loja própria)</Link>
+      <Link href="/admin/motor" className={on('/admin/motor') ? 'on' : ''}>Motor (loja própria)<Pending /></Link>
     </nav>
   )
 }

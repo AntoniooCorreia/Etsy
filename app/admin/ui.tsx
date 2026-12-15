@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { STATUS_LABEL, displayName, driveThumb, type Listing, type ListingStatus } from '@/lib/listings'
+import { STATUS_LABEL, displayName, driveThumb, type ListingStatus, type ListingSummary } from '@/lib/listings'
 
 export function Badge({ status }: { status: ListingStatus }) {
   return <span className={`badge ${status}`}>{STATUS_LABEL[status]}</span>
@@ -10,12 +10,12 @@ export function Flash({ ok, error }: { ok?: string; error?: string }) {
   return <div className={`alert ${error ? 'error' : 'ok'}`}>{error ?? ok}</div>
 }
 
-export const money = (n: number) => `$${Number(n).toFixed(2)}`
+export const money = (n: number) => Number(n).toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' })
 
 export const when = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Lisbon' }) : '—'
 
-export function ListingRow({ l }: { l: Listing }) {
+export function ListingRow({ l }: { l: ListingSummary }) {
   const cover = l.image_drive_ids[0]
   return (
     <li>

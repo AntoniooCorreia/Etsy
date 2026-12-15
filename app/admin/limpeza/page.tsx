@@ -44,7 +44,8 @@ function Row({ r }: { r: InventoryRow }) {
   return (
     <tr>
       <td className="t">
-        {r.url ? <a href={r.url} target="_blank" rel="noreferrer">{r.title}</a> : r.title}
+        <Link href={`/admin/etsy/${r.listing_id}`}>{r.title}</Link>
+        {r.url && <small><a href={r.url} target="_blank" rel="noreferrer">ver no Etsy ↗</a></small>}
         <small>{r.reason}</small>
         {r.action_error && <small className="err">Erro no Etsy: {r.action_error}</small>}
       </td>
@@ -76,13 +77,13 @@ function Row({ r }: { r: InventoryRow }) {
   )
 }
 
-export default async function Cleanup({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; tab?: string; live?: string }> }) {
-  const { ok, error, tab: tabParam, live } = await searchParams
+export default async function Cleanup({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; tab?: string; live?: string; todos?: string }> }) {
+  const { ok, error, tab: tabParam, live, todos } = await searchParams
   const [etsy, settings, state, all] = await Promise.all([etsyStatus(), getPruneSettings(), getPrunerState(), listInventory()])
   const rows = all.filter((r) => r.state === 'active')
   const tab = (TABS.some((t) => t.key === tabParam) ? tabParam : 'cut') as TabKey
   const inTab = (r: InventoryRow, k: TabKey) => (k === 'off' ? !r.auto_renew : r.decision === k)
-  const shown = rows.filter((r) => inTab(r, tab)).slice(0, 300)
+  const shown = rows.filter((r) => inTab(r, tab)).slice(0, todos ? 2000 : 100)
   const count = (k: TabKey) => rows.filter((r) => inTab(r, k)).length
 
   const now = Date.now()
@@ -156,7 +157,7 @@ export default async function Cleanup({ searchParams }: { searchParams: Promise<
                 </thead>
                 <tbody>{shown.map((r) => <Row key={r.listing_id} r={r} />)}</tbody>
               </table>
-              {count(tab) > shown.length && <p className="muted" style={{ padding: '10px 18px' }}>A mostrar os primeiros {shown.length} de {count(tab)}.</p>}
+              {count(tab) > shown.length && <p className="muted" style={{ padding: '10px 18px' }}>A mostrar os primeiros {shown.length} de {count(tab)}. <Link href={`?tab=${tab}&todos=1`}>Mostrar todos</Link></p>}
             </div>
           ) : (
             <div className="empty-state">{rows.length ? 'Nada nesta lista.' : 'Ainda não há análise. Carrega em “Analisar agora”.'}</div>

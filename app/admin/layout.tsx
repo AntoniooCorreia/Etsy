@@ -1,7 +1,8 @@
+import { Suspense } from 'react'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { currentAdmin } from '@/lib/session'
-import { db } from '@/lib/db'
+import { countByStatus } from '@/lib/listings'
 import { signOut } from '../login/actions'
 import { Nav } from './nav'
 import './admin.css'
@@ -9,11 +10,15 @@ import './admin.css'
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Painel' }
 
+/** Contador da fila: chega depois, sem atrasar o resto da página. */
+async function ReadyBadge() {
+  const n = await countByStatus('ready').catch(() => 0)
+  return n > 0 ? <span className="count">{n}</span> : null
+}
+
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await currentAdmin()
   if (!user) redirect('/login')
-
-  const { count } = await db().from('listings').select('id', { count: 'exact', head: true }).eq('status', 'ready')
 
   return (
     <div className="app">
@@ -25,7 +30,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             <small>Etsy · produtos digitais</small>
           </div>
         </Link>
-        <Nav readyCount={count ?? 0} />
+        <Nav readyBadge={<Suspense fallback={null}><ReadyBadge /></Suspense>} />
         <div className="me">
           <span>{user.email}</span>
           <form action={signOut}><button>Terminar sessão</button></form>

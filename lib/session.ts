@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { env } from './env'
@@ -23,8 +24,14 @@ export function isAdminEmail(email: string | null | undefined) {
   return !!email && email.trim().toLowerCase() === env.adminEmail()
 }
 
-/** Devolve o utilizador se for o administrador, senão null. */
-export async function currentAdmin() {
-  const { data } = await (await authClient()).auth.getUser()
-  return data.user && isAdminEmail(data.user.email) ? data.user : null
-}
+/**
+ * Devolve o administrador (id + email) ou null.
+ * getClaims() valida o JWT localmente quando o projeto usa chaves assimétricas (sem ida ao servidor
+ * de Auth); com chaves antigas faz o mesmo que getUser(). cache() evita repetir no mesmo pedido.
+ */
+export const currentAdmin = cache(async () => {
+  const { data } = await (await authClient()).auth.getClaims()
+  const claims = data?.claims
+  const email = typeof claims?.email === 'string' ? claims.email : null
+  return claims && isAdminEmail(email) ? { id: String(claims.sub), email: email as string } : null
+})

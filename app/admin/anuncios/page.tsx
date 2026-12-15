@@ -1,6 +1,6 @@
 import { LiveRefresh } from '../live'
 import Link from 'next/link'
-import { listListings, STATUS_LABEL, type ListingStatus } from '@/lib/listings'
+import { listListingSummaries, STATUS_LABEL, type ListingStatus } from '@/lib/listings'
 import { sendAllReady, syncAll } from '../actions'
 import { Flash, ListingRow } from '../ui'
 import { Submit } from '../submit'
@@ -16,7 +16,7 @@ export default async function Listings({
 }) {
   const { estado, ok, error } = await searchParams
   const current = (FILTERS as string[]).includes(estado ?? '') ? (estado as ListingStatus | 'todos') : 'todos'
-  const all = await listListings()
+  const all = await listListingSummaries()
   const rows = current === 'todos' ? all.filter((l) => l.status !== 'archived') : all.filter((l) => l.status === current)
   const count = (s: ListingStatus) => all.filter((l) => l.status === s).length
 

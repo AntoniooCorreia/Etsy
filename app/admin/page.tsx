@@ -1,33 +1,46 @@
-import { LiveRefresh } from './live'
 import Link from 'next/link'
-import { etsyStatus, resolveTaxonomy } from '@/lib/etsy'
-import { listListings, type ListingStatus } from '@/lib/listings'
+import { LiveRefresh } from './live'
+import { defaultTaxonomy, etsyStatus } from '@/lib/etsy'
+import { getOverview } from '@/lib/dash'
+import { driveThumb, listListingSummaries, type ListingStatus } from '@/lib/listings'
 import { sendAllReady } from './actions'
-import { Flash, ListingRow } from './ui'
+import { Badge, Flash } from './ui'
 import { Submit } from './submit'
+import { Bars, Delta, dayLabel, monthLabel, num, eur } from './charts'
 
 export const maxDuration = 300
 
+const DAY = 86_400_000
+const GROUP_LABEL = { novos: 'Novos (motor, dez 2026)', outros_recentes: 'Outros com < 30 dias', antigos: 'Catálogo antigo' } as const
+const DECISION_LABEL: Record<string, string> = { cut: 'a cortar', watch: 'a vigiar', keep: 'a manter', protected: 'protegido', new: 'novo' }
+
 export default async function Overview({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { ok, error } = await searchParams
-  const [all, etsy] = await Promise.all([listListings(), etsyStatus()])
-  const tax = etsy.connected ? await resolveTaxonomy().catch(() => null) : null
+  const [d, all, etsy, tax] = await Promise.all([getOverview(), listListingSummaries(), etsyStatus(), defaultTaxonomy()])
   const n = (s: ListingStatus) => all.filter((l) => l.status === s).length
   const ready = n('ready')
+  const setupDone = etsy.configured && etsy.connected && !!tax
 
-  const setup = [
-    { done: etsy.configured, text: 'Chaves da app Etsy na Vercel (ETSY_API_KEY, ETSY_SHARED_SECRET)' },
-    { done: etsy.connected, text: etsy.connected ? `Loja ligada${etsy.shop_name ? `: ${etsy.shop_name}` : ''}` : 'Ligar a loja Etsy' },
-    { done: !!tax, text: tax ? `Categoria: ${tax.path}` : 'Categoria (escolhida automaticamente ao ligar a loja)' },
-  ]
-  const setupDone = setup.every((s) => s.done)
+  const k = d.kpis
+  const s = d.shop
+  const novos = d.groups.find((g) => g.grp === 'novos')
+  const antigos = d.groups.find((g) => g.grp === 'antigos')
+  const p = d.prune
+  const pruneTotal = p.cut + p.watch + p.keep + p.protected + p.new || 1
+  const pruneParts = [
+    { key: 'keep', label: 'A manter', n: p.keep, color: 'var(--p-green)' },
+    { key: 'new', label: 'Novos', n: p.new, color: 'var(--p-teal)' },
+    { key: 'protected', label: 'Protegidos', n: p.protected, color: '#5b7fa6' },
+    { key: 'watch', label: 'A vigiar', n: p.watch, color: 'var(--p-amber)' },
+    { key: 'cut', label: 'A cortar', n: p.cut, color: 'var(--p-red)' },
+  ].filter((x) => x.n > 0)
 
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Visão geral</h1>
-          <p>Piloto automático: tudo o que entra na fila vai sozinho para rascunho no Etsy (verifica a cada 10 min). Tu só publicas.</p>
+          <p>Vendas, tráfego e o estado dos anúncios da loja. Dados do Etsy atualizados todos os dias às 06:00{s.synced_at ? ` (último: ${new Date(s.synced_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Lisbon' })})` : ''}.</p>
         </div>
         <form action={sendAllReady}>
           <Submit className="btn primary" disabled={!ready || !setupDone} pending={`A enviar ${ready}… (~15 s cada)`}>
@@ -38,51 +51,143 @@ export default async function Overview({ searchParams }: { searchParams: Promise
 
       <Flash ok={ok} error={error} />
       <LiveRefresh active={all.some((l) => l.status === 'sending')} />
+      {!setupDone && (
+        <div className="alert info">
+          Falta ligar o Etsy ou escolher a categoria. <Link href="/admin/definicoes">Abrir definições</Link>
+        </div>
+      )}
 
-      <div className="kpis">
-        <Link className="kpi" href="/admin/anuncios?estado=ready"><span>Na fila</span><b>{ready}</b><small>prontos a enviar</small></Link>
-        <Link className="kpi" href="/admin/anuncios?estado=draft"><span>Rascunhos</span><b>{n('draft')}</b><small>à espera do teu clique</small></Link>
-        <Link className="kpi" href="/admin/anuncios?estado=active"><span>Publicados</span><b>{n('active')}</b><small>ativos no Etsy</small></Link>
-        <Link className="kpi" href="/admin/anuncios?estado=failed"><span>Com erro</span><b>{n('failed')}</b><small>precisam de atenção</small></Link>
+      <div className="kpis five">
+        <div className="kpi"><span>Receita 30 dias</span><b>{eur(k.revenue_30)}</b><Delta now={k.revenue_30} before={k.revenue_prev_30} /></div>
+        <div className="kpi"><span>Vendas 30 dias</span><b>{num(k.sales_30)}</b><Delta now={k.sales_30} before={k.sales_prev_30} /></div>
+        <div className="kpi"><span>Views 7 dias</span><b>{num(s.views_7d)}</b><small>{num(s.views)} em toda a vida</small></div>
+        <div className="kpi"><span>Favoritos 7 dias</span><b>{num(s.favs_7d)}</b><small>{num(s.favorers)} no total</small></div>
+        <Link className="kpi" href="/admin/limpeza"><span>Anúncios ativos</span><b>{num(s.active)}</b><small>{num(p.renew_off)} com renovação desligada</small></Link>
       </div>
 
-      <div className="grid-2">
+      <div className="grid-eq">
         <section className="panel">
-          <header>
-            <h2>Últimos anúncios</h2>
-            <Link href="/admin/anuncios" className="muted">Ver todos →</Link>
-          </header>
-          {all.length ? (
-            <ul className="list">{all.slice(0, 8).map((l) => <ListingRow key={l.id} l={l} />)}</ul>
-          ) : (
-            <div className="empty-state">Ainda não há anúncios. A tarefa diária mete-os aqui às 8h40.</div>
-          )}
+          <header><h2>Receita por mês</h2><span className="muted">12 meses: {eur(k.revenue_365)} · {num(k.sales_365)} vendas</span></header>
+          <div className="body">
+            <Bars data={d.monthly.map((m) => ({ label: monthLabel(m.m), value: Number(m.revenue), tip: `${m.m} · ${m.sales} vendas` }))} format={(v) => eur(v)} every={3} />
+          </div>
         </section>
+        <section className="panel">
+          <header><h2>Vendas por dia</h2><span className="muted">últimos 90 dias</span></header>
+          <div className="body">
+            <Bars data={d.daily.map((x) => ({ label: dayLabel(x.d), value: Number(x.sales), tip: `${dayLabel(x.d)} · ${eur(x.revenue)}` }))} every={15} />
+          </div>
+        </section>
+      </div>
 
-        <div>
-          <section className="panel">
-            <header><h2>Ligação ao Etsy</h2>{setupDone && <span className="badge active">Pronto</span>}</header>
-            <div className="body">
-              <ul className="steps">
-                {setup.map((s, i) => (
-                  <li key={i} className={s.done ? 'done' : 'todo'}><i>{s.done ? '✓' : i + 1}</i><span>{s.text}</span></li>
-                ))}
-              </ul>
-              {!setupDone && <p style={{ marginTop: 14 }}><Link className="btn" href="/admin/definicoes">Abrir definições</Link></p>}
+      <div className="grid-eq">
+        <section className="panel">
+          <header><h2>Views por dia (loja toda)</h2><span className="muted">desde {d.views_daily[0] ? dayLabel(d.views_daily[0].d) : '—'}</span></header>
+          <div className="body">
+            <Bars data={d.views_daily.map((x) => ({ label: dayLabel(x.d), value: x.views, tip: `${dayLabel(x.d)} · ${x.favs} fav.` }))} every={1} empty="O histórico diário começou a 9 dez; enche-se sozinho." />
+          </div>
+        </section>
+        <section className="panel">
+          <header><h2>Limpeza da loja</h2><Link href="/admin/limpeza" className="muted">Abrir →</Link></header>
+          <div className="body">
+            <div className="prune-bar">
+              {pruneParts.map((x) => <i key={x.key} style={{ width: `${(x.n / pruneTotal) * 100}%`, background: x.color }} title={`${x.label}: ${x.n}`} />)}
             </div>
-          </section>
+            <div className="legend">
+              {pruneParts.map((x) => <span key={x.key}><i style={{ background: x.color }} />{x.label}: <b>{x.n}</b></span>)}
+            </div>
+            <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>{num(p.renew_off)} anúncios já têm a renovação desligada: saem sozinhos no fim do período pago.</p>
+          </div>
+        </section>
+      </div>
 
-          <section className="panel">
-            <header><h2>Como funciona</h2></header>
-            <div className="body">
-              <ul className="steps">
-                <li className="done"><i>1</i><span>8h40 — pesquisa, produto, imagens e Drive. Entra na fila.</span></li>
-                <li className="done"><i>2</i><span>Em até 10 min o motor cria o rascunho no Etsy: texto, tags, categoria, 5 imagens e PDF de entrega.</span></li>
-                <li className="todo"><i>3</i><span>Tu revês no Etsy e carregas em <b>Publicar</b>.</span></li>
-              </ul>
-            </div>
-          </section>
+      <section className="panel" style={{ marginTop: 18 }}>
+        <header><h2>Produtos novos vs catálogo antigo</h2><span className="muted">anúncios ativos</span></header>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Grupo</th><th>Anúncios</th><th>Idade média</th><th>Views/dia (média)</th><th>Views/dia (mediana)</th><th>Sem views</th><th>Fav. por anúncio</th><th>Vendas</th><th>Receita</th></tr></thead>
+            <tbody>
+              {d.groups.map((g) => (
+                <tr key={g.grp}>
+                  <td><b>{GROUP_LABEL[g.grp]}</b></td>
+                  <td className="n">{num(g.n)}</td>
+                  <td className="n">{num(g.age_avg)} d</td>
+                  <td className="n">{g.views_per_day}</td>
+                  <td className="n">{g.median_views_per_day}</td>
+                  <td className="n">{num(g.zero_views)}</td>
+                  <td className="n">{g.favs_avg}</td>
+                  <td className="n">{num(g.sales)}</td>
+                  <td className="n">{eur(g.revenue)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
+        {novos && antigos && (
+          <div className="body">
+            <div className="verdict">
+              Os {novos.n} produtos novos têm em média {novos.views_per_day} views/dia ({novos.zero_views} ainda sem nenhuma view) contra {antigos.views_per_day} no catálogo antigo.
+              {novos.sales ? ` Já venderam ${novos.sales} (${eur(novos.revenue)}).` : ' Ainda sem vendas.'} Anúncios novos no Etsy costumam precisar de 2–4 semanas para ganhar tração.
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="panel" style={{ marginTop: 18 }}>
+        <header><h2>Os nossos anúncios (motor)</h2><Link href="/admin/anuncios" className="muted">Ver todos →</Link></header>
+        {d.ours.length ? (
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th /><th>Anúncio</th><th>Idade</th><th>Views</th><th>Views 7 d</th><th>Fav.</th><th>Vendas</th><th>Receita</th><th>Estado</th></tr></thead>
+              <tbody>
+                {d.ours.map((o) => (
+                  <tr key={o.id}>
+                    <td className="thumb">{o.cover ? <img src={driveThumb(o.cover, 120)} alt="" loading="lazy" /> : null}</td>
+                    <td className="t compact"><Link href={`/admin/anuncios/${o.id}`}>{o.name}</Link><small>{eur(o.price, 2)}{o.decision ? ` · limpeza: ${DECISION_LABEL[o.decision] ?? o.decision}` : ''}</small></td>
+                    <td className="n">{Math.max(0, Math.floor((Date.now() - new Date(o.created_at).getTime()) / DAY))} d</td>
+                    <td className="n">{num(o.views)}</td>
+                    <td className="n">{num(o.views_7d)}</td>
+                    <td className="n">{num(o.favorers)}</td>
+                    <td className="n">{num(o.sales)}</td>
+                    <td className="n">{eur(o.revenue)}</td>
+                    <td><Badge status={o.status as ListingStatus} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty-state">Ainda não há anúncios do motor no Etsy.</div>
+        )}
+      </section>
+
+      <section className="panel" style={{ marginTop: 18 }}>
+        <header><h2>Top 10 por receita (90 dias)</h2></header>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Anúncio</th><th>Vendas 90 d</th><th>Receita 90 d</th><th>Vendas (sempre)</th><th>Receita (sempre)</th><th>Views</th><th>Fav.</th></tr></thead>
+            <tbody>
+              {d.top.map((t) => (
+                <tr key={t.listing_id}>
+                  <td className="t"><Link href={`/admin/etsy/${t.listing_id}`}>{t.title}</Link></td>
+                  <td className="n">{num(t.sales_90)}</td>
+                  <td className="n">{eur(t.revenue_90)}</td>
+                  <td className="n">{num(t.sales)}</td>
+                  <td className="n">{eur(t.revenue)}</td>
+                  <td className="n">{num(t.views)}</td>
+                  <td className="n">{num(t.favorers)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div className="kpis" style={{ marginTop: 18 }}>
+        <Link className="kpi sm" href="/admin/anuncios?estado=ready"><span>Na fila do motor</span><b>{ready}</b><small>prontos a enviar</small></Link>
+        <Link className="kpi sm" href="/admin/anuncios?estado=draft"><span>Rascunhos</span><b>{n('draft')}</b><small>no Etsy</small></Link>
+        <Link className="kpi sm" href="/admin/anuncios?estado=active"><span>Publicados</span><b>{n('active')}</b><small>pelo motor</small></Link>
+        <Link className="kpi sm" href="/admin/anuncios?estado=failed"><span>Com erro</span><b>{n('failed')}</b><small>precisam de atenção</small></Link>
       </div>
     </>
   )
