@@ -61,9 +61,3 @@ export async function getWeekPlan(weekStart: string) {
   }
   return items
 }
-
-/** Semanas que têm plano (para navegar entre elas). */
-export async function plannedWeeks() {
-  const { data } = await db().from('plan_items').select('week_start').order('week_start', { ascending: false }).limit(500)
-  return [...new Set((data ?? []).map((r) => r.week_start as string))]
-}

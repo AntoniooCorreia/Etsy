@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { addDays, getWeekPlan, mondayOf, plannedWeeks, todayLisbon, type PlanItem } from '@/lib/plan'
+import { addDays, getWeekPlan, mondayOf, todayLisbon, type PlanItem } from '@/lib/plan'
 import { Badge } from '../ui'
 import { num } from '../charts'
 
@@ -39,7 +39,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
   const { semana } = await searchParams
   const today = todayLisbon()
   const week = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(semana ?? '') ? semana! : today)
-  const [items, weeks] = await Promise.all([getWeekPlan(week), plannedWeeks()])
+  const items = await getWeekPlan(week)
   const days = Array.from({ length: 7 }, (_, k) => addDays(week, k))
   // produtos trocados ficam no fim do dia, a cinzento, e não contam para o total
   // (uma troca feita pelo lote fica com o anúncio do substituto: essa conta como feita)
@@ -68,7 +68,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
       </div>
 
       <div className="kpis">
-        <div className="kpi"><span>Semana</span><b style={{ fontSize: 22 }}>{fmtDay(week)} – {fmtDay(addDays(week, 6))}</b><small>{isThisWeek ? 'esta semana' : weeks.includes(week) ? 'com plano' : 'sem plano'}</small></div>
+        <div className="kpi"><span>Semana</span><b style={{ fontSize: 22 }}>{fmtDay(week)} – {fmtDay(addDays(week, 6))}</b><small>{isThisWeek ? 'esta semana' : items.length ? 'com plano' : 'sem plano'}</small></div>
         <div className="kpi"><span>Planeados</span><b>{active.length}</b><small>{made} já feitos</small></div>
         <div className="kpi"><span>Publicados</span><b>{live}</b><small>ativos no Etsy</small></div>
         <div className="kpi"><span>Views dos feitos</span><b>{num(views)}</b><small>{favs} favoritos</small></div>
@@ -90,7 +90,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
             <section key={d} className={`panel day-panel ${d === today ? 'today' : ''}`}>
               <header>
                 <h2>{WEEKDAY[k]}, {fmtDay(d)} {d === today && <span className="badge sending" style={{ marginLeft: 6 }}>Hoje</span>}</h2>
-                <span className="muted">{live.length ? `${live.filter((r) => r.listing).length}/${live.length} feitos` : 'nada planeado'}</span>
+                <span className="muted">{live.length ? `${live.filter((r) => r.listing).length}/${live.length} feitos` : rows.length ? 'tudo trocado ou saltado' : 'nada planeado'}</span>
               </header>
               {rows.length > 0 && (
                 <div className="table-wrap">

@@ -32,3 +32,9 @@ create index if not exists plan_items_listing on shop.plan_items (listing_id);
 alter table shop.plan_items enable row level security;
 revoke all on shop.plan_items from anon, authenticated;
 grant all on shop.plan_items to service_role;
+
+-- mantém updated_at certo em qualquer update
+create or replace function shop.touch_updated_at() returns trigger language plpgsql set search_path = shop, public as $$
+begin new.updated_at := now(); return new; end $$;
+drop trigger if exists plan_items_touch on shop.plan_items;
+create trigger plan_items_touch before update on shop.plan_items for each row execute function shop.touch_updated_at();
