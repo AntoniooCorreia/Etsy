@@ -4,9 +4,10 @@ import { ListingPerformance } from '../../performance'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { etsyDescription, etsyEditUrl, etsyTags, etsyTitle } from '@/lib/etsy'
-import { deliveryOf, displayName, driveFolder, driveThumb, getListing } from '@/lib/listings'
+import { categoryChecks, deliveryOf, displayName, driveFolder, driveThumb, getListing } from '@/lib/listings'
+import { categoryLabel } from '@/lib/taxonomy'
 import { sendOne, setStatus, syncOne } from '../../actions'
-import { Badge, Flash, money, when } from '../../ui'
+import { Badge, CategoryCheck, Flash, money, when } from '../../ui'
 import { Submit } from '../../submit'
 
 export const maxDuration = 300
@@ -22,6 +23,7 @@ export default async function ListingDetail({
   const { ok, error } = await searchParams
   const l = await getListing(id)
   if (!l) notFound()
+  const checked = (await categoryChecks([l.id])).get(l.id)
 
   const title = etsyTitle(l.title)
   const tags = etsyTags(l.tags)
@@ -82,6 +84,7 @@ export default async function ListingDetail({
               <div className="field"><span>Preço</span><div className="big">{money(l.price)}</div></div>
               <div className="field"><span>Título ({title.length}/140)</span>{title}</div>
               <div className="field"><span>Tags ({tags.length}/13)</span><div className="chips">{tags.map((t) => <span key={t} className="chip">{t}</span>)}</div></div>
+              <div className="field"><span>Categoria do Etsy</span>{categoryLabel(l.taxonomy_id)} · <CategoryCheck ok={checked} /></div>
               {l.niche && <div className="field"><span>Nicho</span>{l.niche}</div>}
               {l.problem && <div className="field"><span>Problema que resolve</span>{l.problem}</div>}
             </div>

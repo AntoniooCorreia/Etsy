@@ -23,6 +23,28 @@ export const TAXONOMY = {
   planner: 12476, // … › Templates › Planner Templates
 } as const
 
+/** Nome legível de cada categoria confirmada (para o painel). */
+export const TAXONOMY_NAME: Record<number, string> = {
+  [TAXONOMY.partyGames]: 'Party Games',
+  [TAXONOMY.worksheets]: 'Worksheets',
+  [TAXONOMY.flashcards]: 'Flashcards',
+  [TAXONOMY.studyGuides]: 'Study Guides',
+  [TAXONOMY.choreCharts]: 'Chore Chart Templates',
+  [TAXONOMY.personalFinance]: 'Personal Finance Templates',
+  [TAXONOMY.bookkeeping]: 'Bookkeeping Templates',
+  [TAXONOMY.journal]: 'Journal Templates',
+  [TAXONOMY.resume]: 'Résumé Templates',
+  [TAXONOMY.socialMedia]: 'Social Media Templates',
+  [TAXONOMY.invitations]: 'Invitation Templates',
+  [TAXONOMY.planner]: 'Planner Templates',
+}
+
+/** "Worksheets (12471)", ou só o id quando não é uma das categorias confirmadas. */
+export function categoryLabel(id: number | null | undefined) {
+  if (!id) return 'Sem categoria'
+  return TAXONOMY_NAME[id] ? `${TAXONOMY_NAME[id]} (${id})` : `Categoria ${id}`
+}
+
 /** Ordem importa: a primeira regra que bate decide. */
 const RULES: { id: number; re: RegExp }[] = [
   { id: TAXONOMY.partyGames, re: /\b(party games?|bingo|game night|feud|would you rather|most likely to|trivia|scavenger hunt|squares pool|prop bets|charades|bridal shower game|baby shower game)\b/i },
