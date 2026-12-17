@@ -94,6 +94,8 @@
 .alert.error { background: #fbe9e6; border-color: #efc3bc; color: #8a3027; }
 .alert.info { background: #fff8e3; border-color: #f0dc9c; color: #6b5310; }
 .muted { color: var(--p-muted); }
+.ok-text { color: #2e6b3f; }
+.bad-text { color: #8a3027; font-weight: 600; }
 .empty-state { padding: 40px 18px; text-align: center; color: var(--p-muted); }
 
 .detail { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; align-items: start; }

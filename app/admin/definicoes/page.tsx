@@ -131,7 +131,7 @@ export default async function Settings({
         <header><h2>Regras fixas</h2></header>
         <div className="body">
           <ul className="steps">
-            <li className="done"><i>✓</i><span>O motor só cria <b>rascunhos</b>. Publicar é sempre o teu clique no Etsy.</span></li>
+            <li className="done"><i>✓</i><span>O motor <b>publica sozinho</b> os anúncios que passam as regras (autorizado pelo António a 12/12/2026; taxa de $0,20 por anúncio). O rascunho só existe até ao ciclo seguinte do piloto automático.</span></li>
             <li className="done"><i>✓</i><span>A declaração de IA fica só no anúncio; os ficheiros e o PDF de entrega não a mencionam.</span></li>
             <li className="done"><i>✓</i><span>Tipo “download digital”, feito por ti, quantidade 999.</span></li>
           </ul>

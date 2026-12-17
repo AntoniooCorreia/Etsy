@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { STATUS_LABEL, displayName, driveThumb, type ListingStatus, type ListingSummary } from '@/lib/listings'
+import { categoryLabel } from '@/lib/taxonomy'
 
 export function Badge({ status }: { status: ListingStatus }) {
   return <span className={`badge ${status}`}>{STATUS_LABEL[status]}</span>
@@ -15,7 +16,13 @@ export const money = (n: number) => Number(n).toLocaleString('pt-PT', { style: '
 export const when = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Lisbon' }) : '—'
 
-export function ListingRow({ l }: { l: ListingSummary }) {
+export function CategoryCheck({ ok }: { ok: boolean | null | undefined }) {
+  if (ok === true) return <span className="ok-text">validada antes de publicar</span>
+  if (ok === false) return <span className="bad-text">não bate com o produto</span>
+  return <span className="muted">não validada</span>
+}
+
+export function ListingRow({ l, checked }: { l: ListingSummary; checked?: boolean | null }) {
   const cover = l.image_drive_ids[0]
   return (
     <li>
@@ -24,6 +31,7 @@ export function ListingRow({ l }: { l: ListingSummary }) {
         <div>
           <div className="t">{displayName(l)}</div>
           <div className="s">{[l.niche, when(l.created_at)].filter(Boolean).join(' · ')}</div>
+          <div className="s">Categoria: {categoryLabel(l.taxonomy_id)} · <CategoryCheck ok={checked} /></div>
         </div>
         <div className="r">
           <span className="price">{money(l.price)}</span>

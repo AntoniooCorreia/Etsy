@@ -48,13 +48,25 @@ export async function listListings(status?: ListingStatus) {
 }
 
 /** Colunas para as listas do painel (sem descrição nem entregas: muito mais leve). */
-const LIST_COLS = 'id,slug,short_name,title,price,niche,status,image_drive_ids,etsy_listing_id,created_at,sent_at,updated_at'
-export type ListingSummary = Pick<Listing, 'id' | 'slug' | 'short_name' | 'title' | 'price' | 'niche' | 'status' | 'image_drive_ids' | 'etsy_listing_id' | 'created_at' | 'sent_at' | 'updated_at'>
+const LIST_COLS = 'id,slug,short_name,title,price,niche,taxonomy_id,status,image_drive_ids,etsy_listing_id,created_at,sent_at,updated_at'
+export type ListingSummary = Pick<Listing, 'id' | 'slug' | 'short_name' | 'title' | 'price' | 'niche' | 'taxonomy_id' | 'status' | 'image_drive_ids' | 'etsy_listing_id' | 'created_at' | 'sent_at' | 'updated_at'>
 
 export async function listListingSummaries() {
   const { data, error } = await db().from('listings').select(LIST_COLS).order('created_at', { ascending: false }).limit(300)
   if (error) throw error
   return (data ?? []) as unknown as ListingSummary[]
+}
+
+/**
+ * Validação da categoria (tabela shop.product_log, regras de 17/12/2026):
+ * true = escolhida e validada antes de publicar; false = não bate; null = não validada (anúncios antigos).
+ */
+export async function categoryChecks(ids?: string[]) {
+  let q = db().from('product_log').select('listing_id,category_ok')
+  if (ids) q = q.in('listing_id', ids)
+  const { data, error } = await q
+  if (error) return new Map<string, boolean | null>()
+  return new Map((data ?? []).map((r: { listing_id: string; category_ok: boolean | null }) => [r.listing_id, r.category_ok]))
 }
 
 export async function countByStatus(status: ListingStatus) {

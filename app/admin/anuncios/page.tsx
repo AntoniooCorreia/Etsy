@@ -1,6 +1,6 @@
 import { LiveRefresh } from '../live'
 import Link from 'next/link'
-import { listListingSummaries, STATUS_LABEL, type ListingStatus } from '@/lib/listings'
+import { categoryChecks, listListingSummaries, STATUS_LABEL, type ListingStatus } from '@/lib/listings'
 import { sendAllReady, syncAll } from '../actions'
 import { Flash, ListingRow } from '../ui'
 import { Submit } from '../submit'
@@ -16,7 +16,7 @@ export default async function Listings({
 }) {
   const { estado, ok, error } = await searchParams
   const current = (FILTERS as string[]).includes(estado ?? '') ? (estado as ListingStatus | 'todos') : 'todos'
-  const all = await listListingSummaries()
+  const [all, checks] = await Promise.all([listListingSummaries(), categoryChecks()])
   const rows = current === 'todos' ? all.filter((l) => l.status !== 'archived') : all.filter((l) => l.status === current)
   const count = (s: ListingStatus) => all.filter((l) => l.status === s).length
 
@@ -46,7 +46,7 @@ export default async function Listings({
 
       <section className="panel">
         {rows.length ? (
-          <ul className="list">{rows.map((l) => <ListingRow key={l.id} l={l} />)}</ul>
+          <ul className="list">{rows.map((l) => <ListingRow key={l.id} l={l} checked={checks.get(l.id)} />)}</ul>
         ) : (
           <div className="empty-state">Nada aqui.</div>
         )}
