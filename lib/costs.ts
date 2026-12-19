@@ -49,14 +49,24 @@ export async function getCosts(): Promise<{ rows: CostRow[]; error?: string }> {
   const ids = log.map((r) => r.etsy_listing_id).filter((x): x is number => !!x)
   const revenue = new Map<number, number>()
   if (ids.length) {
-    const { data: sales, error: salesError } = await db().from('sales').select('listing_id,amount').in('listing_id', ids).limit(10000)
-    if (salesError) return { rows: [], error: `vendas: ${salesError.message}` }
-    for (const s of (sales ?? []) as { listing_id: number; amount: number | null }[]) {
-      revenue.set(s.listing_id, (revenue.get(s.listing_id) ?? 0) + Number(s.amount ?? 0))
+    // páginas de 1000 (limite do PostgREST), até não vir mais nada
+    const PAGE = 1000
+    for (let from = 0; ; from += PAGE) {
+      const { data: sales, error: salesError } = await db()
+        .from('sales')
+        .select('transaction_id,listing_id,amount')
+        .in('listing_id', ids)
+        .order('transaction_id')
+        .range(from, from + PAGE - 1)
+      if (salesError) return { rows: [], error: `vendas: ${salesError.message}` }
+      const page = (sales ?? []) as { listing_id: number; amount: number | null }[]
+      for (const s of page) revenue.set(s.listing_id, (revenue.get(s.listing_id) ?? 0) + Number(s.amount ?? 0))
+      if (page.length < PAGE) break
     }
   }
   const rows = log.map((r): CostRow => {
-    const published = PUBLISHED.has(r.status) && !!r.published_on
+    // ativo conta sempre como publicado, mesmo sem data no registo
+    const published = r.status === 'active' || (PUBLISHED.has(r.status) && !!r.published_on)
     const age = Number(r.age_days ?? 0)
     const sales = Number(r.sales_now ?? 0)
     // só os ativos renovam sozinhos; inativos, expirados e arquivados ficam com a taxa inicial e as vendas
