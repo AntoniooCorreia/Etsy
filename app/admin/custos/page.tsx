@@ -54,7 +54,7 @@ export default async function Custos() {
           <tfoot>
             <tr>
               <td><b>Total</b></td><td /><td /><td />
-              <td className="n"><b>{sales}</b></td><td className="n"><b>{eur(rev)}</b></td><td className="n"><b>{usd(fees)}</b></td><td className="n"><b>{eur(tx)}</b></td>
+              <td className="n"><b>{num(sales)}</b></td><td className="n"><b>{eur(rev)}</b></td><td className="n"><b>{usd(fees)}</b></td><td className="n"><b>{eur(tx)}</b></td>
             </tr>
           </tfoot>
         </table>

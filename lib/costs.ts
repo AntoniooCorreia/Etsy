@@ -43,13 +43,14 @@ export async function getCosts(): Promise<{ rows: CostRow[]; error?: string }> {
   const { data, error } = await db()
     .from('product_log_v')
     .select('slug,short_name,etsy_listing_id,status,published_on,age_days,sales_now,views_now')
-    .order('published_on', { ascending: false })
+    .order('published_on', { ascending: false, nullsFirst: false })
   if (error) return { rows: [], error: error.message }
   const log = (data ?? []) as LogRow[]
   const ids = log.map((r) => r.etsy_listing_id).filter((x): x is number => !!x)
   const revenue = new Map<number, number>()
   if (ids.length) {
-    const { data: sales } = await db().from('sales').select('listing_id,amount').in('listing_id', ids)
+    const { data: sales, error: salesError } = await db().from('sales').select('listing_id,amount').in('listing_id', ids).limit(10000)
+    if (salesError) return { rows: [], error: `vendas: ${salesError.message}` }
     for (const s of (sales ?? []) as { listing_id: number; amount: number | null }[]) {
       revenue.set(s.listing_id, (revenue.get(s.listing_id) ?? 0) + Number(s.amount ?? 0))
     }
@@ -58,7 +59,8 @@ export async function getCosts(): Promise<{ rows: CostRow[]; error?: string }> {
     const published = PUBLISHED.has(r.status) && !!r.published_on
     const age = Number(r.age_days ?? 0)
     const sales = Number(r.sales_now ?? 0)
-    const renewals = published ? Math.floor(age / RENEW_DAYS) : 0
+    // só os ativos renovam sozinhos; inativos, expirados e arquivados ficam com a taxa inicial e as vendas
+    const renewals = published && r.status === 'active' ? Math.floor(age / RENEW_DAYS) : 0
     const rev = r.etsy_listing_id ? revenue.get(r.etsy_listing_id) ?? 0 : 0
     return {
       slug: r.slug,
