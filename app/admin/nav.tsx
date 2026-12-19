@@ -7,6 +7,7 @@ const LINKS = [
   { href: '/admin', label: 'Visão geral', exact: true },
   { href: '/admin/programacao', label: 'Programação' },
   { href: '/admin/anuncios', label: 'Anúncios' },
+  { href: '/admin/custos', label: 'Custos' },
   { href: '/admin/limpeza', label: 'Limpeza da loja' },
   { href: '/admin/definicoes', label: 'Definições' },
 ]
