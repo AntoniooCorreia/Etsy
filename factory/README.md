@@ -54,13 +54,15 @@ desde que passe nos três filtros: **procura provada**, **qualidade que eu consi
 
 ## Gestor no Telegram (desde 13 Dez 2026)
 
-Todas as manhãs (9:47) o bot @EtsyAntonio_bot manda ao António um resumo curto do que foi feito. Para o resumo ter conteúdo, **cada produto inserido em `shop.listings` leva também**:
+Todas as manhãs (9:47, depois de o lote do dia estar publicado) o bot @EtsyAntonio_bot manda ao António um resumo curto do **lote desse dia** (produtos criados ou publicados hoje, hora de Lisboa), com o estado lido no Etsy no momento e as vendas reais (encomendas do Etsy, depois de descontos, na moeda da loja). Para o resumo ter conteúdo, **cada produto inserido em `shop.listings` leva também**:
 
 | coluna | o que escrever | exemplo |
 |---|---|---|
 | `family` | família do produto (ver `claude/estrategia-diversificacao.md` no projeto) | `Jogos de festa` |
 | `expectation` | expectativa curta e honesta, com base nos dados | `5–15 vendas/mês a partir de janeiro` |
 | `rationale` | porquê este produto, numa frase com o dado principal | `n.º1 vende ~250/mês a $14; só 4 concorrentes fortes` |
+
+A `expectation` fala só de vendas esperadas. Nunca escrevas nela o estado do processo ("a rever", "antes de publicar", "aguarda aprovação"): o anúncio muda de estado e o texto fica. O resumo esconde essas frases quando o anúncio já está publicado.
 
 **Notas do gestor** (o que estás a pensar, decisões, trocas, alertas): uma linha por nota em `shop.bot_messages` com `direction='note'`. Saem no resumo seguinte.
 

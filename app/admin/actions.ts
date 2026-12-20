@@ -126,7 +126,7 @@ export async function telegramTest() {
   await guard()
   const { buildDigest, tgSend } = await import('@/lib/telegram')
   try {
-    await tgSend((await buildDigest({ since: new Date(Date.now() - 86_400_000) })).text)
+    await tgSend((await buildDigest()).text)
   } catch (e) {
     go('/admin/definicoes', errText(e), 'error')
   }
