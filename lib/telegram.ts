@@ -327,7 +327,9 @@ async function salesPeriods(periods: Record<string, [Date, Date]>) {
 }
 
 const salesText = (s: SalesSummary) =>
-  `${s.orders} encomenda${s.orders === 1 ? '' : 's'}${s.items !== s.orders ? ` (${s.items} artigos)` : ''} · ${money(s.revenue, s.currency)}`
+  s.source === 'tabela'
+    ? `${s.items} artigo${s.items === 1 ? '' : 's'} vendido${s.items === 1 ? '' : 's'} · ${money(s.revenue, s.currency)}` // a tabela tem transações, não encomendas
+    : `${s.orders} encomenda${s.orders === 1 ? '' : 's'}${s.items !== s.orders ? ` (${s.items} artigos)` : ''} · ${money(s.revenue, s.currency)}`
 
 async function motorListingIds() {
   const { data } = await db().from('listings').select('etsy_listing_id').not('etsy_listing_id', 'is', null).limit(5000)
