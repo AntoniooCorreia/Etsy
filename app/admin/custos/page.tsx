@@ -7,7 +7,7 @@ const fmtDay = (d: string | null) =>
   d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—'
 
 export default async function Custos() {
-  const { rows, error } = await getCosts()
+  const { rows, error, missing } = await getCosts()
   const published = rows.filter((r) => r.listing_fees_usd > 0)
   const fees = rows.reduce((a, r) => a + r.listing_fees_usd, 0)
   const tx = rows.reduce((a, r) => a + r.transaction_fees_eur, 0)
@@ -20,10 +20,15 @@ export default async function Custos() {
       <div className="page-head">
         <div>
           <h1>Custos</h1>
-          <p>Taxas acumuladas de cada produto do motor desde que foi publicado, e o total.</p>
+          <p>Taxas acumuladas de cada produto publicado pelo motor (desde o primeiro lote, 9 dez), e o total.</p>
         </div>
       </div>
       {error && <p className="bad-text">Não consegui ler o registo: {error}</p>}
+      {missing.length > 0 && (
+        <div className="alert info">
+          {missing.length} anúncio(s) ativo(s) do motor não estão no registo e por isso não contam aqui: {missing.join(', ')}.
+        </div>
+      )}
       <div className="kpis">
         <div className="kpi"><span>Taxas de anúncio</span><b>{usd(fees)}</b><small>{published.length} produtos publicados</small></div>
         <div className="kpi"><span>Comissão de venda</span><b>{eur(tx)}</b><small>{(TRANSACTION_RATE * 100).toFixed(1)}% de {eur(rev)} vendidos</small></div>

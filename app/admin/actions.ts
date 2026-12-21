@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation'
 import { setSetting } from '@/lib/db'
 import { disconnectEtsy, sendListingToEtsy, syncListingState } from '@/lib/etsy'
 import { displayName, getListing, listListings, updateListing } from '@/lib/listings'
+import { runPruner } from '@/lib/pruner'
 import { verifiedAdmin } from '@/lib/session'
 
 async function guard() {
@@ -138,4 +139,18 @@ export async function telegramDisconnect() {
   const { tgDisconnect } = await import('@/lib/telegram')
   await tgDisconnect()
   go('/admin/definicoes', 'Telegram desligado.')
+}
+
+/** Lê agora do Etsy os anúncios, vendas e views para a Visão geral. Só leitura com a limpeza desligada. */
+export async function syncNow() {
+  await guard()
+  after(async () => {
+    try {
+      await runPruner({ force: true })
+    } catch {
+      /* o estado fica gravado em pruner_state */
+    }
+  })
+  revalidatePath('/admin')
+  go('/admin', 'A ler o Etsy em segundo plano (1 a 3 minutos). Recarrega a página depois.')
 }

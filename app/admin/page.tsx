@@ -3,7 +3,7 @@ import { LiveRefresh } from './live'
 import { defaultTaxonomy, etsyStatus } from '@/lib/etsy'
 import { getOverview } from '@/lib/dash'
 import { driveThumb, listListingSummaries, type ListingStatus } from '@/lib/listings'
-import { sendAllReady } from './actions'
+import { sendAllReady, syncNow } from './actions'
 import { Badge, Flash } from './ui'
 import { Submit } from './submit'
 import { Bars, Delta, dayLabel, monthLabel, num, eur } from './charts'
@@ -40,16 +40,30 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       <div className="page-head">
         <div>
           <h1>Visão geral</h1>
-          <p>Vendas, tráfego e o estado dos anúncios da loja. Dados do Etsy atualizados todos os dias às 06:00{s.synced_at ? ` (último: ${new Date(s.synced_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Lisbon' })})` : ''}.</p>
+          <p>Vendas, tráfego e o estado dos anúncios da loja. Dados do Etsy lidos todos os dias às 06:10 (só leitura){s.synced_at ? ` (último: ${new Date(s.synced_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Lisbon' })})` : ''}.</p>
         </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+        <form action={syncNow}>
+          <Submit className="btn" pending="A ler o Etsy…">Atualizar dados agora</Submit>
+        </form>
         <form action={sendAllReady}>
           <Submit className="btn primary" disabled={!ready || !setupDone} pending={`A enviar ${ready}… (~15 s cada)`}>
             Enviar já {ready || ''}
           </Submit>
         </form>
+        </div>
       </div>
 
       <Flash ok={ok} error={error} />
+      {(() => {
+        const lisbon = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' })
+        if (!s.synced_at || lisbon(new Date(s.synced_at)) === lisbon(new Date())) return null
+        return (
+          <div className="alert info">
+            Os números abaixo são de {new Date(s.synced_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Lisbon' })}, não de hoje. Carrega em &quot;Atualizar dados agora&quot;.
+          </div>
+        )
+      })()}
       <LiveRefresh active={all.some((l) => l.status === 'sending')} />
       {!setupDone && (
         <div className="alert info">

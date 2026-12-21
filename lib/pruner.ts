@@ -348,14 +348,16 @@ async function applyActions(rows: InventoryRow[], s: PruneSettings, unlimited = 
 /* ------------------------------------------------------------------ ciclo */
 
 /**
- * Corre no cron (a cada 10 min); a análise e os cortes só uma vez por dia (a partir das 06:00), salvo `force`.
+ * Corre no cron diário; a leitura do Etsy e a análise uma vez por dia (a partir das 06:00), salvo `force`.
+ * Com o modo 'off' só lê (anúncios, vendas, views); cortes só no modo 'auto' ou com o botão "Cortar todos".
  * Só age no Etsy se as vendas foram lidas com sucesso: sem vendas, não há decisão segura.
  */
 export async function runPruner({ force = false, cutAll = false } = {}) {
   const status = await etsyStatus()
   if (!status.connected) return { skipped: 'Etsy não ligado' }
   const s = await getPruneSettings()
-  if (s.mode === 'off' && !cutAll) return { skipped: 'Desligado' }
+  // Desligado = nunca mexe em anúncios, mas continua a ler o Etsy (anúncios, views, vendas) uma vez por dia,
+  // para o painel mostrar o estado real do próprio dia (auditoria do Muse, 21/12/2026).
   const st = await getPrunerState()
   // uma vez por dia, na primeira passagem do cron a partir das 06:00 (hora de Lisboa ≈ UTC)
   const lastDay = st.last_inventory_sync?.slice(0, 10)
@@ -388,7 +390,7 @@ export async function runPruner({ force = false, cutAll = false } = {}) {
     await patchState({ last_snapshot_day: today() })
   }
 
-  let actions: Awaited<ReturnType<typeof applyActions>> | { skipped: string } = { skipped: 'modo relatório' }
+  let actions: Awaited<ReturnType<typeof applyActions>> | { skipped: string } = { skipped: s.mode === 'off' ? 'desligado: só leitura' : 'modo relatório' }
   if (s.mode === 'auto' || cutAll) {
     // sem vendas não há decisão segura: nunca age às cegas
     actions = salesOk ? await applyActions(rows, s, cutAll) : { skipped: 'sem acesso às vendas: liga o Etsy outra vez' }
