@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { getOverview } from '@/lib/dash'
 import {
   AGENTS,
@@ -24,6 +25,7 @@ import { Flash } from '../ui'
 import { Submit } from '../submit'
 import { LiveRefresh } from '../live'
 import { Avatar } from './avatars'
+import { Message, when } from './messages'
 import { OfficeScene } from './scene'
 import { postAsAntonio, toggleAgent, togglePause } from './actions'
 import type { OfficeData } from './types'
@@ -31,9 +33,6 @@ import './office.css'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Office' }
-
-const when = (iso: string) =>
-  new Date(iso).toLocaleString('pt-PT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Lisbon' })
 
 const safe = async <T,>(p: Promise<T>, fallback: T): Promise<[T, string | null]> => {
   try {
@@ -43,50 +42,30 @@ const safe = async <T,>(p: Promise<T>, fallback: T): Promise<[T, string | null]>
   }
 }
 
-function Message({ m, parent }: { m: TeamMessage; parent?: TeamMessage }) {
-  const isAgent = m.author !== 'antonio'
-  return (
-    <li className={`msg by-${m.author}`}>
-      <div className="msg-av">{isAgent ? <Avatar agent={m.author as Agent} size={36} /> : <span className="msg-ae">A</span>}</div>
-      <div className="msg-main">
-        <div className="msg-head">
-          <b>{AUTHOR_LABEL[m.author]}</b>
-          <span className={`kind k-${m.kind}`}>{KIND_LABEL[m.kind]}</span>
-          <small>
-            {when(m.created_at)}
-            {m.trigger === 'sync' && m.sync_slot ? ` · sync ${m.sync_slot.slice(11)}` : ''}
-            {m.trigger === 'chamado' ? ' · respondeu a uma chamada' : ''}
-          </small>
-        </div>
-        {m.trigger === 'chamado' && parent && (
-          <div className="msg-quote">↳ {AUTHOR_LABEL[parent.author]}: {parent.body.slice(0, 140)}{parent.body.length > 140 ? '…' : ''}</div>
-        )}
-        <p className="msg-body">{m.body}</p>
-        {m.kind === 'alteracao' && m.details && (
-          <dl className="msg-change">
-            <dt>Antes</dt><dd>{String(m.details.antes ?? '')}</dd>
-            <dt>Depois</dt><dd>{String(m.details.depois ?? '')}</dd>
-            <dt>Porquê</dt><dd>{String(m.details.porque ?? '')}</dd>
-          </dl>
-        )}
-        {m.ref_type && <span className="msg-ref">{m.ref_type}: {m.ref_id}</span>}
-      </div>
-    </li>
-  )
-}
+const PAGE = 80
 
-export default async function Office({ searchParams }: { searchParams: Promise<{ canal?: string; ok?: string; error?: string }> }) {
+export default async function Office({ searchParams }: { searchParams: Promise<{ canal?: string; antes?: string; ok?: string; error?: string }> }) {
   const sp = await searchParams
+  // as reuniões têm página própria (lista, resumo e transcrição)
+  if (sp.canal === 'reunioes') redirect('/admin/office/reunioes')
+  // "todos" = todos os canais juntos, por ordem, cada mensagem com o seu canal
+  const all = sp.canal === 'todos'
   const channel: Channel = CHANNELS.includes(sp.canal as Channel) ? (sp.canal as Channel) : 'geral'
+  const before = sp.antes && !Number.isNaN(Date.parse(sp.antes)) ? new Date(sp.antes).toISOString() : undefined
+  const viewKey = all ? 'todos' : channel
 
   const settings = await roomSettings()
   const [[rows, presErr], [messages, msgErr], [callLists], [overview]] = await Promise.all([
     safe(listPresence(), []),
-    safe(listMessages({ channel, limit: 80 }), [] as TeamMessage[]),
+    safe(listMessages({ channel: all ? undefined : channel, before, limit: PAGE + 1 }), [] as TeamMessage[]),
     safe(Promise.all(AGENTS.map((a) => pendingCalls(a))), AGENTS.map(() => [] as TeamMessage[])),
     safe(getOverview(), null),
   ])
   const now = new Date()
+  // pediu-se uma a mais só para saber se há mensagens mais antigas
+  const hasOlder = messages.length > PAGE
+  if (hasOlder) messages.shift()
+  const olderHref = hasOlder ? `/admin/office?canal=${viewKey}&antes=${encodeURIComponent(messages[0].created_at)}` : null
   const byId = new Map(messages.map((m) => [m.id, m]))
   // pelo painel o António não aprova nem corta: isso é do Muse
   const antonioKinds = KINDS_BY_CHANNEL[channel].filter((k) => ANTONIO_KINDS.includes(k))
@@ -112,7 +91,8 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
 
   return (
     <>
-      <LiveRefresh active interval={20000} />
+      {/* a ler mensagens antigas não se atualiza sozinho, para não saltar a página */}
+      <LiveRefresh active={!before} interval={20000} />
       <div className="page-head">
         <div>
           <h1>Office</h1>
@@ -138,9 +118,11 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
           <div className="chat-head">
             <h2>Sala da equipa</h2>
             <nav className="tabs">
-              {CHANNELS.map((c) => (
-                <Link key={c} href={`/admin/office?canal=${c}`} className={c === channel ? 'on' : ''}>{CHANNEL_LABEL[c]}</Link>
+              <Link href="/admin/office?canal=todos" className={all ? 'on' : ''}>Todos</Link>
+              {CHANNELS.filter((c) => c !== 'reunioes').map((c) => (
+                <Link key={c} href={`/admin/office?canal=${c}`} className={!all && c === channel ? 'on' : ''}>{CHANNEL_LABEL[c]}</Link>
               ))}
+              <Link href="/admin/office/reunioes">Reuniões</Link>
             </nav>
           </div>
           <p className="chat-note">
@@ -148,11 +130,16 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
           </p>
           {msgErr && <p className="bad-text">Não consegui ler as mensagens: {msgErr}</p>}
           <ol className="msgs">
-            {messages.length === 0 && <li className="muted">Ainda não há mensagens em {CHANNEL_LABEL[channel]}.</li>}
+            {olderHref && <li className="older"><Link href={olderHref}>Ver mensagens mais antigas</Link></li>}
+            {messages.length === 0 && <li className="muted">Ainda não há mensagens{all ? '' : ` em ${CHANNEL_LABEL[channel]}`}.</li>}
             {messages.map((m) => (
-              <Message key={m.id} m={m} parent={m.reply_to ? byId.get(m.reply_to) : undefined} />
+              <Message key={m.id} m={m} parent={m.reply_to ? byId.get(m.reply_to) : undefined} showChannel={all} />
             ))}
+            {before && <li className="older"><Link href={`/admin/office?canal=${viewKey}`}>Voltar às mais recentes</Link></li>}
           </ol>
+          {all ? (
+            <p className="muted small composer-note">Para escrever, escolhe um canal.</p>
+          ) : (
           <form action={postAsAntonio} className="composer">
             <input type="hidden" name="canal" value={channel} />
             <div className="row">
@@ -178,6 +165,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
               <Submit className="btn primary" pending="A enviar…">Enviar</Submit>
             </div>
           </form>
+          )}
         </section>
 
         <aside className="card team-side">

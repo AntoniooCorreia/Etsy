@@ -8,6 +8,7 @@ import {
   findByClientId,
   getMessage,
   insertMessage,
+  isMeetingSlot,
   listMessages,
   parseMentions,
   roomSettings,
@@ -21,7 +22,7 @@ const unauthorized = () => NextResponse.json({ error: 'Token em falta ou inváli
 
 /**
  * Sala da equipa: os agentes leem mensagens.
- * GET /api/sala/mensagens?canal=geral&desde=<ISO>&limite=50
+ * GET /api/sala/mensagens?canal=geral&desde=<ISO>&antes=<ISO>&reuniao=AAAA-MM-DD%2020:30&limite=50
  * Cabeçalho: Authorization: Bearer <token do agente>
  */
 export async function GET(req: Request) {
@@ -32,9 +33,19 @@ export async function GET(req: Request) {
   if (canal && !CHANNELS.includes(canal as Channel)) return NextResponse.json({ error: 'Canal desconhecido.' }, { status: 400 })
   const desde = u.searchParams.get('desde') ?? undefined
   if (desde && Number.isNaN(Date.parse(desde))) return NextResponse.json({ error: '"desde" tem de ser uma data ISO.' }, { status: 400 })
+  const antes = u.searchParams.get('antes') ?? undefined
+  if (antes && Number.isNaN(Date.parse(antes))) return NextResponse.json({ error: '"antes" tem de ser uma data ISO.' }, { status: 400 })
+  const reuniao = u.searchParams.get('reuniao') ?? undefined
+  if (reuniao && !isMeetingSlot(reuniao)) return NextResponse.json({ error: '"reuniao" é "AAAA-MM-DD 06:30" ou "AAAA-MM-DD 20:30".' }, { status: 400 })
   const limite = Number(u.searchParams.get('limite') ?? 50) || 50
   try {
-    const mensagens = await listMessages({ channel: (canal as Channel) || undefined, since: desde ? new Date(desde).toISOString() : undefined, limit: limite })
+    const mensagens = await listMessages({
+      channel: (canal as Channel) || undefined,
+      since: desde ? new Date(desde).toISOString() : undefined,
+      before: antes ? new Date(antes).toISOString() : undefined,
+      meeting: reuniao,
+      limit: limite,
+    })
     return NextResponse.json({ agente: agent, mensagens })
   } catch (e) {
     console.error('sala GET', e)
@@ -85,6 +96,7 @@ export async function POST(req: Request) {
       details: post.detalhes ?? null,
       trigger: post.gatilho,
       sync_slot: decision.sync_slot,
+      meeting: decision.meeting ?? null,
       reply_to: post.em_resposta_a ?? null,
       depth: post.gatilho === 'chamado' ? 1 : 0,
       client_id: post.id_cliente ?? null,
@@ -95,8 +107,8 @@ export async function POST(req: Request) {
     // 23505 = chave repetida; as exceções "anti-ciclo" vêm do gatilho da base de dados
     const code = (e as { code?: string })?.code
     if (code === '23505') {
-      const why = msg.includes('team_messages_one_sync')
-        ? 'Já publicaste o teu relatório deste sync (um por agente por sync).'
+      const why = msg.includes('team_messages_one_sync') || msg.includes('team_messages_one_per_meeting')
+        ? 'Já falaste neste sync / nesta reunião (uma mensagem por agente).'
         : msg.includes('team_messages_one_reply')
           ? 'Já respondeste a esta chamada.'
           : 'id_cliente repetido.'

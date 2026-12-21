@@ -3,10 +3,10 @@
  * Sem importações de servidor (nada de node:crypto nem Supabase), para poder entrar no código do cliente.
  */
 
-export const CHANNELS = ['geral', 'aprovacoes', 'alteracoes'] as const
+export const CHANNELS = ['geral', 'aprovacoes', 'alteracoes', 'reunioes'] as const
 export const AGENTS = ['muse', 'claude', 'gemini'] as const
 export const AUTHORS = ['antonio', ...AGENTS] as const
-export const KINDS = ['reporte', 'aprovacao', 'corte', 'alteracao', 'pergunta', 'nota'] as const
+export const KINDS = ['reporte', 'aprovacao', 'corte', 'alteracao', 'pergunta', 'nota', 'resumo'] as const
 export const REF_TYPES = ['produto', 'tarefa', 'anuncio', 'plano', 'pr', 'outro'] as const
 
 export type Channel = (typeof CHANNELS)[number]
@@ -18,6 +18,7 @@ export const CHANNEL_LABEL: Record<Channel, string> = {
   geral: 'Geral',
   aprovacoes: 'Aprovações',
   alteracoes: 'Alterações ao painel',
+  reunioes: 'Reuniões',
 }
 export const AUTHOR_LABEL: Record<Author, string> = { antonio: 'António', muse: 'Muse', claude: 'Claude', gemini: 'Gemini' }
 export const KIND_LABEL: Record<Kind, string> = {
@@ -27,12 +28,15 @@ export const KIND_LABEL: Record<Kind, string> = {
   alteracao: 'Alteração',
   pergunta: 'Pergunta',
   nota: 'Nota',
+  resumo: 'Resumo e decisões',
 }
 
 /** Decisões: só o Muse as publica (nem o António pelo painel, nem outro agente). */
 export const DECISION_KINDS: readonly Kind[] = ['aprovacao', 'corte']
-/** O que o António pode publicar pelo painel: tudo menos decisões. */
-export const ANTONIO_KINDS: readonly Kind[] = KINDS.filter((k) => !DECISION_KINDS.includes(k))
+/** Tipos que só o Muse publica: decisões e o resumo de cada reunião. */
+export const MUSE_ONLY_KINDS: readonly Kind[] = [...DECISION_KINDS, 'resumo']
+/** O que o António pode publicar pelo painel: tudo menos o que é só do Muse. */
+export const ANTONIO_KINDS: readonly Kind[] = KINDS.filter((k) => !MUSE_ONLY_KINDS.includes(k))
 export const antonioMayPost = (k: Kind) => ANTONIO_KINDS.includes(k)
 
 /** Que tipos cabem em cada canal. */
@@ -40,7 +44,21 @@ export const KINDS_BY_CHANNEL: Record<Channel, readonly Kind[]> = {
   geral: ['reporte', 'pergunta', 'nota'],
   aprovacoes: ['aprovacao', 'corte', 'pergunta', 'reporte'],
   alteracoes: ['alteracao', 'pergunta'],
+  reunioes: ['reporte', 'pergunta', 'nota', 'resumo'],
 }
+
+/**
+ * Reuniões diárias = dois dos syncs já existentes (acordo de 21/12, ordem do António 21/12 23:02).
+ * Cada reunião é identificada por "AAAA-MM-DD HH:MM" (hora de Lisboa), igual ao sync_slot.
+ */
+export const MEETING_TIMES = ['06:30', '20:30'] as const
+export const MEETING_LABEL: Record<(typeof MEETING_TIMES)[number], string> = {
+  '06:30': 'Abertura do dia',
+  '20:30': 'Checkpoint e fecho',
+}
+export const MEETING_RE = /^\d{4}-\d{2}-\d{2} (06:30|20:30)$/
+export const isMeetingSlot = (slot: string | null | undefined) => !!slot && MEETING_RE.test(slot)
+export const meetingLabel = (slot: string) => MEETING_LABEL[slot.slice(11) as (typeof MEETING_TIMES)[number]] ?? 'Reunião'
 
 export type TeamMessage = {
   id: string
@@ -54,6 +72,8 @@ export type TeamMessage = {
   details: Record<string, unknown> | null
   trigger: 'humano' | 'sync' | 'chamado'
   sync_slot: string | null
+  /** reunião a que a mensagem pertence ("AAAA-MM-DD 06:30" ou "… 20:30"); só no canal reunioes */
+  meeting: string | null
   reply_to: string | null
   depth: number
   client_id: string | null
