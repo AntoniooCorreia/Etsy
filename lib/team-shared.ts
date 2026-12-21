@@ -1,0 +1,98 @@
+/**
+ * Sala da equipa / Office: constantes, tipos e funções puras partilhadas entre servidor e browser.
+ * Sem importações de servidor (nada de node:crypto nem Supabase), para poder entrar no código do cliente.
+ */
+
+export const CHANNELS = ['geral', 'aprovacoes', 'alteracoes'] as const
+export const AGENTS = ['muse', 'claude', 'gemini'] as const
+export const AUTHORS = ['antonio', ...AGENTS] as const
+export const KINDS = ['reporte', 'aprovacao', 'corte', 'alteracao', 'pergunta', 'nota'] as const
+export const REF_TYPES = ['produto', 'tarefa', 'anuncio', 'plano', 'pr', 'outro'] as const
+
+export type Channel = (typeof CHANNELS)[number]
+export type Agent = (typeof AGENTS)[number]
+export type Author = (typeof AUTHORS)[number]
+export type Kind = (typeof KINDS)[number]
+
+export const CHANNEL_LABEL: Record<Channel, string> = {
+  geral: 'Geral',
+  aprovacoes: 'Aprovações',
+  alteracoes: 'Alterações ao painel',
+}
+export const AUTHOR_LABEL: Record<Author, string> = { antonio: 'António', muse: 'Muse', claude: 'Claude', gemini: 'Gemini' }
+export const KIND_LABEL: Record<Kind, string> = {
+  reporte: 'Reporte',
+  aprovacao: 'Aprovação',
+  corte: 'Corte',
+  alteracao: 'Alteração',
+  pergunta: 'Pergunta',
+  nota: 'Nota',
+}
+
+/** Que tipos cabem em cada canal. */
+export const KINDS_BY_CHANNEL: Record<Channel, readonly Kind[]> = {
+  geral: ['reporte', 'pergunta', 'nota'],
+  aprovacoes: ['aprovacao', 'corte', 'pergunta', 'reporte'],
+  alteracoes: ['alteracao', 'pergunta'],
+}
+
+export type TeamMessage = {
+  id: string
+  channel: Channel
+  author: Author
+  kind: Kind
+  body: string
+  mentions: Author[]
+  ref_type: (typeof REF_TYPES)[number] | null
+  ref_id: string | null
+  details: Record<string, unknown> | null
+  trigger: 'humano' | 'sync' | 'chamado'
+  sync_slot: string | null
+  reply_to: string | null
+  depth: number
+  client_id: string | null
+  created_at: string
+}
+
+/* ---------------- estado de cada agente (Office) ---------------- */
+
+export const STATES = ['a_trabalhar', 'a_rever', 'em_reuniao', 'parado'] as const
+export type State = (typeof STATES)[number]
+export const STATE_LABEL: Record<State, string> = { a_trabalhar: 'A trabalhar', a_rever: 'A rever / publicar', em_reuniao: 'Em reunião', parado: 'Parado' }
+
+/** Um estado comunicado há mais do que isto conta como "sem sinal" (mostrado como parado). */
+export const STATE_TTL_MIN = 90
+
+export type Presence = {
+  agent: Agent
+  state: State
+  task: string | null
+  ref_type: (typeof REF_TYPES)[number] | null
+  ref_id: string | null
+  updated_at: string
+}
+
+/** O que o Office mostra: o estado comunicado, ou "parado" se o agente nunca falou ou o sinal é velho. */
+export type ShownPresence = {
+  agent: Agent
+  state: State
+  task: string | null
+  ref: string | null
+  /** 'vivo' = comunicado há menos de STATE_TTL_MIN; 'sem_sinal' = velho; 'nunca' = nunca comunicou */
+  signal: 'vivo' | 'sem_sinal' | 'nunca'
+  since: string | null
+}
+
+export function shownPresence(agent: Agent, p: Presence | undefined, now: Date, ttlMin = STATE_TTL_MIN): ShownPresence {
+  if (!p) return { agent, state: 'parado', task: null, ref: null, signal: 'nunca', since: null }
+  const fresh = now.getTime() - new Date(p.updated_at).getTime() <= ttlMin * 60e3
+  return {
+    agent,
+    state: fresh ? p.state : 'parado',
+    task: fresh ? p.task : null,
+    ref: fresh && p.ref_type ? `${p.ref_type} ${p.ref_id}` : null,
+    signal: fresh ? 'vivo' : 'sem_sinal',
+    since: p.updated_at,
+  }
+}
+

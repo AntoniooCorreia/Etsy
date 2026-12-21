@@ -8,7 +8,7 @@ import { Nav } from './nav'
 import './admin.css'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Painel' }
+export const metadata = { title: { default: 'Alter Ego HQ', template: '%s · Alter Ego HQ' } }
 
 /** Contador da fila: chega depois, sem atrasar o resto da página. */
 async function ReadyBadge() {
@@ -24,9 +24,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <div className="app">
       <aside className="sidebar">
         <Link href="/admin" className="brand">
-          <div className="brand-mark">MD</div>
+          <div className="brand-mark">AE</div>
           <div>
-            <b>Motor Digital</b>
+            <b>Alter Ego HQ</b>
             <small>Etsy · produtos digitais</small>
           </div>
         </Link>
