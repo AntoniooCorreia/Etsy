@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { db, getSetting, setSetting } from './db'
 import {
-  AGENTS, CHANNELS, DECISION_KINDS, KINDS, KINDS_BY_CHANNEL, REF_TYPES, STATES,
+  AGENTS, CHANNELS, DECISION_KINDS, KINDS, isMeetingSlot, KINDS_BY_CHANNEL, REF_TYPES, STATES,
   type Agent, type Author, type Channel, type Kind, type Presence, type TeamMessage,
 } from './team-shared'
 
@@ -188,6 +188,9 @@ export const detailsSchema = z
 const changeText = z.string().trim().min(1).max(500)
 export const changeDetailsSchema = z.object({ antes: changeText, depois: changeText, porque: changeText }).strict()
 
+/** O resumo de uma reunião (só o Muse) leva as decisões registadas: texto de 1 a 1500 caracteres. */
+export const summaryDetailsSchema = z.object({ decisoes: z.string().trim().min(1).max(1500) }).strict()
+
 export const agentPostSchema = z
   .object({
     canal: z.enum(CHANNELS),
@@ -206,7 +209,7 @@ export const agentPostSchema = z
 
 export type AgentPost = z.infer<typeof agentPostSchema>
 
-export type Decision = { ok: true; sync_slot: string | null } | { ok: false; status: number; error: string }
+export type Decision = { ok: true; sync_slot: string | null; meeting?: string | null } | { ok: false; status: number; error: string }
 
 /**
  * Regras de publicação de um agente (função pura, testada em scripts/test-sala.ts).
@@ -230,8 +233,17 @@ export function checkAgentPost(input: {
   if (!KINDS_BY_CHANNEL[post.canal].includes(post.tipo)) {
     return { ok: false, status: 400, error: `O tipo "${post.tipo}" não cabe no canal "${post.canal}" (aceita: ${KINDS_BY_CHANNEL[post.canal].join(', ')}).` }
   }
-  if (DECISION_KINDS.includes(post.tipo) && agent !== 'muse') {
+  if (DECISION_KINDS.includes(post.tipo) && agent !== 'muse') {  // aprovacao / corte
     return { ok: false, status: 403, error: 'Só o Muse aprova ou corta.' }
+  }
+  if (post.tipo === 'resumo') {
+    if (agent !== 'muse') return { ok: false, status: 403, error: 'Só o Muse publica o resumo e as decisões da reunião.' }
+    if (!summaryDetailsSchema.safeParse(post.detalhes ?? {}).success) {
+      return { ok: false, status: 400, error: 'O resumo leva detalhes.decisoes (texto, 1 a 1500 caracteres; escreve "Sem decisões" se não houver).' }
+    }
+  }
+  if (post.canal === 'reunioes' && post.gatilho !== 'sync') {
+    return { ok: false, status: 409, error: 'Nas reuniões cada agente fala uma vez, no sync da reunião: sem respostas a chamadas.' }
   }
   if (post.tipo === 'alteracao' && !changeDetailsSchema.safeParse(post.detalhes ?? {}).success) {
     return { ok: false, status: 400, error: 'Uma alteração leva detalhes.antes, detalhes.depois e detalhes.porque (texto, 1 a 500 caracteres cada, sem outros campos).' }
@@ -243,7 +255,11 @@ export function checkAgentPost(input: {
     if (!slot) {
       return { ok: false, status: 409, error: `Fora da janela de sync (${settings.syncTimes.join(', ')} Lisboa, ±${settings.syncWindowMin} min).` }
     }
-    return { ok: true, sync_slot: slot }
+    if (post.canal === 'reunioes') {
+      if (!isMeetingSlot(slot)) return { ok: false, status: 409, error: 'Agora não há reunião: as reuniões são às 06:30 e às 20:30 (±30 min).' }
+      return { ok: true, sync_slot: slot, meeting: slot }
+    }
+    return { ok: true, sync_slot: slot, meeting: null }
   }
 
   // gatilho "chamado"
@@ -254,14 +270,43 @@ export function checkAgentPost(input: {
   return { ok: true, sync_slot: null }
 }
 
+/** Reunião de referência para o António escrever: a de hoje às 06:30 até às 13:29 (Lisboa), depois a das 20:30. */
+export function meetingFor(now: Date): string {
+  const { date, minutes } = lisbonParts(now)
+  return `${date} ${minutes < 13 * 60 + 30 ? '06:30' : '20:30'}`
+}
+
+export type MeetingRow = {
+  meeting: string
+  started_at: string
+  ended_at: string
+  participants: Author[]
+  messages: number
+  summary: string | null
+  decisions: string | null
+}
+
+/** Lista de reuniões (vista shop.team_meetings_v), mais recentes primeiro. */
+export async function listMeetings(limit = 60): Promise<MeetingRow[]> {
+  const { data, error } = await db().from('team_meetings_v').select('*').order('meeting', { ascending: false }).limit(limit)
+  if (error) throw error
+  return (data ?? []) as MeetingRow[]
+}
+
 /* ---------------- mensagens: base de dados ---------------- */
 
-const COLS = 'id,channel,author,kind,body,mentions,ref_type,ref_id,details,trigger,sync_slot,reply_to,depth,client_id,created_at'
+const COLS = 'id,channel,author,kind,body,mentions,ref_type,ref_id,details,trigger,sync_slot,meeting,reply_to,depth,client_id,created_at'
 
-export async function listMessages(opts: { channel?: Channel; since?: string; limit?: number }) {
-  let q = db().from('team_messages').select(COLS).order('created_at', { ascending: false }).limit(Math.min(Math.max(opts.limit ?? 50, 1), 200))
+/**
+ * Mensagens, das mais antigas para as mais recentes dentro da página.
+ * since = só depois de; before = só antes de (para "ver mais antigas"); meeting = só uma reunião.
+ */
+export async function listMessages(opts: { channel?: Channel; since?: string; before?: string; meeting?: string; limit?: number }) {
+  let q = db().from('team_messages').select(COLS).order('created_at', { ascending: false }).limit(Math.min(Math.max(opts.limit ?? 50, 1), 500))
   if (opts.channel) q = q.eq('channel', opts.channel)
   if (opts.since) q = q.gt('created_at', opts.since)
+  if (opts.before) q = q.lt('created_at', opts.before)
+  if (opts.meeting) q = q.eq('meeting', opts.meeting)
   const { data, error } = await q
   if (error) throw error
   return ((data ?? []) as TeamMessage[]).reverse()

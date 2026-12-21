@@ -12,6 +12,7 @@ import {
   antonioMayPost,
   changeDetailsSchema,
   insertMessage,
+  isMeetingSlot,
   parseMentions,
   saveRoomSettings,
   type Agent,
@@ -20,6 +21,7 @@ import {
 } from '@/lib/team'
 
 function back(channel: string, msg: string, kind: 'ok' | 'error' = 'ok'): never {
+  if (channel === 'reunioes') redirect(`/admin/office/reunioes?${kind}=${encodeURIComponent(msg)}`)
   redirect(`/admin/office?canal=${encodeURIComponent(channel)}&${kind}=${encodeURIComponent(msg)}`)
 }
 
@@ -42,6 +44,10 @@ export async function postAsAntonio(f: FormData) {
   const hasRef = !!refType && !!refId
   if (hasRef && (!REF_TYPES.includes(refType as (typeof REF_TYPES)[number]) || refId.length > 200)) back(channel, 'Referência inválida.', 'error')
 
+  // nas reuniões o António escreve na reunião que está a ver (ou na de hoje)
+  const meeting = channel === 'reunioes' ? s(f, 'reuniao') : ''
+  if (channel === 'reunioes' && !isMeetingSlot(meeting)) back(channel, 'Escolhe a reunião (06:30 ou 20:30).', 'error')
+
   let details: Record<string, string> | null = null
   if (kind === 'alteracao') {
     const parsed = changeDetailsSchema.safeParse({ antes: s(f, 'antes'), depois: s(f, 'depois'), porque: s(f, 'porque') })
@@ -61,6 +67,7 @@ export async function postAsAntonio(f: FormData) {
       details,
       trigger: 'humano',
       sync_slot: null,
+      meeting: channel === 'reunioes' ? meeting : null,
       reply_to: null,
       depth: 0,
       client_id: null,
@@ -69,6 +76,10 @@ export async function postAsAntonio(f: FormData) {
     back(channel, `Não consegui gravar: ${e instanceof Error ? e.message : String(e)}`, 'error')
   }
   revalidatePath('/admin/office')
+  if (channel === 'reunioes') {
+    revalidatePath('/admin/office/reunioes')
+    redirect(`/admin/office/reunioes?r=${encodeURIComponent(meeting)}&ok=${encodeURIComponent('Mensagem enviada na reunião.')}`)
+  }
   back(channel, 'Mensagem enviada.')
 }
 

@@ -13,6 +13,7 @@ create schema shop;
 grant usage on schema shop to service_role;
 create table shop.settings (key text primary key, value jsonb not null, updated_at timestamptz);
 \i supabase/migrations/20261221_team_room.sql
+\i supabase/migrations/20261222_team_meetings.sql
 
 -- falha se o SQL passar
 create or replace function pg_temp.must_fail(label text, q text) returns void language plpgsql as $$
@@ -79,7 +80,28 @@ select pg_temp.must_fail('truncate', $q$truncate shop.team_messages$q$);
 select pg_temp.must_fail('estado inventado', $q$insert into shop.team_presence (agent, state) values ('gemini', 'dormir')$q$);
 select pg_temp.must_fail('anon lê mensagens', $q$set local role anon; select count(*) from shop.team_messages$q$);
 
+-- reuniões (06:30 e 20:30)
+insert into shop.team_messages (channel, author, kind, body, trigger, sync_slot, meeting) values ('reunioes','claude','reporte','estado do dia','sync','2026-12-22 06:30','2026-12-22 06:30');
+insert into shop.team_messages (channel, author, kind, body, trigger, sync_slot, meeting) values ('reunioes','gemini','reporte','estado','sync','2026-12-22 06:30','2026-12-22 06:30');
+insert into shop.team_messages (channel, author, kind, body, trigger, meeting) values ('reunioes','antonio','nota','eu vejo','humano','2026-12-22 06:30');
+insert into shop.team_messages (channel, author, kind, body, trigger, meeting) values ('reunioes','antonio','pergunta','e mais','humano','2026-12-22 06:30');
+insert into shop.team_messages (channel, author, kind, body, trigger, sync_slot, meeting, details) values ('reunioes','muse','resumo','orientação','sync','2026-12-22 06:30','2026-12-22 06:30','{"decisoes":"1) aprovar X"}');
+select pg_temp.must_fail('agente fala 2x na reunião', $q$insert into shop.team_messages (channel, author, kind, body, trigger, sync_slot, meeting) values ('reunioes','claude','nota','outra','sync','2026-12-22 06:30','2026-12-22 06:30')$q$);
+select pg_temp.must_fail('reunião às 07:30', $q$insert into shop.team_messages (channel, author, kind, body, trigger, sync_slot, meeting) values ('reunioes','claude','nota','x','sync','2026-12-22 07:30','2026-12-22 07:30')$q$);
+select pg_temp.must_fail('agente na reunião fora do sync dela', $q$insert into shop.team_messages (channel, author, kind, body, trigger, sync_slot, meeting) values ('reunioes','gemini','nota','x','sync','2026-12-22 20:30','2026-12-23 06:30')$q$);
+select pg_temp.must_fail('reunioes sem reunião', $q$insert into shop.team_messages (channel, author, kind, body, trigger) values ('reunioes','antonio','nota','x','humano')$q$);
+select pg_temp.must_fail('geral com reunião', $q$insert into shop.team_messages (channel, author, kind, body, trigger, meeting) values ('geral','antonio','nota','x','humano','2026-12-22 06:30')$q$);
+select pg_temp.must_fail('Claude publica resumo', $q$insert into shop.team_messages (channel, author, kind, body, trigger, sync_slot, meeting, details) values ('reunioes','claude','resumo','x','sync','2026-12-22 20:30','2026-12-22 20:30','{"decisoes":"a"}')$q$);
+select pg_temp.must_fail('António publica resumo', $q$insert into shop.team_messages (channel, author, kind, body, trigger, meeting, details) values ('reunioes','antonio','resumo','x','humano','2026-12-22 20:30','{"decisoes":"a"}')$q$);
+select pg_temp.must_fail('resumo sem decisões', $q$insert into shop.team_messages (channel, author, kind, body, trigger, sync_slot, meeting) values ('reunioes','muse','resumo','x','sync','2026-12-22 20:30','2026-12-22 20:30')$q$);
+select pg_temp.must_fail('resumo fora das reuniões', $q$insert into shop.team_messages (channel, author, kind, body, trigger, sync_slot, details) values ('geral','muse','resumo','x','sync','2026-12-22 19:30','{"decisoes":"a"}')$q$);
+select pg_temp.must_fail('agente responde a chamada na reunião', $q$insert into shop.team_messages (channel, author, kind, body, trigger, reply_to, depth, meeting) select 'reunioes','claude','nota','x','chamado', id, 1, '2026-12-22 06:30' from shop.team_messages where author='antonio' and channel='reunioes' limit 1$q$);
 do $$ begin
-  if (select count(*) from shop.team_messages) <> 6 then raise exception 'esperava 6 mensagens, há %', (select count(*) from shop.team_messages); end if;
+  if (select messages from shop.team_meetings_v where meeting = '2026-12-22 06:30') <> 5 then raise exception 'vista de reuniões errada'; end if;
+  if (select decisions from shop.team_meetings_v where meeting = '2026-12-22 06:30') <> '1) aprovar X' then raise exception 'decisões em falta na vista'; end if;
+end $$;
+
+do $$ begin
+  if (select count(*) from shop.team_messages) <> 11 then raise exception 'esperava 11 mensagens, há %', (select count(*) from shop.team_messages); end if;
   raise notice 'TODOS OS TESTES DA BASE DE DADOS PASSARAM';
 end $$;

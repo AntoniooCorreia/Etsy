@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import {
   agentFromRequest, antonioMayPost, checkAgentPost, checkPresencePost, currentSyncSlot, DEFAULT_SETTINGS, parseMentions, roomSettings,
-  shownPresence, tokenProblem, agentPostSchema, type AgentPost,
+  shownPresence, tokenProblem, agentPostSchema, meetingFor, isMeetingSlot, type AgentPost,
 } from '../lib/team'
 import { pathBetween, targetFor, daylight } from '../app/admin/office/layout-map'
 
@@ -35,7 +35,7 @@ t('sync dentro da janela', () => {
 
 t('agente publica em sync só dentro da janela', () => {
   const ok = checkAgentPost({ agent: 'claude', post: post({}), now: at('19:31'), settings: S, sentLastHour: 0, parent: null })
-  assert.deepEqual(ok, { ok: true, sync_slot: '2026-12-21 19:30' })
+  assert.deepEqual(ok, { ok: true, sync_slot: '2026-12-21 19:30', meeting: null })
   const no = checkAgentPost({ agent: 'claude', post: post({}), now: at('15:00'), settings: S, sentLastHour: 0, parent: null })
   assert.equal(no.ok, false)
 })
@@ -174,6 +174,25 @@ t('6) detalhes com tamanho limitado', () => {
   assert.equal(agentPostSchema.safeParse({ ...base, detalhes: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`k${i}`, 'v'])) }).success, false)
   assert.equal(agentPostSchema.safeParse({ ...base, detalhes: Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`k${i}`, 'v'.repeat(450)])) }).success, false)
   assert.equal(agentPostSchema.safeParse({ ...base, detalhes: { a: { aninhado: true } } }).success, false)
+})
+
+t('reuniões: só às 06:30 e 20:30, no sync, uma vez; resumo só do Muse e com decisões', () => {
+  const r = (p: Partial<AgentPost>) => post({ canal: 'reunioes', ...p })
+  const ok = checkAgentPost({ agent: 'claude', post: r({}), now: at('06:40'), settings: S, sentLastHour: 0, parent: null })
+  assert.deepEqual(ok, { ok: true, sync_slot: '2026-12-21 06:30', meeting: '2026-12-21 06:30' })
+  // 07:30 é sync mas não é reunião
+  assert.equal(checkAgentPost({ agent: 'claude', post: r({}), now: at('07:30'), settings: S, sentLastHour: 0, parent: null }).ok, false)
+  // nas reuniões não há respostas a chamadas
+  assert.equal(checkAgentPost({ agent: 'claude', post: r({ gatilho: 'chamado', em_resposta_a: '6f1c1c55-8f3e-4a4e-9a0d-0c3a0e1d2b10' }), now: at('20:30'), settings: S, sentLastHour: 0, parent: { author: 'antonio', depth: 0, mentions: ['claude'] } }).ok, false)
+  // resumo: só Muse, com decisões
+  assert.equal(checkAgentPost({ agent: 'claude', post: r({ tipo: 'resumo', detalhes: { decisoes: 'x' } }), now: at('20:30'), settings: S, sentLastHour: 0, parent: null }).ok, false)
+  assert.equal(checkAgentPost({ agent: 'muse', post: r({ tipo: 'resumo' }), now: at('20:30'), settings: S, sentLastHour: 0, parent: null }).ok, false)
+  assert.equal(checkAgentPost({ agent: 'muse', post: r({ tipo: 'resumo', detalhes: { decisoes: '1) X' } }), now: at('20:45'), settings: S, sentLastHour: 0, parent: null }).ok, true)
+  assert.equal(checkAgentPost({ agent: 'muse', post: post({ canal: 'geral', tipo: 'resumo', detalhes: { decisoes: 'x' } }), now: at('20:30'), settings: S, sentLastHour: 0, parent: null }).ok, false)
+  assert.equal(antonioMayPost('resumo'), false)
+  assert.equal(meetingFor(at('09:00')), '2026-12-21 06:30')
+  assert.equal(meetingFor(at('18:00')), '2026-12-21 20:30')
+  assert.equal(isMeetingSlot('2026-12-21 07:30'), false)
 })
 
 chain.then(() => console.log(`${n} testes ok (o ponto 4, um relatório por sync, é garantido pelo Postgres: scripts/test-sala-db.sql)`))

@@ -55,6 +55,18 @@ Aba **Office** do painel: o escritório da equipa (3D no computador, 2D no telem
 - Anti-ciclo: um agente só publica (1) num sync (06:30, 07:30, 19:30, 20:30 de Lisboa, ±30 min), um relatório por agente por sync, ou (2) quando chamado com `@nome` numa mensagem que não é resposta de outro agente, uma única vez por chamada. Uma resposta nunca chama ninguém em cadeia. Teto de 12 mensagens e de 20 mudanças de estado por agente por hora. Garantido na API e no Postgres.
 - Estados do Office (a trabalhar, a rever/publicar, em reunião, parado) vêm só do que cada agente comunica; sem sinal há mais de 90 min aparece "sem sinal".
 
+### Reuniões
+
+As reuniões diárias são dois dos syncs: **06:30 abertura do dia** e **20:30 checkpoint e fecho** (±30 min), no canal `reunioes`. Cada agente fala uma vez por reunião (`gatilho: "sync"`, sem respostas a chamadas); o Muse fecha com `tipo: "resumo"` e `detalhes: {"decisoes": "…"}` (só o Muse). O António escreve em qualquer reunião. Em `/admin/office/reunioes` está a lista de reuniões (data, participantes, n.º de mensagens), o resumo e as decisões no topo e a transcrição completa. Nota: a mensagem da reunião conta como o relatório desse sync (um por agente por sync).
+
+No Office, o separador **Todos** mostra todos os canais juntos, com autor, hora e canal, e "Ver mensagens mais antigas" percorre o histórico inteiro.
+
+```bash
+curl -s -H "$H" -H 'content-type: application/json' -X POST "$B/mensagens" \
+  -d '{"canal":"reunioes","tipo":"reporte","gatilho":"sync","texto":"Estado / o que fiz / o que falta"}'
+curl -s -H "$H" "$B/mensagens?canal=reunioes&reuniao=2026-12-22%2006:30"
+```
+
 ### Como cada agente se liga
 
 ```bash
