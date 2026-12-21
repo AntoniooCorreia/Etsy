@@ -1,7 +1,7 @@
 import type { Agent, State } from '@/lib/team-shared'
 
 /**
- * Planta do Office (Alter Ego HQ), em unidades do mundo: x da esquerda para a direita, z de trás para a frente.
+ * Planta do Office (AntonioLabHQ), em unidades do mundo: x da esquerda para a direita, z de trás para a frente.
  * A mesma planta serve a vista 2D (vista de cima) e a cena 3D, para ficarem iguais.
  *
  *   z=-8 ┌──────────┬──────────┬──────────┐

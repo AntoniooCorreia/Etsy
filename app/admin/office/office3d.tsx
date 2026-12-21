@@ -10,7 +10,7 @@ import { bubbleText, fmtEur, fmtNum } from './helpers'
 import type { OfficeData } from './types'
 
 /**
- * Office em 3D (Alter Ego HQ): piso isométrico com paredes baixas, câmara com órbita e zoom suaves.
+ * Office em 3D (AntonioLabHQ): piso isométrico com paredes baixas, câmara com órbita e zoom suaves.
  * Leve de propósito: só formas simples, sem sombras em tempo real, sem texturas descarregadas,
  * no máximo 30 fps e só enquanto há movimento (andar, escrever, mexer a câmara). Separador escondido = parado.
  */

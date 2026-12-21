@@ -42,7 +42,7 @@ npm run test:xlsx      # gera /tmp/sample.xlsx a partir de scripts/sample-spec.t
 npm run build
 ```
 
-## Office e Sala da equipa (Alter Ego HQ)
+## Office e Sala da equipa (AntonioLabHQ)
 
 Aba **Office** do painel: o escritório da equipa (3D no computador, 2D no telemóvel ou em máquinas fracas) e a **sala da equipa** com três canais: geral, aprovações e alterações ao painel. O chat é o canal; a fonte de verdade das aprovações continua a ser o registo do Muse.
 

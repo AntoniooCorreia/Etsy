@@ -1,4 +1,4 @@
-/* ---------- Office (Alter Ego HQ) ---------- */
+/* ---------- Office (AntonioLabHQ) ---------- */
 .office-wrap { background: var(--p-surface); border: 1px solid var(--p-line); border-radius: var(--p-radius); box-shadow: var(--p-shadow); padding: 12px; margin-bottom: 18px; }
 .office-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .office-bar .legend { display: flex; gap: 6px; flex-wrap: wrap; }

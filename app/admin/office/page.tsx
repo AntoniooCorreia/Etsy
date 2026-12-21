@@ -116,7 +116,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
       <div className="page-head">
         <div>
           <h1>Office</h1>
-          <p>A equipa do Alter Ego HQ: onde cada um está agora (estado comunicado pelo próprio agente) e a sala da equipa.</p>
+          <p>A equipa do AntonioLabHQ: onde cada um está agora (estado comunicado pelo próprio agente) e a sala da equipa.</p>
         </div>
         <form action={togglePause}>
           <input type="hidden" name="canal" value={channel} />
