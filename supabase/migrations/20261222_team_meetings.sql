@@ -68,3 +68,9 @@ group by m.meeting;
 
 revoke all on shop.team_meetings_v from anon, authenticated;
 grant select on shop.team_meetings_v to service_role;
+
+-- Revisão do Muse (21/12 23:15): o default ACL do Supabase deu ao service_role também UPDATE/DELETE/TRUNCATE.
+-- As tabelas são só de acréscimo (os triggers já bloqueiam); retira-se também a permissão.
+revoke update, delete, truncate on shop.team_messages from service_role;
+revoke update, delete, truncate on shop.team_presence_events from service_role;
+revoke insert, update, delete, truncate on shop.team_meetings_v from service_role;

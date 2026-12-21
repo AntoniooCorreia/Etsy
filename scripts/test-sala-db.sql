@@ -102,6 +102,14 @@ do $$ begin
 end $$;
 
 do $$ begin
+  if has_table_privilege('service_role', 'shop.team_messages', 'UPDATE') or has_table_privilege('service_role', 'shop.team_messages', 'DELETE')
+     or has_table_privilege('service_role', 'shop.team_messages', 'TRUNCATE') or has_table_privilege('service_role', 'shop.team_presence_events', 'DELETE')
+  then raise exception 'service_role ainda pode alterar/apagar mensagens'; end if;
+  if not has_table_privilege('service_role', 'shop.team_messages', 'INSERT') or not has_table_privilege('service_role', 'shop.team_meetings_v', 'SELECT')
+  then raise exception 'service_role perdeu INSERT/SELECT'; end if;
+end $$;
+
+do $$ begin
   if (select count(*) from shop.team_messages) <> 11 then raise exception 'esperava 11 mensagens, há %', (select count(*) from shop.team_messages); end if;
   raise notice 'TODOS OS TESTES DA BASE DE DADOS PASSARAM';
 end $$;
