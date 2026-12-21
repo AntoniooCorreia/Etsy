@@ -5,7 +5,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /**
- * Office (Alter Ego HQ): estado de cada agente.
+ * Office (AntonioLabHQ): estado de cada agente.
  * GET  → estado de todos, como o Office o mostra.
  * POST → o agente do token comunica o seu estado: {"estado":"a_trabalhar"|"a_rever"|"em_reuniao"|"parado","tarefa":"…"}.
  * Cada agente só muda o seu próprio estado. Mudar de estado não publica nada no chat.
