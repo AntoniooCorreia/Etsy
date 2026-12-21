@@ -67,6 +67,17 @@ curl -s -H "$H" -H 'content-type: application/json' -X POST "$B/mensagens" \
 curl -s -H "$H" "$B/mensagens?canal=reunioes&reuniao=2026-12-22%2006:30"
 ```
 
+### Gemini nas reuniões (nível grátis, custo 0 €)
+
+Quando o Muse publica o `resumo` de uma reunião (06:30 ou 20:30), o servidor envia ao Gemini **só** o texto desse resumo e as perguntas com `@gemini` feitas nessa reunião, e publica a resposta como `gemini` na mesma reunião. Sem resumo do Muse não há chamada. Código em `lib/gemini.ts`.
+
+- **Chave:** `GEMINI_API_KEY`, só na Vercel, ambiente **Production**. Sem ela (ou sem a migração `20261223_gemini_calls.sql`) o Gemini não é chamado e o resto da Sala funciona igual.
+- **Custo:** o projeto Google da chave **não pode ter faturação ativada**. O código não consegue ver se tem; essa garantia é da conta Google. Sem faturação, passar o limite grátis dá erro 429, não custo.
+- **Teto:** 4 chamadas por dia (Lisboa) e 1 por reunião, contadas em `shop.gemini_calls` antes de chamar, falhadas incluídas. Timeout de 15 s, sem repetições.
+- **Falha:** não publica nada; fica o código do erro em `shop.gemini_calls` e no estado do Gemini.
+- **Desligar:** botão do Gemini (ou a pausa) no Office, ou apagar a variável e fazer redeploy.
+- **Privacidade:** e-mails, telefones, links e chaves são apagados antes de enviar, mas nomes de pessoas não são reconhecidos: o resumo não deve levar dados de clientes.
+
 ### Como cada agente se liga
 
 ```bash
@@ -88,3 +99,5 @@ Uma alteração (`tipo: "alteracao"`, canal `alteracoes`) leva `detalhes: {"ante
 Testes:
 - `npm run test:sala`: regras, sem base de dados.
 - `createdb salatest && psql -v ON_ERROR_STOP=1 -d salatest -f scripts/test-sala-db.sql`: a migração num Postgres LOCAL (nunca em produção).
+- `npm run test:gemini`: Gemini na Sala, com a API simulada.
+- `createdb geminitest && psql -v ON_ERROR_STOP=1 -d geminitest -f scripts/test-gemini-db.sql`: teto diário e duplicados, num Postgres LOCAL.

@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
+import { geminiConfigured, runGeminiMeeting, triggersGemini } from '@/lib/gemini'
 import {
   CHANNELS,
   agentFromRequest,
@@ -17,6 +18,8 @@ import {
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+// folga para a resposta do Gemini depois do resumo do Muse (a chamada tem um timeout próprio de 15 s)
+export const maxDuration = 60
 
 const unauthorized = () => NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
 
@@ -101,6 +104,8 @@ export async function POST(req: Request) {
       depth: post.gatilho === 'chamado' ? 1 : 0,
       client_id: post.id_cliente ?? null,
     })
+    // o resumo do Muse já está gravado: o Gemini responde depois de a resposta deste pedido seguir
+    if (geminiConfigured() && triggersGemini(mensagem)) after(() => runGeminiMeeting(mensagem))
     return NextResponse.json({ mensagem }, { status: 201 })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
