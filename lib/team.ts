@@ -141,7 +141,7 @@ export function tokenConfigured(a: Agent, envs: Record<string, string | undefine
 
 /* ---------------- hora de Lisboa e janelas de sync ---------------- */
 
-function lisbonParts(d: Date) {
+export function lisbonParts(d: Date) {
   const p = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(d)

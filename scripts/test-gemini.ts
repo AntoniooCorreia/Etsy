@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import {
   ANSWER_LABEL, GEMINI_ENDPOINT, GEMINI_MODEL, GeminiError, MAX_ANSWER, MAX_QUESTION, MAX_QUESTIONS, MAX_SUMMARY,
-  askGemini, buildInput, cleanAnswer, parseAnswer, questionsToGemini, redact, runGeminiMeeting, triggersGemini,
+  PRESENCE, PRESENCE_CALL, askGemini, buildInput, isPresenceCall, mayCallByToken, presenceBlocked, runGeminiPresence, cleanAnswer, parseAnswer, questionsToGemini, redact, runGeminiMeeting, triggersGemini,
   type GeminiDeps, type GeminiErrorCode,
 } from '../lib/gemini'
 import { DEFAULT_SETTINGS, type TeamMessage } from '../lib/team'
@@ -262,6 +262,66 @@ t('pausa, Gemini desligado ou fora da janela: não chama; pausa a meio: não pub
   assert.equal(log.published.length, 0)
   assert.deepEqual(log.finished, ['nao_publicada'])
   assert.equal(log.states.length, 1)
+})
+
+/* ---------------- presença (botão "Chamar Gemini" e rota do Muse) ---------------- */
+
+const CALL_ID = '6f1c1c55-8f3e-4a4e-9a0d-0c3a0e1d2b10'
+const call = (p: Partial<TeamMessage> = {}) =>
+  msg({ id: CALL_ID, channel: 'geral', author: 'antonio', kind: 'pergunta', trigger: 'humano', body: PRESENCE_CALL, mentions: ['gemini'], sync_slot: null, meeting: null, ...p })
+const night = { now: () => new Date('2026-12-21T23:55:00Z') } // fora de qualquer sync
+
+t('presença: 1 chamada, resposta no geral, estado vivo, nada da Sala enviado', async () => {
+  const f = fakeFetch(() => new Response(reply('Presente @claude!')))
+  const { deps, log } = room({ fetchFn: f.fn, ...night })
+  assert.deepEqual(await runGeminiPresence(call({ body: `${PRESENCE_CALL} SEGREDO` }), deps), { outcome: 'publicada' })
+  assert.equal(f.calls.length, 1)
+  const body = JSON.parse(String(f.calls[0].init.body))
+  assert.equal(body.input, PRESENCE)
+  assert.equal(body.model, GEMINI_MODEL)
+  assert.ok(!String(f.calls[0].init.body).includes('SEGREDO'))
+  const p = log.published[0]
+  assert.deepEqual([p.author, p.channel, p.trigger, p.reply_to, p.depth, p.meeting, p.mentions], ['gemini', 'geral', 'chamado', CALL_ID, 1, null, []])
+  assert.equal(p.body, `${ANSWER_LABEL}\nPresente claude!`)
+  assert.deepEqual(log.reserved, [`2026-12-21 chamada ${CALL_ID}`])
+  assert.equal(log.states.at(-1), 'parado: Online na Sala')
+})
+
+t('presença: falha = 1 chamada, sem repetição, sem publicação, com o motivo', async () => {
+  for (const [status, detail] of [[429, 'limite grátis da API atingido'], [403, 'a API devolveu erro'], [500, 'a API devolveu erro']] as const) {
+    const f = fakeFetch(() => new Response('SEGREDO-DA-API', { status }))
+    const { deps, log } = room({ fetchFn: f.fn, ...night })
+    assert.deepEqual(await runGeminiPresence(call(), deps), { outcome: 'erro', detail })
+    assert.equal((await runGeminiPresence(call(), deps)).outcome, 'sem_reserva') // a mesma mensagem não gasta duas
+    assert.equal(f.calls.length, 1)
+    assert.equal(log.published.length, 0)
+    assert.ok(!log.logs.join().includes('SEGREDO-DA-API') && !log.logs.join().includes(KEY))
+  }
+})
+
+t('presença: conta para o mesmo teto de 4; atingido, não chama', async () => {
+  const f = fakeFetch(() => new Response(reply('x')))
+  const { deps, log } = room({ fetchFn: f.fn, ...night })
+  log.reserved.push('a', 'b', 'c', 'd')
+  assert.deepEqual(await runGeminiPresence(call(), deps), { outcome: 'sem_reserva', detail: 'o teto de 4 chamadas por dia já foi atingido' })
+  assert.equal(f.calls.length, 0)
+})
+
+t('autorização: por token só o Muse; só pedidos de presença do António; pausa, desligado e sem chave', async () => {
+  assert.deepEqual([mayCallByToken('muse'), mayCallByToken('claude'), mayCallByToken('gemini'), mayCallByToken(null)], [true, false, false, false])
+  assert.equal(isPresenceCall(call()), true)
+  const f = fakeFetch(() => new Response(reply('x')))
+  for (const p of [{ author: 'claude' }, { author: 'muse' }, { depth: 1 }, { mentions: [] }, { channel: 'aprovacoes' }, { body: '@gemini que preço pões?' }] as Partial<TeamMessage>[]) {
+    assert.equal((await runGeminiPresence(call(p), room({ fetchFn: f.fn, ...night }).deps)).outcome, 'ignorada', JSON.stringify(p))
+  }
+  const off = { ...DEFAULT_SETTINGS, agents: { ...DEFAULT_SETTINGS.agents, gemini: false } }
+  const paused = { ...DEFAULT_SETTINGS, paused: true }
+  for (const s of [off, paused]) assert.equal((await runGeminiPresence(call(), room({ fetchFn: f.fn, ...night, settings: async () => s }).deps)).outcome, 'recusada')
+  assert.equal((await runGeminiPresence(call(), room({ fetchFn: f.fn, key: '' }).deps)).outcome, 'desligado')
+  assert.equal(f.calls.length, 0)
+  const base = { key: () => KEY, settings: async () => DEFAULT_SETTINGS, usedToday: async () => 3 }
+  assert.equal(await presenceBlocked(base), null)
+  for (const o of [{ key: () => '' }, { settings: async () => paused }, { settings: async () => off }, { usedToday: async () => 4 }]) assert.ok(await presenceBlocked({ ...base, ...o }))
 })
 
 // AbortSignal.timeout não segura o processo: sem isto, o Node saía a meio dos testes de timeout, com código 0

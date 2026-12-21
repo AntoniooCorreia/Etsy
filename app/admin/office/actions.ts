@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
+import { PRESENCE_CALL, presenceBlocked, runGeminiPresence, type GeminiResult } from '@/lib/gemini'
 import { verifiedAdmin } from '@/lib/session'
 import {
   AGENTS,
@@ -109,4 +110,29 @@ export async function toggleAgent(f: FormData) {
   }
   revalidatePath('/admin/office')
   back(s(f, 'canal') || 'geral', `${agent} ${on ? 'ligado' : 'desligado'} na sala.`)
+}
+
+/** "Chamar Gemini": o António pede presença no Geral e o Gemini responde uma vez (1 das 4 chamadas do dia). */
+export async function callGemini(f: FormData) {
+  if (!(await verifiedAdmin())) redirect('/login')
+  // o mesmo formulário enviado duas vezes não gasta duas chamadas: o id é único na base de dados
+  const id = s(f, 'pedido')
+  if (!/^[0-9a-f-]{36}$/.test(id)) back('geral', 'Pedido inválido. Atualiza a página.', 'error')
+  let r: GeminiResult
+  try {
+    const blocked = await presenceBlocked()
+    if (blocked) r = { outcome: 'recusada', detail: blocked }
+    else {
+      const call = await insertMessage({
+        channel: 'geral', author: 'antonio', kind: 'pergunta', body: PRESENCE_CALL, mentions: ['gemini'], ref_type: null, ref_id: null,
+        details: null, trigger: 'humano', sync_slot: null, meeting: null, reply_to: null, depth: 0, client_id: `chamar-gemini-${id}`,
+      })
+      r = await runGeminiPresence(call)
+    }
+  } catch {
+    r = { outcome: 'erro', detail: 'não consegui registar o pedido (ou já tinha sido enviado)' }
+  }
+  revalidatePath('/admin/office')
+  if (r.outcome === 'publicada') back('geral', 'O Gemini respondeu no Geral.')
+  back('geral', `O Gemini não respondeu: ${r.detail ?? r.outcome}`, 'error')
 }
