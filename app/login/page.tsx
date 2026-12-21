@@ -4,7 +4,7 @@ import { createAccount, signIn } from './actions'
 import '../admin/admin.css'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Entrar' }
+export const metadata = { title: { absolute: 'Entrar · Alter Ego HQ' } }
 
 export default async function Login({
   searchParams,
@@ -18,9 +18,9 @@ export default async function Login({
   return (
     <div className="auth">
       <aside className="auth-brand">
-        <div className="brand-mark">MD</div>
+        <div className="brand-mark">AE</div>
         <div>
-          <h1>Motor Digital</h1>
+          <h1>Alter Ego HQ</h1>
           <p>Produtos digitais, do nicho ao rascunho no Etsy.</p>
         </div>
         <ul className="auth-points">
