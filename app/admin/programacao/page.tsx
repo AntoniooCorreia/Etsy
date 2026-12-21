@@ -30,6 +30,7 @@ function NicheBar({ v }: { v: number | null }) {
 }
 
 function State({ i, today }: { i: PlanItem; today: string }) {
+  if (i.status === 'skipped' && i.note?.startsWith('CORTADO')) return <span className="badge archived" title={i.note}>Cortado (Muse)</span>
   if (i.status === 'skipped') return <span className="badge archived">Saltado</span>
   if (i.status === 'replaced' && !i.listing) return <span className="badge archived">Substituído</span>
   if (i.listing) {

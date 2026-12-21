@@ -39,12 +39,26 @@ type LogRow = {
   views_now: number | null
 }
 
-export async function getCosts(): Promise<{ rows: CostRow[]; error?: string }> {
+/**
+ * Anúncios ativos do motor que não estão no registo (shop.product_log). Sem registo não entram nos custos,
+ * por isso o painel mostra-os como alerta em vez de os esconder (auditoria do Muse, 21/12/2026).
+ */
+async function missingFromLog(): Promise<string[]> {
+  const [{ data: active }, { data: logged }] = await Promise.all([
+    db().from('listings').select('id,slug').eq('status', 'active').not('etsy_listing_id', 'is', null),
+    db().from('product_log').select('listing_id'),
+  ])
+  const inLog = new Set((logged ?? []).map((r) => r.listing_id as string))
+  return (active ?? []).filter((l) => !inLog.has(l.id as string)).map((l) => l.slug as string)
+}
+
+export async function getCosts(): Promise<{ rows: CostRow[]; error?: string; missing: string[] }> {
   const { data, error } = await db()
     .from('product_log_v')
     .select('slug,short_name,etsy_listing_id,status,published_on,age_days,sales_now,views_now')
     .order('published_on', { ascending: false, nullsFirst: false })
-  if (error) return { rows: [], error: error.message }
+  if (error) return { rows: [], error: error.message, missing: [] }
+  const missing = await missingFromLog()
   const log = (data ?? []) as LogRow[]
   const ids = log.map((r) => r.etsy_listing_id).filter((x): x is number => !!x)
   const revenue = new Map<number, number>()
@@ -58,7 +72,7 @@ export async function getCosts(): Promise<{ rows: CostRow[]; error?: string }> {
         .in('listing_id', ids)
         .order('transaction_id')
         .range(from, from + PAGE - 1)
-      if (salesError) return { rows: [], error: `vendas: ${salesError.message}` }
+      if (salesError) return { rows: [], error: `vendas: ${salesError.message}`, missing }
       const page = (sales ?? []) as { listing_id: number; amount: number | null }[]
       for (const s of page) revenue.set(s.listing_id, (revenue.get(s.listing_id) ?? 0) + Number(s.amount ?? 0))
       if (page.length < PAGE) break
@@ -87,5 +101,5 @@ export async function getCosts(): Promise<{ rows: CostRow[]; error?: string }> {
       views: Number(r.views_now ?? 0),
     }
   })
-  return { rows }
+  return { rows, missing }
 }

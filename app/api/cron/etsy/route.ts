@@ -22,6 +22,9 @@ export async function GET(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   // ?check=1 → só testa o acesso às vendas e recalcula (sem tocar em anúncios)
   if (new URL(req.url).searchParams.get('check') === '1') return NextResponse.json(await safe(checkSales))
+  // ?sync=1 → só lê o Etsy (anúncios, vendas, views) para o painel; não envia rascunhos, não publica, não corta
+  // (com o modo da limpeza em 'off'). É o que o cron diário do Vercel chama.
+  if (new URL(req.url).searchParams.get('sync') === '1') return NextResponse.json(await safe(() => runPruner()))
   // ?cutall=1 → mesmo que o botão "Cortar todos agora"
   if (new URL(req.url).searchParams.get('cutall') === '1') return NextResponse.json(await safe(() => runPruner({ cutAll: true })))
   const autopilot = await safe(runAutopilot)

@@ -21,6 +21,7 @@ export const TAXONOMY = {
   socialMedia: 12486, // … › Templates › Social Media Templates
   invitations: 1294, // Paper › Invitations & Announcements › Invitation Templates
   planner: 12476, // … › Templates › Planner Templates
+  templates: 1874, // Paper & Party Supplies › Paper › … › Templates (validada no Alura browse_categories a 20/12/2026; usada nos guias e no photo booth)
 } as const
 
 /** Nome legível de cada categoria confirmada (para o painel). */
@@ -37,6 +38,7 @@ export const TAXONOMY_NAME: Record<number, string> = {
   [TAXONOMY.socialMedia]: 'Social Media Templates',
   [TAXONOMY.invitations]: 'Invitation Templates',
   [TAXONOMY.planner]: 'Planner Templates',
+  [TAXONOMY.templates]: 'Templates',
 }
 
 /** "Worksheets (12471)", ou só o id quando não é uma das categorias confirmadas. */
