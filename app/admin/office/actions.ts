@@ -9,6 +9,8 @@ import {
   KINDS,
   KINDS_BY_CHANNEL,
   REF_TYPES,
+  antonioMayPost,
+  changeDetailsSchema,
   insertMessage,
   parseMentions,
   saveRoomSettings,
@@ -31,6 +33,8 @@ export async function postAsAntonio(f: FormData) {
   const body = s(f, 'texto')
   if (!CHANNELS.includes(channel)) back('geral', 'Canal desconhecido.', 'error')
   if (!KINDS.includes(kind) || !KINDS_BY_CHANNEL[channel].includes(kind)) back(channel, 'Esse tipo não cabe neste canal.', 'error')
+  // só o Muse aprova ou corta; pelo painel o António pergunta, reporta, anota ou regista alterações
+  if (!antonioMayPost(kind)) back(channel, 'Só o Muse aprova ou corta. Escreve uma pergunta ou nota para o Muse.', 'error')
   if (!body || body.length > 4000) back(channel, 'Escreve a mensagem (até 4000 caracteres).', 'error')
 
   const refType = s(f, 'ref_tipo')
@@ -40,11 +44,9 @@ export async function postAsAntonio(f: FormData) {
 
   let details: Record<string, string> | null = null
   if (kind === 'alteracao') {
-    const antes = s(f, 'antes')
-    const depois = s(f, 'depois')
-    const porque = s(f, 'porque')
-    if (!antes || !depois || !porque) back(channel, 'Uma alteração leva antes, depois e porquê.', 'error')
-    details = { antes, depois, porque }
+    const parsed = changeDetailsSchema.safeParse({ antes: s(f, 'antes'), depois: s(f, 'depois'), porque: s(f, 'porque') })
+    if (!parsed.success) back(channel, 'Uma alteração leva antes, depois e porquê (1 a 500 caracteres cada).', 'error')
+    details = parsed.data
   }
 
   try {
@@ -74,7 +76,11 @@ export async function postAsAntonio(f: FormData) {
 export async function togglePause(f: FormData) {
   if (!(await verifiedAdmin())) redirect('/login')
   const paused = s(f, 'paused') === '1'
-  await saveRoomSettings({ paused })
+  try {
+    await saveRoomSettings({ paused })
+  } catch (e) {
+    back(s(f, 'canal') || 'geral', `Não consegui gravar (a sala continua fechada por segurança): ${e instanceof Error ? e.message : String(e)}`, 'error')
+  }
   revalidatePath('/admin/office')
   back(s(f, 'canal') || 'geral', paused ? 'Agentes em pausa: nenhum publica até retomares.' : 'Agentes retomados.')
 }
@@ -85,7 +91,11 @@ export async function toggleAgent(f: FormData) {
   const agent = s(f, 'agent') as Agent
   if (!AGENTS.includes(agent)) back('geral', 'Agente desconhecido.', 'error')
   const on = s(f, 'on') === '1'
-  await saveRoomSettings({ agents: { [agent]: on } as Record<Agent, boolean> })
+  try {
+    await saveRoomSettings({ agents: { [agent]: on } as Record<Agent, boolean> })
+  } catch (e) {
+    back(s(f, 'canal') || 'geral', `Não consegui gravar (a sala continua fechada por segurança): ${e instanceof Error ? e.message : String(e)}`, 'error')
+  }
   revalidatePath('/admin/office')
   back(s(f, 'canal') || 'geral', `${agent} ${on ? 'ligado' : 'desligado'} na sala.`)
 }

@@ -5,6 +5,7 @@ import {
   AUTHOR_LABEL,
   CHANNELS,
   CHANNEL_LABEL,
+  ANTONIO_KINDS,
   KINDS_BY_CHANNEL,
   KIND_LABEL,
   REF_TYPES,
@@ -14,6 +15,7 @@ import {
   roomSettings,
   shownPresence,
   tokenConfigured,
+  tokenProblem,
   type Agent,
   type Channel,
   type TeamMessage,
@@ -86,6 +88,8 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
   ])
   const now = new Date()
   const byId = new Map(messages.map((m) => [m.id, m]))
+  // pelo painel o António não aprova nem corta: isso é do Muse
+  const antonioKinds = KINDS_BY_CHANNEL[channel].filter((k) => ANTONIO_KINDS.includes(k))
 
   const data: OfficeData = {
     presence: AGENTS.map((a) => shownPresence(a, rows.find((r) => r.agent === a), now)),
@@ -123,6 +127,8 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
         </form>
       </div>
       <Flash ok={sp.ok} error={sp.error} />
+      {settings.readError && <div className="alert error">Sala fechada por segurança: {settings.readError}. Nenhum agente publica nem muda de estado até a configuração voltar a ler-se.</div>}
+      {tokenProblem() && <div className="alert error">Tokens recusados: {tokenProblem()}. Nenhum agente entra até cada um ter o seu.</div>}
       {presErr && <p className="bad-text">Não consegui ler os estados: {presErr}</p>}
 
       <OfficeScene data={data} />
@@ -150,8 +156,8 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
           <form action={postAsAntonio} className="composer">
             <input type="hidden" name="canal" value={channel} />
             <div className="row">
-              <select name="tipo" defaultValue={KINDS_BY_CHANNEL[channel][0]} aria-label="Tipo">
-                {KINDS_BY_CHANNEL[channel].map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+              <select name="tipo" defaultValue={antonioKinds[0]} aria-label="Tipo">
+                {antonioKinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
               </select>
               <select name="ref_tipo" defaultValue="" aria-label="Referência">
                 <option value="">Sem referência</option>
@@ -161,9 +167,9 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
             </div>
             {channel === 'alteracoes' && (
               <div className="row">
-                <input name="antes" placeholder="Antes" />
-                <input name="depois" placeholder="Depois" />
-                <input name="porque" placeholder="Porquê" />
+                <input name="antes" placeholder="Antes" maxLength={500} />
+                <input name="depois" placeholder="Depois" maxLength={500} />
+                <input name="porque" placeholder="Porquê" maxLength={500} />
               </div>
             )}
             <textarea name="texto" rows={3} maxLength={4000} placeholder="Escreve como António. Usa @muse, @claude ou @gemini para chamar alguém." required />

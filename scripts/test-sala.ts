@@ -3,14 +3,21 @@
  * npm run test:sala
  */
 import assert from 'node:assert/strict'
-import { agentFromRequest, checkAgentPost, currentSyncSlot, DEFAULT_SETTINGS, parseMentions, shownPresence, type AgentPost } from '../lib/team'
+import {
+  agentFromRequest, antonioMayPost, checkAgentPost, checkPresencePost, currentSyncSlot, DEFAULT_SETTINGS, parseMentions, roomSettings,
+  shownPresence, tokenProblem, agentPostSchema, type AgentPost,
+} from '../lib/team'
 import { pathBetween, targetFor, daylight } from '../app/admin/office/layout-map'
 
 let n = 0
-const t = (name: string, fn: () => void) => {
-  fn()
-  n++
-  console.log('ok', name)
+let chain: Promise<void> = Promise.resolve()
+/** Corre os testes um a seguir ao outro; uma falha termina o processo com erro. */
+const t = (name: string, fn: () => void | Promise<void>) => {
+  chain = chain.then(async () => {
+    await fn()
+    n++
+    console.log('ok', name)
+  })
 }
 
 const S = DEFAULT_SETTINGS
@@ -44,7 +51,7 @@ t('teto por hora', () => {
   assert.equal(!r.ok && r.status, 429)
 })
 
-t('só o Muse aprova ou corta', () => {
+t('só o Muse aprova ou corta (agentes)', () => {
   const p = post({ canal: 'aprovacoes', tipo: 'aprovacao' })
   assert.equal(checkAgentPost({ agent: 'claude', post: p, now: at('19:30'), settings: S, sentLastHour: 0, parent: null }).ok, false)
   assert.equal(checkAgentPost({ agent: 'muse', post: p, now: at('19:30'), settings: S, sentLastHour: 0, parent: null }).ok, true)
@@ -53,6 +60,10 @@ t('só o Muse aprova ou corta', () => {
 t('tipo tem de caber no canal; alteração leva antes/depois/porquê', () => {
   assert.equal(checkAgentPost({ agent: 'muse', post: post({ canal: 'geral', tipo: 'aprovacao' }), now: at('19:30'), settings: S, sentLastHour: 0, parent: null }).ok, false)
   assert.equal(checkAgentPost({ agent: 'claude', post: post({ canal: 'alteracoes', tipo: 'alteracao' }), now: at('19:30'), settings: S, sentLastHour: 0, parent: null }).ok, false)
+  // valores vazios, com outros campos ou não-texto: recusado
+  for (const detalhes of [{ antes: '', depois: 'b', porque: 'c' }, { antes: 'a', depois: 'b', porque: 'c', extra: 'x' }, { antes: 1, depois: 'b', porque: 'c' }, { antes: 'a'.repeat(501), depois: 'b', porque: 'c' }]) {
+    assert.equal(checkAgentPost({ agent: 'claude', post: post({ canal: 'alteracoes', tipo: 'alteracao', detalhes: detalhes as never }), now: at('19:30'), settings: S, sentLastHour: 0, parent: null }).ok, false, JSON.stringify(detalhes).slice(0, 40))
+  }
   assert.equal(
     checkAgentPost({ agent: 'claude', post: post({ canal: 'alteracoes', tipo: 'alteracao', detalhes: { antes: 'a', depois: 'b', porque: 'c' } }), now: at('19:30'), settings: S, sentLastHour: 0, parent: null }).ok,
     true,
@@ -113,4 +124,56 @@ t('luz do dia em Lisboa', () => {
   assert.equal(daylight(at('22:00')), 0)
 })
 
-console.log(`${n} testes ok`)
+t('1) configuração falha fechada: erro de leitura ou valor inválido = sala pausada', async () => {
+  const err = await roomSettings(async () => { throw new Error('rede em baixo') })
+  assert.equal(err.paused, true)
+  assert.deepEqual(err.agents, { muse: false, claude: false, gemini: false })
+  assert.ok(err.readError)
+  const r = checkAgentPost({ agent: 'muse', post: post({}), now: at('19:30'), settings: err, sentLastHour: 0, parent: null })
+  assert.equal(r.ok, false)
+  assert.equal(!r.ok && r.status, 503)
+  const bad = await roomSettings(async () => ({ paused: 'nao' }))
+  assert.equal(bad.paused, true)
+  assert.ok(bad.readError)
+  // sem configuração guardada = valores por omissão (aberta); pausa guardada é respeitada
+  assert.equal((await roomSettings(async () => null)).paused, false)
+  assert.equal((await roomSettings(async () => ({ paused: true }))).paused, true)
+})
+
+t('2) pausa bloqueia a escrita de estado; 7) teto de mudanças de estado por hora', () => {
+  assert.equal(checkPresencePost({ agent: 'claude', settings: S, changesLastHour: 0 }).ok, true)
+  const p = checkPresencePost({ agent: 'claude', settings: { ...S, paused: true }, changesLastHour: 0 })
+  assert.equal(!p.ok && p.status, 423)
+  assert.equal(checkPresencePost({ agent: 'gemini', settings: { ...S, agents: { ...S.agents, gemini: false } }, changesLastHour: 0 }).ok, false)
+  const rl = checkPresencePost({ agent: 'claude', settings: S, changesLastHour: S.maxStatePerHour })
+  assert.equal(!rl.ok && rl.status, 429)
+  assert.equal(checkPresencePost({ agent: 'claude', settings: S, changesLastHour: S.maxStatePerHour - 1 }).ok, true)
+})
+
+t('3) o António não publica aprovação nem corte', () => {
+  assert.equal(antonioMayPost('aprovacao'), false)
+  assert.equal(antonioMayPost('corte'), false)
+  assert.equal(antonioMayPost('pergunta'), true)
+  assert.equal(antonioMayPost('alteracao'), true)
+})
+
+t('5) tokens repetidos entre agentes: ninguém entra', () => {
+  const same = 'x'.repeat(40)
+  const envs = { TEAM_TOKEN_MUSE: same, TEAM_TOKEN_CLAUDE: same, TEAM_TOKEN_GEMINI: 'g'.repeat(40) }
+  assert.ok(tokenProblem(envs))
+  const req = (tok: string) => new Request('http://x', { headers: { authorization: `Bearer ${tok}` } })
+  assert.equal(agentFromRequest(req(same), envs), null)
+  assert.equal(agentFromRequest(req('g'.repeat(40)), envs), null) // fecha para todos até corrigir
+  assert.equal(tokenProblem({ TEAM_TOKEN_MUSE: 'm'.repeat(40), TEAM_TOKEN_CLAUDE: 'c'.repeat(40) }), null)
+})
+
+t('6) detalhes com tamanho limitado', () => {
+  const base = { canal: 'geral', tipo: 'nota', texto: 'x', gatilho: 'sync' }
+  assert.equal(agentPostSchema.safeParse({ ...base, detalhes: { a: 'ok' } }).success, true)
+  assert.equal(agentPostSchema.safeParse({ ...base, detalhes: { a: 'x'.repeat(501) } }).success, false)
+  assert.equal(agentPostSchema.safeParse({ ...base, detalhes: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`k${i}`, 'v'])) }).success, false)
+  assert.equal(agentPostSchema.safeParse({ ...base, detalhes: Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`k${i}`, 'v'.repeat(450)])) }).success, false)
+  assert.equal(agentPostSchema.safeParse({ ...base, detalhes: { a: { aninhado: true } } }).success, false)
+})
+
+chain.then(() => console.log(`${n} testes ok (o ponto 4, um relatório por sync, é garantido pelo Postgres: scripts/test-sala-db.sql)`))

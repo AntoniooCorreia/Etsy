@@ -29,6 +29,12 @@ export const KIND_LABEL: Record<Kind, string> = {
   nota: 'Nota',
 }
 
+/** Decisões: só o Muse as publica (nem o António pelo painel, nem outro agente). */
+export const DECISION_KINDS: readonly Kind[] = ['aprovacao', 'corte']
+/** O que o António pode publicar pelo painel: tudo menos decisões. */
+export const ANTONIO_KINDS: readonly Kind[] = KINDS.filter((k) => !DECISION_KINDS.includes(k))
+export const antonioMayPost = (k: Kind) => ANTONIO_KINDS.includes(k)
+
 /** Que tipos cabem em cada canal. */
 export const KINDS_BY_CHANNEL: Record<Channel, readonly Kind[]> = {
   geral: ['reporte', 'pergunta', 'nota'],

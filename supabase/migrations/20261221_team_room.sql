@@ -4,12 +4,14 @@
 -- Regras que a própria base de dados garante (a API e o painel repetem-nas, mas estas valem sempre):
 --   * só se acrescenta: nenhuma mensagem é editada nem apagada (histórico auditável);
 --   * só o António escreve com gatilho "humano"; os agentes escrevem só em "sync" ou "chamado";
---   * "aprovacao" e "corte" só podem vir do Muse ou do António;
---   * "alteracao" leva sempre antes / depois / porquê (regra "ALTERAÇÃO AO PAINEL" de 21/12);
+--   * "aprovacao" e "corte" só podem vir do Muse (revisão do Muse, 21/12);
+--   * "alteracao" leva sempre antes / depois / porquê, texto de 1 a 500 caracteres, sem outros campos
+--     (regra "ALTERAÇÃO AO PAINEL" de 21/12); "details" é um objeto de no máximo 2000 caracteres;
+--   * um relatório de sync por agente por sync (autor, sync_slot);
 --   * uma resposta "chamado" aponta para a mensagem que chamou, tem profundidade 1 e cada agente
 --     responde no máximo uma vez a cada chamada: não há respostas em cadeia entre agentes.
 --
--- Desfazer: drop table shop.team_presence; drop table shop.team_messages;
+-- Desfazer: drop table shop.team_presence_events; drop table shop.team_presence; drop table shop.team_messages;
 --           drop function shop.team_messages_append_only(); drop function shop.team_messages_check_call();
 --           delete from shop.settings where key = 'team_room';
 
@@ -32,9 +34,17 @@ create table if not exists shop.team_messages (
 
   constraint team_ref_pair check ((ref_type is null) = (ref_id is null)),
   constraint team_human_is_antonio check ((author = 'antonio') = (trigger = 'humano')),
-  constraint team_decisions_by_muse_or_antonio check (kind not in ('aprovacao', 'corte') or author in ('muse', 'antonio')),
+  constraint team_decisions_by_muse check (kind not in ('aprovacao', 'corte') or author = 'muse'),
+  constraint team_details_small check (details is null or coalesce(jsonb_typeof(details) = 'object' and char_length(details::text) <= 2000, false)),
   constraint team_change_has_before_after_why check (
-    kind <> 'alteracao' or (details ? 'antes' and details ? 'depois' and details ? 'porque')
+    -- coalesce: um campo em falta dá NULL, e um CHECK com NULL deixaria passar
+    kind <> 'alteracao' or coalesce(
+      jsonb_typeof(details -> 'antes') = 'string' and char_length(btrim(details ->> 'antes')) between 1 and 500
+      and jsonb_typeof(details -> 'depois') = 'string' and char_length(btrim(details ->> 'depois')) between 1 and 500
+      and jsonb_typeof(details -> 'porque') = 'string' and char_length(btrim(details ->> 'porque')) between 1 and 500
+      and details - 'antes' - 'depois' - 'porque' = '{}'::jsonb,
+      false
+    )
   ),
   constraint team_call_reply_shape check (
     (trigger = 'chamado' and reply_to is not null and depth = 1)
@@ -48,6 +58,8 @@ create index if not exists team_messages_author on shop.team_messages (author, c
 create index if not exists team_messages_mentions on shop.team_messages using gin (mentions);
 -- cada agente responde no máximo uma vez a cada chamada
 create unique index if not exists team_messages_one_reply on shop.team_messages (reply_to, author) where trigger = 'chamado';
+-- um relatório de sync por agente por sync (não duplica relatórios)
+create unique index if not exists team_messages_one_sync on shop.team_messages (author, sync_slot) where trigger = 'sync';
 -- o mesmo pedido repetido (rede, timeout) não duplica a mensagem
 create unique index if not exists team_messages_client_id on shop.team_messages (author, client_id) where client_id is not null;
 
@@ -88,7 +100,7 @@ grant select, insert on shop.team_messages to service_role;
 
 -- Estado de cada agente no Office (Alter Ego HQ). Só muda quando o próprio agente o comunica pela API
 -- (POST /api/sala/estado); o painel não inventa estados: sem sinal recente mostra "parado · sem sinal".
--- Desfazer: drop table shop.team_presence;
+-- Desfazer: drop table shop.team_presence_events; drop table shop.team_presence;
 create table if not exists shop.team_presence (
   agent text primary key check (agent in ('muse', 'claude', 'gemini')),
   state text not null check (state in ('a_trabalhar', 'a_rever', 'em_reuniao', 'parado')),
@@ -101,3 +113,16 @@ create table if not exists shop.team_presence (
 alter table shop.team_presence enable row level security;
 revoke all on shop.team_presence from anon, authenticated;
 grant select, insert, update on shop.team_presence to service_role;
+
+-- Cada mudança de estado fica registada: serve o teto por hora (POST /api/sala/estado) e a auditoria.
+create table if not exists shop.team_presence_events (
+  id bigint generated always as identity primary key,
+  agent text not null check (agent in ('muse', 'claude', 'gemini')),
+  state text not null check (state in ('a_trabalhar', 'a_rever', 'em_reuniao', 'parado')),
+  task text check (task is null or char_length(task) <= 200),
+  at timestamptz not null default now()
+);
+create index if not exists team_presence_events_agent on shop.team_presence_events (agent, at desc);
+alter table shop.team_presence_events enable row level security;
+revoke all on shop.team_presence_events from anon, authenticated;
+grant select, insert on shop.team_presence_events to service_role;

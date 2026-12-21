@@ -92,9 +92,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ mensagem }, { status: 201 })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
-    // 23505 = já respondeste a esta chamada; as exceções "anti-ciclo" vêm do gatilho da base de dados
+    // 23505 = chave repetida; as exceções "anti-ciclo" vêm do gatilho da base de dados
     const code = (e as { code?: string })?.code
-    if (code === '23505') return NextResponse.json({ error: 'Já respondeste a esta chamada (ou id_cliente repetido).' }, { status: 409 })
+    if (code === '23505') {
+      const why = msg.includes('team_messages_one_sync')
+        ? 'Já publicaste o teu relatório deste sync (um por agente por sync).'
+        : msg.includes('team_messages_one_reply')
+          ? 'Já respondeste a esta chamada.'
+          : 'id_cliente repetido.'
+      return NextResponse.json({ error: why }, { status: 409 })
+    }
     if (/anti-ciclo|chamada inexistente/.test(msg)) return NextResponse.json({ error: msg }, { status: 409 })
     console.error('sala POST', e)
     return NextResponse.json({ error: 'Não consegui gravar a mensagem.' }, { status: 500 })

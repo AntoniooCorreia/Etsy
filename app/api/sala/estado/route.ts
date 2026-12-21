@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { AGENTS, agentFromRequest, listPresence, presenceSchema, roomSettings, setPresence, shownPresence } from '@/lib/team'
+import { AGENTS, agentFromRequest, checkPresencePost, countPresenceChanges, listPresence, presenceSchema, roomSettings, setPresence, shownPresence } from '@/lib/team'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -9,6 +9,9 @@ export const dynamic = 'force-dynamic'
  * GET  → estado de todos, como o Office o mostra.
  * POST → o agente do token comunica o seu estado: {"estado":"a_trabalhar"|"a_rever"|"em_reuniao"|"parado","tarefa":"…"}.
  * Cada agente só muda o seu próprio estado. Mudar de estado não publica nada no chat.
+ * Com a sala em pausa (ou sem configuração legível) o POST é recusado; o GET continua a funcionar,
+ * porque ler não muda nada e deixa o agente saber que está em pausa.
+ * Teto de mudanças por hora (settings.maxStatePerHour, 20 por omissão).
  */
 export async function GET(req: Request) {
   if (!agentFromRequest(req)) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
@@ -34,8 +37,9 @@ export async function POST(req: Request) {
   const parsed = presenceSchema.safeParse(json)
   if (!parsed.success) return NextResponse.json({ error: 'Pedido inválido.', detalhes: parsed.error.issues }, { status: 400 })
   try {
-    const settings = await roomSettings()
-    if (!settings.agents[agent]) return NextResponse.json({ error: `O agente ${agent} está desligado na sala.` }, { status: 403 })
+    const [settings, changesLastHour] = await Promise.all([roomSettings(), countPresenceChanges(agent)])
+    const decision = checkPresencePost({ agent, settings, changesLastHour })
+    if (!decision.ok) return NextResponse.json({ error: decision.error }, { status: decision.status })
     const estado = await setPresence(agent, parsed.data)
     return NextResponse.json({ estado })
   } catch (e) {

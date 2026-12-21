@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { db, getSetting, setSetting } from './db'
 import {
-  AGENTS, CHANNELS, KINDS, KINDS_BY_CHANNEL, REF_TYPES, STATES,
+  AGENTS, CHANNELS, DECISION_KINDS, KINDS, KINDS_BY_CHANNEL, REF_TYPES, STATES,
   type Agent, type Author, type Channel, type Kind, type Presence, type TeamMessage,
 } from './team-shared'
 
@@ -17,7 +17,7 @@ export * from './team-shared'
 /* ---------------- configuração (shop.settings, chave "team_room") ---------------- */
 
 export type RoomSettings = {
-  /** true = nenhum agente publica (o António continua a poder escrever). */
+  /** true = nenhum agente publica nem muda de estado (o António continua a poder escrever). */
   paused: boolean
   /** Agentes que podem publicar; um agente sem token também fica de fora. */
   agents: Record<Agent, boolean>
@@ -27,6 +27,10 @@ export type RoomSettings = {
   syncWindowMin: number
   /** Teto de mensagens por agente numa hora (rede de segurança contra ciclos). */
   maxPerHour: number
+  /** Teto de mudanças de estado por agente numa hora. */
+  maxStatePerHour: number
+  /** Preenchido quando a configuração não pôde ser lida: a sala fica fechada (pausada). */
+  readError?: string
 }
 
 export const DEFAULT_SETTINGS: RoomSettings = {
@@ -35,16 +39,52 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   syncTimes: ['06:30', '07:30', '19:30', '20:30'],
   syncWindowMin: 30,
   maxPerHour: 12,
+  maxStatePerHour: 20,
 }
 
-export async function roomSettings(): Promise<RoomSettings> {
-  const s = await getSetting<Partial<RoomSettings>>('team_room').catch(() => null)
-  return { ...DEFAULT_SETTINGS, ...(s ?? {}), agents: { ...DEFAULT_SETTINGS.agents, ...(s?.agents ?? {}) } }
+/** O que pode estar guardado em shop.settings "team_room". Qualquer outra forma = configuração inválida. */
+const storedSettingsSchema = z
+  .object({
+    paused: z.boolean(),
+    agents: z.object({ muse: z.boolean(), claude: z.boolean(), gemini: z.boolean() }).partial(),
+    syncTimes: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1).max(8),
+    syncWindowMin: z.number().int().min(5).max(60),
+    maxPerHour: z.number().int().min(1).max(60),
+    maxStatePerHour: z.number().int().min(1).max(120),
+  })
+  .partial()
+
+/** Sala fechada: usada sempre que a configuração não se consegue ler ou não é válida. */
+export function closedSettings(why: string): RoomSettings {
+  return { ...DEFAULT_SETTINGS, paused: true, agents: { muse: false, claude: false, gemini: false }, readError: why }
 }
 
-export async function saveRoomSettings(patch: Partial<RoomSettings>) {
+/**
+ * Configuração da sala. Falha FECHADA: se a leitura der erro ou o valor guardado for inválido,
+ * a sala fica em pausa e todos os agentes desligados (o kill switch nunca é ignorado).
+ * "load" só existe para os testes.
+ */
+export async function roomSettings(load: () => Promise<unknown> = () => getSetting<unknown>('team_room')): Promise<RoomSettings> {
+  let raw: unknown
+  try {
+    raw = await load()
+  } catch (e) {
+    console.error('team_room: leitura falhou, sala fechada', e)
+    return closedSettings(`não consegui ler a configuração da sala: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  if (raw === null || raw === undefined) return { ...DEFAULT_SETTINGS }
+  const parsed = storedSettingsSchema.safeParse(raw)
+  if (!parsed.success) return closedSettings('a configuração guardada da sala é inválida')
+  const s = parsed.data
+  return { ...DEFAULT_SETTINGS, ...s, agents: { ...DEFAULT_SETTINGS.agents, ...(s.agents ?? {}) } }
+}
+
+/** Grava a configuração. Se a atual não se consegue ler, não grava nada (não inventa uma configuração). */
+export async function saveRoomSettings(patch: Partial<Omit<RoomSettings, 'readError'>>) {
   const cur = await roomSettings()
-  await setSetting('team_room', { ...cur, ...patch, agents: { ...cur.agents, ...(patch.agents ?? {}) } })
+  if (cur.readError) throw new Error(cur.readError)
+  const { readError: _ignored, ...base } = cur
+  await setSetting('team_room', { ...base, ...patch, agents: { ...base.agents, ...(patch.agents ?? {}) } })
 }
 
 /* ---------------- autenticação dos agentes ---------------- */
@@ -59,11 +99,30 @@ export const TOKEN_ENV: Record<Agent, string> = {
 const MIN_TOKEN_LEN = 32
 const digest = (s: string) => createHash('sha256').update(s).digest()
 
+/**
+ * Problema na configuração dos tokens, ou null. Dois agentes com o mesmo token = ninguém entra
+ * (não dá para saber quem está a falar).
+ */
+export function tokenProblem(envs: Record<string, string | undefined> = process.env): string | null {
+  const set = AGENTS.filter((a) => tokenConfigured(a, envs))
+  for (let i = 0; i < set.length; i++) {
+    for (let j = i + 1; j < set.length; j++) {
+      if (envs[TOKEN_ENV[set[i]]] === envs[TOKEN_ENV[set[j]]]) return `${TOKEN_ENV[set[i]]} e ${TOKEN_ENV[set[j]]} têm o mesmo token`
+    }
+  }
+  return null
+}
+
 /** Diz que agente é dono do token "Authorization: Bearer …", ou null. Comparação em tempo constante. */
 export function agentFromRequest(req: Request, envs: Record<string, string | undefined> = process.env): Agent | null {
   const h = req.headers.get('authorization') ?? ''
   const m = /^Bearer\s+(\S+)$/.exec(h)
   if (!m) return null
+  const problem = tokenProblem(envs)
+  if (problem) {
+    console.error(`sala: tokens recusados (${problem})`)
+    return null
+  }
   const given = digest(m[1])
   let found: Agent | null = null
   for (const a of AGENTS) {
@@ -118,6 +177,17 @@ export function parseMentions(body: string): Author[] {
   return [...out]
 }
 
+/** Detalhes de uma mensagem: objeto pequeno e plano (até 10 campos, 2000 caracteres no total). */
+export const DETAILS_MAX_CHARS = 2000
+export const detailsSchema = z
+  .record(z.string().min(1).max(40), z.union([z.string().max(500), z.number(), z.boolean(), z.null()]))
+  .refine((d) => Object.keys(d).length <= 10, 'detalhes: no máximo 10 campos')
+  .refine((d) => JSON.stringify(d).length <= DETAILS_MAX_CHARS, `detalhes: no máximo ${DETAILS_MAX_CHARS} caracteres`)
+
+/** Uma alteração ao painel leva exatamente antes, depois e porquê, cada um com texto (1 a 500 caracteres). */
+const changeText = z.string().trim().min(1).max(500)
+export const changeDetailsSchema = z.object({ antes: changeText, depois: changeText, porque: changeText }).strict()
+
 export const agentPostSchema = z
   .object({
     canal: z.enum(CHANNELS),
@@ -128,7 +198,7 @@ export const agentPostSchema = z
     em_resposta_a: z.uuid().optional(),
     referencia: z.object({ tipo: z.enum(REF_TYPES), id: z.string().trim().min(1).max(200) }).optional(),
     /** obrigatório em "alteracao": antes, depois, porque */
-    detalhes: z.record(z.string(), z.unknown()).optional(),
+    detalhes: detailsSchema.optional(),
     /** opcional: id do pedido para não duplicar se o agente repetir o envio */
     id_cliente: z.string().trim().min(1).max(100).optional(),
   })
@@ -151,6 +221,7 @@ export function checkAgentPost(input: {
   parent: Pick<TeamMessage, 'author' | 'depth' | 'mentions'> | null
 }): Decision {
   const { agent, post, now, settings, sentLastHour, parent } = input
+  if (settings.readError) return { ok: false, status: 503, error: `Sala fechada: ${settings.readError}.` }
   if (settings.paused) return { ok: false, status: 423, error: 'Sala em pausa pelo António: os agentes não publicam.' }
   if (!settings.agents[agent]) return { ok: false, status: 403, error: `O agente ${agent} está desligado na sala.` }
   if (sentLastHour >= settings.maxPerHour) {
@@ -159,14 +230,11 @@ export function checkAgentPost(input: {
   if (!KINDS_BY_CHANNEL[post.canal].includes(post.tipo)) {
     return { ok: false, status: 400, error: `O tipo "${post.tipo}" não cabe no canal "${post.canal}" (aceita: ${KINDS_BY_CHANNEL[post.canal].join(', ')}).` }
   }
-  if ((post.tipo === 'aprovacao' || post.tipo === 'corte') && agent !== 'muse') {
-    return { ok: false, status: 403, error: 'Só o Muse (ou o António) aprova ou corta.' }
+  if (DECISION_KINDS.includes(post.tipo) && agent !== 'muse') {
+    return { ok: false, status: 403, error: 'Só o Muse aprova ou corta.' }
   }
-  if (post.tipo === 'alteracao') {
-    const d = post.detalhes ?? {}
-    if (!('antes' in d && 'depois' in d && 'porque' in d)) {
-      return { ok: false, status: 400, error: 'Uma alteração leva detalhes.antes, detalhes.depois e detalhes.porque.' }
-    }
+  if (post.tipo === 'alteracao' && !changeDetailsSchema.safeParse(post.detalhes ?? {}).success) {
+    return { ok: false, status: 400, error: 'Uma alteração leva detalhes.antes, detalhes.depois e detalhes.porque (texto, 1 a 500 caracteres cada, sem outros campos).' }
   }
 
   if (post.gatilho === 'sync') {
@@ -263,6 +331,29 @@ export const presenceSchema = z
   })
   .strict()
 
+/** Regras para um agente mudar de estado (função pura, testada em scripts/test-sala.ts). */
+export function checkPresencePost(input: { agent: Agent; settings: RoomSettings; changesLastHour: number }): Decision {
+  const { agent, settings, changesLastHour } = input
+  if (settings.readError) return { ok: false, status: 503, error: `Sala fechada: ${settings.readError}.` }
+  if (settings.paused) return { ok: false, status: 423, error: 'Sala em pausa pelo António: os agentes não mudam de estado.' }
+  if (!settings.agents[agent]) return { ok: false, status: 403, error: `O agente ${agent} está desligado na sala.` }
+  if (changesLastHour >= settings.maxStatePerHour) {
+    return { ok: false, status: 429, error: `Teto de ${settings.maxStatePerHour} mudanças de estado por hora atingido.` }
+  }
+  return { ok: true, sync_slot: null }
+}
+
+export async function countPresenceChanges(agent: Agent, minutes = 60) {
+  const since = new Date(Date.now() - minutes * 60e3).toISOString()
+  const { count, error } = await db()
+    .from('team_presence_events')
+    .select('id', { count: 'exact', head: true })
+    .eq('agent', agent)
+    .gt('at', since)
+  if (error) throw error
+  return count ?? 0
+}
+
 export async function listPresence(): Promise<Presence[]> {
   const { data, error } = await db().from('team_presence').select('agent,state,task,ref_type,ref_id,updated_at')
   if (error) throw error
@@ -283,5 +374,8 @@ export async function setPresence(agent: Agent, p: z.infer<typeof presenceSchema
     .select('agent,state,task,ref_type,ref_id,updated_at')
     .single()
   if (error) throw error
+  // registo de cada mudança (conta para o teto por hora e fica para auditoria)
+  const { error: e2 } = await db().from('team_presence_events').insert({ agent, state: p.estado, task: p.tarefa || null })
+  if (e2) console.error('team_presence_events', e2)
   return data as Presence
 }
