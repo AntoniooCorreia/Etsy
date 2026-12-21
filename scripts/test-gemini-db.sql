@@ -12,6 +12,7 @@ grant usage on schema shop to service_role, anon;
 -- como no Supabase: por omissão a service role recebe tudo nas tabelas novas
 alter default privileges in schema shop grant all on tables to service_role;
 \i supabase/migrations/20261223_gemini_calls.sql
+\i supabase/migrations/20261224_gemini_presence.sql
 
 create or replace function pg_temp.check_that(label text, ok boolean) returns void language plpgsql as $$
 begin
@@ -45,10 +46,21 @@ select pg_temp.check_that('uma reserva fechada não reabre', (select status = 'e
 select pg_temp.check_that('reunião de outro dia recusada', shop.gemini_reserve('2020-01-01 06:30') ->> 'motivo' = 'outro_dia');
 select pg_temp.check_that('reunião nula recusada', shop.gemini_reserve(null) ->> 'motivo' = 'outro_dia');
 
--- mais 3 no mesmo dia (outras reuniões, só para encher o dia) = 4, e a 20:30 já não entra
+select pg_temp.check_that('chamada de presença aceite', (shop.gemini_reserve(:'d' || ' chamada 6f1c1c55-8f3e-4a4e-9a0d-0c3a0e1d2b10') ->> 'ok')::boolean);
+select pg_temp.check_that('a mesma chamada não gasta duas', shop.gemini_reserve(:'d' || ' chamada 6f1c1c55-8f3e-4a4e-9a0d-0c3a0e1d2b10') ->> 'motivo' = 'duplicada');
+do $$ begin
+  begin
+    perform shop.gemini_reserve((now() at time zone 'Europe/Lisbon')::date::text || ' outra coisa');
+  exception when check_violation then raise notice 'ok (recusado): chave livre'; return;
+  end;
+  raise exception 'DEVIA FALHAR: chave livre';
+end $$;
+
+-- mais 2 no mesmo dia (outras reuniões, só para encher o dia) = 4, e a 20:30 e outra presença já não entram
 insert into shop.gemini_calls (day, meeting, status, error_code) values
-  (:'d', '2020-01-01 06:30', 'erro', 'rede'), (:'d', '2020-01-01 20:30', 'erro', 'rede'), (:'d', '2020-01-02 06:30', 'publicada', null);
+  (:'d', '2020-01-01 06:30', 'erro', 'rede'), (:'d', '2020-01-02 06:30', 'publicada', null);
 select pg_temp.check_that('teto de 4 por dia, com falhadas', shop.gemini_reserve(:'d' || ' 20:30') ->> 'motivo' = 'teto');
+select pg_temp.check_that('teto também para a presença', shop.gemini_reserve(:'d' || ' chamada 6f1c1c55-8f3e-4a4e-9a0d-0c3a0e1d2b11') ->> 'motivo' = 'teto');
 select pg_temp.check_that('continuam 4 linhas', (select count(*) = 4 from shop.gemini_calls));
 
 select pg_temp.denied('service_role insere diretamente', 'service_role', $q$insert into shop.gemini_calls (day, meeting) values ('2020-01-01', '2020-01-03 06:30')$q$);

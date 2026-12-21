@@ -74,6 +74,7 @@ Quando o Muse publica o `resumo` de uma reunião (06:30 ou 20:30), o servidor en
 - **Chave:** `GEMINI_API_KEY`, só na Vercel, ambiente **Production**. Sem ela (ou sem a migração `20261223_gemini_calls.sql`) o Gemini não é chamado e o resto da Sala funciona igual.
 - **Custo:** o projeto Google da chave **não pode ter faturação ativada**. O código não consegue ver se tem; essa garantia é da conta Google. Sem faturação, passar o limite grátis dá erro 429, não custo.
 - **Teto:** 4 chamadas por dia (Lisboa) e 1 por reunião, contadas em `shop.gemini_calls` antes de chamar, falhadas incluídas. Timeout de 15 s, sem repetições.
+- **Chamar fora das reuniões:** botão **Chamar Gemini** no Office (sessão do António), ou `POST /api/sala/gemini` com o token do Muse, que atende o último pedido «@gemini marca presença» do António no Geral. É 1 chamada de presença, gasta o mesmo teto e não envia nada da Sala.
 - **Falha:** não publica nada; fica o código do erro em `shop.gemini_calls` e no estado do Gemini.
 - **Desligar:** botão do Gemini (ou a pausa) no Office, ou apagar a variável e fazer redeploy.
 - **Privacidade:** e-mails, telefones, links e chaves são apagados antes de enviar, mas nomes de pessoas não são reconhecidos: o resumo não deve levar dados de clientes.
