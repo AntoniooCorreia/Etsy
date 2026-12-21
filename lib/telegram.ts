@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { db, getSetting, setSetting } from './db'
 import { env } from './env'
+import { etsyFetch, etsyShopId } from './etsy'
 
 /* ---------- Configuração ---------- */
 
@@ -94,18 +95,63 @@ export async function tgSend(text: string, chatId?: number) {
 
 /* ---------- Dados ---------- */
 
-const money = (n: number) => `$${n.toFixed(2)}`
+const TZ = 'Europe/Lisbon'
+const day = 86_400_000
+
+/** Diferença (ms) entre a hora de Lisboa e UTC num dado instante. */
+function tzOffset(d: Date) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: TZ,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .formatToParts(d)
+      .map((x) => [x.type, x.value]),
+  )
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(d.getTime() / 1000) * 1000
+}
+/** 00:00 de Lisboa do dia de `d`. */
+export function lisbonDayStart(d = new Date()) {
+  const local = new Date(d.getTime() + tzOffset(d))
+  const mid = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate())
+  return new Date(mid - tzOffset(new Date(mid)))
+}
+/** AAAA-MM-DD em Lisboa. */
+const lisbonDate = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d)
+const hhmm = (d: Date | string) => new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(d))
+const dayLabel = (d: Date) => new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, day: 'numeric', month: 'short' }).format(d)
+
+const money = (n: number, currency: string) => new Intl.NumberFormat('pt-PT', { style: 'currency', currency }).format(n)
+
+/** Moeda da loja (a dos anúncios sincronizados do Etsy). */
+async function shopCurrency() {
+  const { data } = await db().from('inventory').select('currency').not('currency', 'is', null).limit(1)
+  return (data?.[0]?.currency as string | undefined) ?? 'EUR'
+}
+
 const STATUS: Record<string, string> = {
   ready: 'na fila',
   sending: 'a enviar',
   draft: 'rascunho',
   publish: 'a publicar',
   active: 'publicado',
+  inactive: 'desativado',
+  sold_out: 'esgotado',
+  expired: 'expirado',
+  removed: 'removido',
+  edit: 'em edição',
   failed: 'erro',
   archived: 'arquivado',
 }
 
 type Row = {
+  id: string
   short_name: string | null
   title: string
   family: string | null
@@ -116,6 +162,41 @@ type Row = {
   rationale: string | null
   etsy_listing_id: number | null
   etsy_error: string | null
+  created_at: string
+  /** estado lido agora no Etsy (null se não foi possível) */
+  etsy_state?: string | null
+}
+const COLS = 'id,short_name,title,family,niche,price,status,expectation,rationale,etsy_listing_id,etsy_error,created_at'
+
+/** Estado real no Etsy (active/draft/inactive…), em lotes de 100. Falha em silêncio: fica o estado da base de dados. */
+async function withEtsyState(rows: Row[]) {
+  const ids = rows.map((r) => r.etsy_listing_id).filter((x): x is number => !!x)
+  const state = new Map<number, string>()
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const res = (await etsyFetch(`/application/listings/batch?listing_ids=${ids.slice(i, i + 100).join(',')}`)) as {
+        results: { listing_id: number; state: string }[]
+      }
+      for (const l of res.results ?? []) state.set(Number(l.listing_id), l.state)
+    }
+  } catch (e) {
+    console.error('telegram etsy state', e)
+  }
+  return rows.map((r) => ({ ...r, etsy_state: r.etsy_listing_id ? state.get(Number(r.etsy_listing_id)) ?? null : null }))
+}
+
+const realStatus = (r: Row) => r.etsy_state ?? r.status
+
+/** Frases de processo ("a rever antes de publicar"…) não fazem sentido num anúncio já publicado. */
+function cleanExpectation(r: Row) {
+  if (!r.expectation) return null
+  if (realStatus(r) !== 'active') return r.expectation
+  const kept = r.expectation
+    .split(/(?<=[.!?])\s+/)
+    .filter((s) => !/(a rever|rever pel|antes de publicar|por aprovar|aguarda aprova)/i.test(s))
+    .join(' ')
+    .trim()
+  return kept || null
 }
 
 function familyOf(r: Row) {
@@ -124,18 +205,87 @@ function familyOf(r: Row) {
   return m ? m[1] : null
 }
 
-function productLine(r: Row) {
+function productLine(r: Row, currency: string, withTime = true) {
   const name = esc(r.short_name || r.title.slice(0, 60))
   const fam = familyOf(r)
-  const head = `• <b>${name}</b>${fam ? ` · ${esc(fam)}` : ''} · ${money(Number(r.price))} · ${STATUS[r.status] ?? r.status}`
+  const st = realStatus(r)
+  const label = (STATUS[st] ?? st) + (r.etsy_state ? '' : r.etsy_listing_id ? ' (estado do painel)' : '')
+  const head = `• ${withTime ? `${hhmm(r.created_at)} · ` : ''}<b>${name}</b>${fam ? ` · ${esc(fam)}` : ''} · ${money(Number(r.price), currency)} · ${label}`
   const lines = [head]
-  if (r.expectation) lines.push(`   🎯 ${esc(r.expectation)}`)
+  const exp = cleanExpectation(r)
+  if (exp) lines.push(`   🎯 ${esc(exp)}`)
   if (r.rationale) lines.push(`   💡 ${esc(r.rationale)}`)
-  if (r.status === 'failed' && r.etsy_error) lines.push(`   ⚠️ ${esc(r.etsy_error.slice(0, 160))}`)
+  if ((st === 'failed' || r.status === 'failed') && r.etsy_error) lines.push(`   ⚠️ ${esc(r.etsy_error.slice(0, 160))}`)
   return lines.join('\n')
 }
 
-async function salesBetween(from: Date, to = new Date()) {
+/** Produtos do próprio dia (Lisboa): criados hoje ou registados como publicados hoje. */
+async function productsOfDay(dayStart: Date) {
+  const { data: made } = await db().from('listings').select(COLS).gte('created_at', dayStart.toISOString()).limit(60)
+  const { data: log } = await db().from('product_log').select('listing_id').eq('published_on', lisbonDate(dayStart)).limit(60)
+  const have = new Set((made ?? []).map((r) => r.id as string))
+  const extraIds = (log ?? []).map((r) => r.listing_id as string).filter((id) => id && !have.has(id))
+  const { data: pub } = extraIds.length ? await db().from('listings').select(COLS).in('id', extraIds) : { data: [] }
+  const rows = [...((made ?? []) as Row[]), ...((pub ?? []) as Row[])].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  return withEtsyState(rows)
+}
+
+/* ---------- Vendas: encomendas reais do Etsy ---------- */
+
+type Money = { amount: number; divisor: number; currency_code: string }
+type Receipt = {
+  receipt_id: number
+  status?: string
+  created_timestamp?: number
+  create_timestamp?: number
+  subtotal?: Money
+  grandtotal?: Money
+  transactions?: { listing_id: number | null; quantity: number }[]
+}
+const val = (m?: Money) => (m ? m.amount / m.divisor : 0)
+
+/**
+ * Encomendas do Etsy (receipts) entre duas datas. A receita é o subtotal da encomenda: o que o comprador pagou pelos
+ * artigos depois dos descontos/promoções, sem impostos. É o que o Shop Manager mostra; o preço das transações é o de
+ * tabela, antes do desconto, e por isso não serve para a receita.
+ */
+async function etsyOrders(from: Date, to: Date) {
+  const shopId = await etsyShopId()
+  const out: Receipt[] = []
+  const min = Math.floor(from.getTime() / 1000)
+  const max = Math.floor(to.getTime() / 1000)
+  for (let offset = 0; offset < 2000; offset += 100) {
+    const page = (await etsyFetch(
+      `/application/shops/${shopId}/receipts?min_created=${min}&max_created=${max}&limit=100&offset=${offset}`,
+    )) as { count: number; results: Receipt[] }
+    out.push(...(page.results ?? []))
+    if (!page.results?.length || offset + 100 >= page.count) break
+  }
+  return out.filter((r) => !/cancel|fully refunded/i.test(r.status ?? ''))
+}
+
+type SalesSummary = { orders: number; items: number; revenue: number; currency: string; listingIds: number[]; source: 'etsy' | 'tabela' }
+
+function summarize(receipts: Receipt[], fallbackCurrency: string): SalesSummary {
+  const listingIds: number[] = []
+  let items = 0
+  for (const r of receipts)
+    for (const t of r.transactions ?? []) {
+      items += t.quantity ?? 1
+      if (t.listing_id) for (let i = 0; i < (t.quantity ?? 1); i++) listingIds.push(Number(t.listing_id))
+    }
+  return {
+    orders: receipts.length,
+    items,
+    revenue: receipts.reduce((s, r) => s + val(r.subtotal), 0),
+    currency: receipts.find((r) => r.subtotal)?.subtotal?.currency_code ?? fallbackCurrency,
+    listingIds,
+    source: 'etsy',
+  }
+}
+
+/** Plano B se o Etsy não responder: tabela shop.sales (preço de tabela, sem descontos). */
+async function salesFromTable(from: Date, to: Date, currency: string): Promise<SalesSummary> {
   const { data, error } = await db()
     .from('sales')
     .select('listing_id, quantity, amount')
@@ -145,42 +295,67 @@ async function salesBetween(from: Date, to = new Date()) {
   if (error) throw error
   const rows = data ?? []
   return {
-    rows,
-    count: rows.reduce((s, r) => s + (r.quantity ?? 1), 0),
-    amount: rows.reduce((s, r) => s + Number(r.amount ?? 0), 0),
+    orders: rows.length,
+    items: rows.reduce((s, r) => s + (r.quantity ?? 1), 0),
+    revenue: rows.reduce((s, r) => s + Number(r.amount ?? 0), 0),
+    currency,
+    listingIds: rows.flatMap((r) => Array(r.quantity ?? 1).fill(Number(r.listing_id))),
+    source: 'tabela',
   }
 }
+
+/** Vendas de vários períodos com uma só leitura ao Etsy. */
+async function salesPeriods(periods: Record<string, [Date, Date]>) {
+  const currency = await shopCurrency()
+  const all = Object.values(periods)
+  const from = new Date(Math.min(...all.map(([a]) => a.getTime())))
+  const to = new Date(Math.max(...all.map(([, b]) => b.getTime())))
+  const out: Record<string, SalesSummary> = {}
+  try {
+    const receipts = await etsyOrders(from, to)
+    const at = (r: Receipt) => (r.created_timestamp ?? r.create_timestamp ?? 0) * 1000
+    for (const [k, [a, b]] of Object.entries(periods))
+      out[k] = summarize(
+        receipts.filter((r) => at(r) >= a.getTime() && at(r) < b.getTime()),
+        currency,
+      )
+  } catch (e) {
+    console.error('telegram etsy receipts', e)
+    for (const [k, [a, b]] of Object.entries(periods)) out[k] = await salesFromTable(a, b, currency)
+  }
+  return { currency, ...out } as { currency: string } & Record<string, SalesSummary>
+}
+
+const salesText = (s: SalesSummary) =>
+  s.source === 'tabela'
+    ? `${s.items} artigo${s.items === 1 ? '' : 's'} vendido${s.items === 1 ? '' : 's'} · ${money(s.revenue, s.currency)}` // a tabela tem transações, não encomendas
+    : `${s.orders} encomenda${s.orders === 1 ? '' : 's'}${s.items !== s.orders ? ` (${s.items} artigos)` : ''} · ${money(s.revenue, s.currency)}`
 
 async function motorListingIds() {
   const { data } = await db().from('listings').select('etsy_listing_id').not('etsy_listing_id', 'is', null).limit(5000)
   return new Set((data ?? []).map((r) => Number(r.etsy_listing_id)))
 }
 
-const day = 86_400_000
-
 /* ---------- Mensagens ---------- */
 
-export async function buildDigest({ since }: { since?: Date } = {}) {
-  const state = await tgState()
-  const from = since ?? (state.last_digest_at ? new Date(state.last_digest_at) : new Date(Date.now() - day))
-  const now = new Date()
+export async function buildDigest({ now = new Date() }: { now?: Date } = {}) {
+  const today = lisbonDayStart(now)
+  const yesterday = lisbonDayStart(new Date(today.getTime() - day / 2))
+  const currency = await shopCurrency()
 
-  const { data: made } = await db()
-    .from('listings')
-    .select('short_name,title,family,niche,price,status,expectation,rationale,etsy_listing_id,etsy_error')
-    .gte('created_at', from.toISOString())
-    .order('created_at', { ascending: true })
-    .limit(60)
-  const products = (made ?? []) as Row[]
+  const products = await productsOfDay(today)
 
-  const [sDay, sWeek, mine] = await Promise.all([salesBetween(from, now), salesBetween(new Date(now.getTime() - 7 * day), now), motorListingIds()])
-  const newSales = sWeek.rows.filter((r) => mine.has(Number(r.listing_id)))
+  const [sales, mine] = await Promise.all([
+    salesPeriods({ today: [today, now], yesterday: [yesterday, today], week: [new Date(now.getTime() - 7 * day), now] }),
+    motorListingIds(),
+  ])
+  const newWeek = sales.week.listingIds.filter((id) => mine.has(id)).length
 
   const { count: cuts } = await db()
     .from('pruner_log')
     .select('id', { count: 'exact', head: true })
     .eq('action', 'renew_off')
-    .gte('at', from.toISOString())
+    .gte('at', yesterday.toISOString())
 
   const { data: notes } = await db().from('bot_messages').select('id,text').eq('direction', 'note').is('sent_at', null).order('at').limit(20)
   const { count: unread } = await db()
@@ -189,30 +364,24 @@ export async function buildDigest({ since }: { since?: Date } = {}) {
     .eq('direction', 'in')
     .is('handled_at', null)
 
-  const byStatus = products.reduce<Record<string, number>>((a, r) => ((a[r.status] = (a[r.status] ?? 0) + 1), a), {})
-  const fams = products.reduce<Record<string, number>>((a, r) => {
-    const f = familyOf(r) ?? 'sem família'
-    a[f] = (a[f] ?? 0) + 1
-    return a
-  }, {})
+  const byStatus = products.reduce<Record<string, number>>((a, r) => ((a[realStatus(r)] = (a[realStatus(r)] ?? 0) + 1), a), {})
 
   const out: string[] = []
-  out.push('<b>☀️ Bom dia! Resumo da loja</b>')
+  out.push(`<b>☀️ Bom dia! Resumo da loja · ${dayLabel(today)}, ${hhmm(now)}</b>`)
   out.push('')
   if (products.length) {
     const st = Object.entries(byStatus).map(([k, v]) => `${v} ${STATUS[k] ?? k}`).join(' · ')
-    out.push(`<b>📦 Feito desde ontem: ${products.length} produto${products.length > 1 ? 's' : ''}</b> (${st})`)
-    if (Object.keys(fams).length > 1) out.push(`<i>${Object.entries(fams).map(([k, v]) => `${esc(k)} ${v}`).join(' · ')}</i>`)
-    out.push(...products.map(productLine))
+    out.push(`<b>📦 Lote de hoje: ${products.length} produto${products.length > 1 ? 's' : ''}</b> (${st})`)
+    out.push(...products.map((r) => productLine(r, currency)))
   } else {
-    out.push('<b>📦 Nenhum produto novo desde ontem.</b>')
+    out.push('<b>📦 Ainda não há produtos do lote de hoje.</b>')
   }
   out.push('')
-  out.push(
-    `<b>💰 Vendas</b> desde ontem: ${sDay.count} (${money(sDay.amount)}) · 7 dias: ${sWeek.count} (${money(sWeek.amount)})` +
-      (newSales.length ? ` · dos produtos novos: ${newSales.length}` : ' · dos produtos novos: 0'),
-  )
-  if (cuts) out.push(`<b>🧹 Limpeza</b> renovação desligada em ${cuts} anúncio${cuts > 1 ? 's' : ''}`)
+  out.push(`<b>💰 Vendas</b>${sales.today.source === 'tabela' ? ' <i>(Etsy indisponível: preço de tabela, sem descontos)</i>' : ''}`)
+  out.push(`Hoje até às ${hhmm(now)}: ${salesText(sales.today)}`)
+  out.push(`Ontem: ${salesText(sales.yesterday)}`)
+  out.push(`7 dias: ${salesText(sales.week)} · dos produtos novos: ${newWeek}`)
+  if (cuts) out.push(`<b>🧹 Limpeza</b> renovação desligada em ${cuts} anúncio${cuts > 1 ? 's' : ''} desde ontem`)
   if (notes?.length) {
     out.push('')
     out.push('<b>🧠 O que estou a pensar</b>')
@@ -238,27 +407,26 @@ export async function sendDigest() {
 }
 
 async function recentProducts() {
-  const { data } = await db()
-    .from('listings')
-    .select('short_name,title,family,niche,price,status,expectation,rationale,etsy_listing_id,etsy_error')
-    .order('created_at', { ascending: false })
-    .limit(12)
-  const rows = (data ?? []) as Row[]
-  return rows.length ? `<b>📦 Últimos produtos</b>\n${rows.map(productLine).join('\n')}` : 'Ainda não há produtos.'
+  const currency = await shopCurrency()
+  const { data } = await db().from('listings').select(COLS).order('created_at', { ascending: false }).limit(12)
+  const rows = await withEtsyState((data ?? []) as Row[])
+  return rows.length
+    ? `<b>📦 Últimos produtos</b>\n${rows.map((r) => `${productLine(r, currency, false)}\n   🕒 ${dayLabel(new Date(r.created_at))} ${hhmm(r.created_at)}`).join('\n')}`
+    : 'Ainda não há produtos.'
 }
 
 async function salesReport() {
   const now = new Date()
-  const [week, mine] = await Promise.all([salesBetween(new Date(now.getTime() - 7 * day), now), motorListingIds()])
+  const [s, mine] = await Promise.all([salesPeriods({ week: [new Date(now.getTime() - 7 * day), now] }), motorListingIds()])
   const per = new Map<number, number>()
-  for (const r of week.rows) per.set(Number(r.listing_id), (per.get(Number(r.listing_id)) ?? 0) + (r.quantity ?? 1))
+  for (const id of s.week.listingIds) per.set(id, (per.get(id) ?? 0) + 1)
   const top = [...per.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
   const { data: inv } = await db().from('inventory').select('listing_id,title').in('listing_id', top.map(([id]) => id))
   const name = new Map((inv ?? []).map((r) => [Number(r.listing_id), r.title as string]))
   const lines = top.map(([id, n]) => `• ${n}× ${esc((name.get(id) ?? String(id)).slice(0, 70))}${mine.has(id) ? ' 🆕' : ''}`)
   return [
-    `<b>💰 Últimos 7 dias:</b> ${week.count} vendas · ${money(week.amount)}`,
-    `Dos produtos novos (motor): ${week.rows.filter((r) => mine.has(Number(r.listing_id))).length}`,
+    `<b>💰 Últimos 7 dias:</b> ${salesText(s.week)}${s.week.source === 'tabela' ? ' <i>(preço de tabela)</i>' : ''}`,
+    `Dos produtos novos (motor): ${s.week.listingIds.filter((id) => mine.has(id)).length}`,
     lines.length ? `\n<b>Mais vendidos</b>\n${lines.join('\n')}` : '',
   ].join('\n')
 }
@@ -267,7 +435,7 @@ const HELP = [
   '<b>Gestor da loja</b>',
   'Todas as manhãs mando-te o resumo: o que foi feito, a expectativa de cada produto e o que estou a pensar.',
   '',
-  '/resumo: resumo agora (últimas 24 h)',
+  '/resumo: resumo agora (lote de hoje e vendas)',
   '/produtos: últimos produtos feitos',
   '/vendas: vendas dos últimos 7 dias',
   '',
@@ -299,7 +467,7 @@ export async function handleUpdate(update: Update) {
   if (state.chat_id !== chatId) return // só respondo ao António
 
   const cmd = text.split(/[\s@]/)[0].toLowerCase()
-  if (cmd === '/resumo') return tgSend((await buildDigest({ since: new Date(Date.now() - day) })).text, chatId)
+  if (cmd === '/resumo') return tgSend((await buildDigest()).text, chatId)
   if (cmd === '/produtos') return tgSend(await recentProducts(), chatId)
   if (cmd === '/vendas') return tgSend(await salesReport(), chatId)
   if (cmd === '/ajuda' || cmd === '/help') return tgSend(HELP, chatId)
