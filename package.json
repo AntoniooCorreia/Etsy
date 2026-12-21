@@ -8,7 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test:xlsx": "tsx scripts/test-xlsx.ts",
-    "test:sala": "tsx scripts/test-sala.ts"
+    "test:sala": "tsx scripts/test-sala.ts",
+    "test:gemini": "tsx scripts/test-gemini.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
