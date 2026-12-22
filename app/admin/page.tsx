@@ -106,7 +106,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
         <section className="panel">
           <header><h2>Views por dia (loja toda)</h2><span className="muted">desde {d.views_daily[0] ? dayLabel(d.views_daily[0].d) : '—'}</span></header>
           <div className="body">
-            <Bars data={d.views_daily.map((x) => ({ label: dayLabel(x.d), value: x.views, tip: `${dayLabel(x.d)} · ${x.favs} fav.` }))} every={1} empty="O histórico diário começou a 9 dez; enche-se sozinho." />
+            <Bars data={d.views_daily.map((x) => ({ label: dayLabel(x.d), value: x.views, tip: `${dayLabel(x.d)} · ${x.favs} fav.` }))} empty="O histórico diário começou a 9 dez; enche-se sozinho." />
           </div>
         </section>
         <section className="panel">
@@ -126,20 +126,20 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       <section className="panel" style={{ marginTop: 18 }}>
         <header><h2>Produtos novos vs catálogo antigo</h2><span className="muted">anúncios ativos</span></header>
         <div className="table-wrap">
-          <table className="table">
+          <table className="table cards">
             <thead><tr><th>Grupo</th><th>Anúncios</th><th>Idade média</th><th>Views/dia (média)</th><th>Views/dia (mediana)</th><th>Sem views</th><th>Fav. por anúncio</th><th>Vendas</th><th>Receita</th></tr></thead>
             <tbody>
               {d.groups.map((g) => (
                 <tr key={g.grp}>
-                  <td><b>{GROUP_LABEL[g.grp]}</b></td>
-                  <td className="n">{num(g.n)}</td>
-                  <td className="n">{num(g.age_avg)} d</td>
-                  <td className="n">{g.views_per_day}</td>
-                  <td className="n">{g.median_views_per_day}</td>
-                  <td className="n">{num(g.zero_views)}</td>
-                  <td className="n">{g.favs_avg}</td>
-                  <td className="n">{num(g.sales)}</td>
-                  <td className="n">{eur(g.revenue)}</td>
+                  <td className="full"><b>{GROUP_LABEL[g.grp]}</b></td>
+                  <td className="n" data-label="Anúncios">{num(g.n)}</td>
+                  <td className="n" data-label="Idade média">{num(g.age_avg)} d</td>
+                  <td className="n" data-label="Views/dia (média)">{g.views_per_day}</td>
+                  <td className="n" data-label="Views/dia (mediana)">{g.median_views_per_day}</td>
+                  <td className="n" data-label="Sem views">{num(g.zero_views)}</td>
+                  <td className="n" data-label="Fav. por anúncio">{g.favs_avg}</td>
+                  <td className="n" data-label="Vendas">{num(g.sales)}</td>
+                  <td className="n" data-label="Receita">{eur(g.revenue)}</td>
                 </tr>
               ))}
             </tbody>
@@ -158,25 +158,26 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       <section className="panel" style={{ marginTop: 18 }}>
         <header><h2>Os nossos anúncios (motor)</h2><Link href="/admin/anuncios" className="muted">Ver todos →</Link></header>
         {d.ours.length ? (
-          <div className="table-wrap">
-            <table className="table">
+          <div className="table-wrap first-10">
+            <table className="table cards">
               <thead><tr><th /><th>Anúncio</th><th>Idade</th><th>Views</th><th>Views 7 d</th><th>Fav.</th><th>Vendas</th><th>Receita</th><th>Estado</th></tr></thead>
               <tbody>
                 {d.ours.map((o) => (
                   <tr key={o.id}>
                     <td className="thumb">{o.cover ? <img src={driveThumb(o.cover, 120)} alt="" loading="lazy" /> : null}</td>
-                    <td className="t compact"><Link href={`/admin/anuncios/${o.id}`}>{o.name}</Link><small>{eur(o.price, 2)}{o.decision ? ` · limpeza: ${DECISION_LABEL[o.decision] ?? o.decision}` : ''}</small></td>
-                    <td className="n">{Math.max(0, Math.floor((Date.now() - new Date(o.created_at).getTime()) / DAY))} d</td>
-                    <td className="n">{num(o.views)}</td>
-                    <td className="n">{num(o.views_7d)}</td>
-                    <td className="n">{num(o.favorers)}</td>
-                    <td className="n">{num(o.sales)}</td>
-                    <td className="n">{eur(o.revenue)}</td>
-                    <td><Badge status={o.status as ListingStatus} /></td>
+                    <td className="t compact full"><Link href={`/admin/anuncios/${o.id}`}>{o.name}</Link><small>{eur(o.price, 2)}{o.decision ? ` · limpeza: ${DECISION_LABEL[o.decision] ?? o.decision}` : ''}</small></td>
+                    <td className="n" data-label="Idade">{Math.max(0, Math.floor((Date.now() - new Date(o.created_at).getTime()) / DAY))} d</td>
+                    <td className="n" data-label="Views">{num(o.views)}</td>
+                    <td className="n" data-label="Views 7 d">{num(o.views_7d)}</td>
+                    <td className="n" data-label="Fav.">{num(o.favorers)}</td>
+                    <td className="n" data-label="Vendas">{num(o.sales)}</td>
+                    <td className="n" data-label="Receita">{eur(o.revenue)}</td>
+                    <td className="full"><Badge status={o.status as ListingStatus} /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            {d.ours.length > 10 && <label className="more"><input type="checkbox" /> Mostrar os {d.ours.length} (estão os 10 mais recentes)</label>}
           </div>
         ) : (
           <div className="empty-state">Ainda não há anúncios do motor no Etsy.</div>
@@ -186,18 +187,18 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       <section className="panel" style={{ marginTop: 18 }}>
         <header><h2>Top 10 por receita (90 dias)</h2><span className="muted">preço de tabela, sem descontos</span></header>
         <div className="table-wrap">
-          <table className="table">
+          <table className="table cards">
             <thead><tr><th>Anúncio</th><th>Vendas 90 d</th><th>Receita 90 d</th><th>Vendas (sempre)</th><th>Receita (sempre)</th><th>Views</th><th>Fav.</th></tr></thead>
             <tbody>
               {d.top.map((t) => (
                 <tr key={t.listing_id}>
-                  <td className="t"><Link href={`/admin/etsy/${t.listing_id}`}>{t.title}</Link></td>
-                  <td className="n">{num(t.sales_90)}</td>
-                  <td className="n">{eur(t.revenue_90)}</td>
-                  <td className="n">{num(t.sales)}</td>
-                  <td className="n">{eur(t.revenue)}</td>
-                  <td className="n">{num(t.views)}</td>
-                  <td className="n">{num(t.favorers)}</td>
+                  <td className="t full"><Link href={`/admin/etsy/${t.listing_id}`}>{t.title}</Link></td>
+                  <td className="n" data-label="Vendas 90 d">{num(t.sales_90)}</td>
+                  <td className="n" data-label="Receita 90 d">{eur(t.revenue_90)}</td>
+                  <td className="n" data-label="Vendas (sempre)">{num(t.sales)}</td>
+                  <td className="n" data-label="Receita (sempre)">{eur(t.revenue)}</td>
+                  <td className="n" data-label="Views">{num(t.views)}</td>
+                  <td className="n" data-label="Fav.">{num(t.favorers)}</td>
                 </tr>
               ))}
             </tbody>
