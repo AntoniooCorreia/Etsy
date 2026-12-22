@@ -13,6 +13,8 @@
     "test:usage": "tsx scripts/test-usage.tsx",
     "test:telemovel": "tsx scripts/test-telemovel.tsx",
     "test:gemini": "tsx scripts/test-gemini.ts",
+    "test:kpis": "tsx scripts/test-kpis.ts",
+    "test:quadro": "tsx scripts/test-quadro.tsx",
     "test:antigravity": "tsx scripts/test-antigravity.ts",
     "test:gemini-producao": "tsx scripts/test-gemini-producao.ts"
   },

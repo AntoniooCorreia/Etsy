@@ -26,6 +26,17 @@
 .room3d-label b { display: block; font-size: 12px; }
 .room3d-label span { color: #6c726f; }
 
+/* funciona em qualquer vista, também quando o painel fica fora do ecrã no 3D do telemóvel */
+.kpi-jump { display: inline-flex; align-items: center; min-height: 32px; font-size: 12px; font-weight: 650; color: var(--p-teal); }
+@media (max-width: 760px) { .kpi-jump { min-height: 44px; } }
+
+/* parede de KPIs em 3D: a área do painel abre o quadro; o recorte segue o painel, por isso o foco é um véu e não um contorno */
+.kpi3d { position: absolute; left: 0; top: 0; pointer-events: auto; display: grid; place-items: center; cursor: pointer; will-change: transform; }
+.kpi3d span { white-space: nowrap; background: rgba(255, 255, 255, .95); color: var(--p-teal); font-size: 11.5px; font-weight: 650; padding: 5px 9px; border-radius: 10px; opacity: 0; }
+.kpi3d:hover, .kpi3d:focus-visible { background: rgba(255, 255, 255, .22); outline: none; }
+.kpi3d:hover span, .kpi3d:focus-visible span { opacity: 1; }
+.kpi2d:focus-visible { outline: 3px solid var(--p-teal); outline-offset: 2px; }
+
 /* 2D (telemóvel, menos movimento, máquinas fracas) */
 .floor2d { position: relative; width: 100%; aspect-ratio: 24 / 16; background: #d9d4c8; border-radius: 10px; overflow: hidden; }
 .room2d { position: absolute; box-shadow: inset 0 0 0 2px #f7f5f0; }
@@ -37,7 +48,7 @@
 .table2d { position: absolute; background: #8a6a4f; border-radius: 12px; }
 .sofa2d { position: absolute; background: #6f8f8a; border-radius: 8px; }
 .coffee2d { position: absolute; transform: translate(-50%, -50%); font-size: 18px; }
-.kpi2d { position: absolute; width: 22%; transform: translateX(0); background: #16302f; color: #fff; border-radius: 8px; padding: 6px 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-content: center; }
+.kpi2d { text-decoration: none; z-index: 1; position: absolute; width: 22%; transform: translateX(0); background: #16302f; color: #fff; border-radius: 8px; padding: 6px 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-content: center; }
 .kpi2d small { display: block; color: #9fbab6; font-size: 9px; }
 .kpi2d b { font-size: 14px; }
 .walker { position: absolute; transform: translate(-50%, -80%); display: flex; flex-direction: column; align-items: center; z-index: 2; }

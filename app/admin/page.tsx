@@ -2,6 +2,8 @@ import Link from 'next/link'
 import { LiveRefresh } from './live'
 import { defaultTaxonomy, etsyStatus } from '@/lib/etsy'
 import { getOverview } from '@/lib/dash'
+import { totals, windows } from '@/lib/kpis'
+import { getOrders } from '@/lib/kpis-data'
 import { driveThumb, listListingSummaries, type ListingStatus } from '@/lib/listings'
 import { sendAllReady, syncNow } from './actions'
 import { Badge, Flash } from './ui'
@@ -16,13 +18,19 @@ const DECISION_LABEL: Record<string, string> = { cut: 'a cortar', watch: 'a vigi
 
 export default async function Overview({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { ok, error } = await searchParams
-  const [d, all, etsy, tax] = await Promise.all([getOverview(), listListingSummaries(), etsyStatus(), defaultTaxonomy()])
+  const [d, all, etsy, tax, orders] = await Promise.all([getOverview(), listListingSummaries(), etsyStatus(), defaultTaxonomy(), getOrders()])
   const n = (s: ListingStatus) => all.filter((l) => l.status === s).length
   const ready = n('ready')
   const setupDone = etsy.configured && etsy.connected && !!tax
 
   const k = d.kpis
   const s = d.shop
+  // Receita e vendas a 30 dias: encomendas do Etsy, com descontos (o d.kpis soma o preço de tabela)
+  const w = windows(new Date())
+  const last30 = totals(orders.orders, w.last30)
+  const before30 = totals(orders.orders, w.before30)
+  const fromEtsy = orders.source === 'etsy'
+  const ordersNote = `${w.last30.label} · ${fromEtsy ? 'Etsy, após descontos' : 'preço de tabela, sem descontos'}`
   const novos = d.groups.find((g) => g.grp === 'novos')
   const antigos = d.groups.find((g) => g.grp === 'antigos')
   const p = d.prune
@@ -72,8 +80,8 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       )}
 
       <div className="kpis five">
-        <div className="kpi"><span>Receita 30 dias</span><b>{eur(k.revenue_30)}</b><Delta now={k.revenue_30} before={k.revenue_prev_30} /></div>
-        <div className="kpi"><span>Vendas 30 dias</span><b>{num(k.sales_30)}</b><Delta now={k.sales_30} before={k.sales_prev_30} /></div>
+        <div className="kpi"><span>Receita 30 dias</span><b>{eur(last30.revenue)}</b><Delta now={last30.revenue} before={before30.revenue} /> <small>{ordersNote}</small></div>
+        <div className="kpi"><span>{fromEtsy ? 'Encomendas' : 'Artigos vendidos'} 30 dias</span><b>{num(last30.orders)}</b><Delta now={last30.orders} before={before30.orders} /> <small>{w.last30.label}</small></div>
         <div className="kpi"><span>Views 7 dias</span><b>{num(s.views_7d)}</b><small>{num(s.views)} em toda a vida</small></div>
         <div className="kpi"><span>Favoritos 7 dias</span><b>{num(s.favs_7d)}</b><small>{num(s.favorers)} no total</small></div>
         <Link className="kpi" href="/admin/limpeza"><span>Anúncios ativos</span><b>{num(s.active)}</b><small>{num(p.renew_off)} com renovação desligada</small></Link>
@@ -81,7 +89,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
 
       <div className="grid-eq">
         <section className="panel">
-          <header><h2>Receita por mês</h2><span className="muted">12 meses: {eur(k.revenue_365)} · {num(k.sales_365)} vendas</span></header>
+          <header><h2>Receita por mês (preço de tabela)</h2><span className="muted">sem descontos · 12 meses: {eur(k.revenue_365)} · {num(k.sales_365)} vendas</span></header>
           <div className="body">
             <Bars data={d.monthly.map((m) => ({ label: monthLabel(m.m), value: Number(m.revenue), tip: `${m.m} · ${m.sales} vendas` }))} format={(v) => eur(v)} every={3} />
           </div>
@@ -177,7 +185,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="panel" style={{ marginTop: 18 }}>
-        <header><h2>Top 10 por receita (90 dias)</h2></header>
+        <header><h2>Top 10 por receita (90 dias)</h2><span className="muted">preço de tabela, sem descontos</span></header>
         <div className="table-wrap">
           <table className="table cards">
             <thead><tr><th>Anúncio</th><th>Vendas 90 d</th><th>Receita 90 d</th><th>Vendas (sempre)</th><th>Receita (sempre)</th><th>Views</th><th>Fav.</th></tr></thead>

@@ -6,7 +6,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { AGENTS, AUTHOR_LABEL, type Agent } from '@/lib/team-shared'
-import { FLOOR, ROOMS, USAGE_HREF, USAGE_WALL, daylight, type RoomId, type Vec } from './layout-map'
+import { FLOOR, KPI_WALL, ROOMS, USAGE_HREF, USAGE_WALL, daylight, type RoomId, type Vec } from './layout-map'
 import { bubbleText } from './helpers'
 import { panelId, triggerLabel } from './jobs'
 import type { OfficeData } from './types'
@@ -42,6 +42,12 @@ const TIERS: Record<Tier, TierCfg> = {
 /** Um intervalo entre frames acima disto (somado ao esperado), de forma sustentada, faz descer a qualidade (modo automático). */
 const SLOW_MS: Record<Tier, number> = { alta: 12, media: 20, baixa: Infinity }
 const SLOW_SAMPLES = 20
+
+/** Cantos do painel de KPIs (os mesmos números do kpiBoard em 3d/world.ts), para pôr a ligação por cima dele. */
+const KPI_H = (KPI_WALL.z1 - KPI_WALL.z0) * (360 / 640)
+const KPI_CORNERS = [[1, KPI_WALL.z0], [1, KPI_WALL.z1], [-1, KPI_WALL.z1], [-1, KPI_WALL.z0]].map(
+  ([up, z]) => new THREE.Vector3(KPI_WALL.x + 0.6, 1.55 + (up * KPI_H) / 2, z),
+)
 
 const WALK = 1.3 // m/s
 const STRIDE = 1.35 // m por ciclo de passada (dois passos)
@@ -196,6 +202,15 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
       overlay.appendChild(div)
       return { div, at: new THREE.Vector3((r.x0 + r.x1) / 2, 0.05, r.z1 - 0.7) }
     })
+
+    // a parede de KPIs é uma ligação para o quadro, por cima do painel (as frases das pessoas ficam à frente)
+    const kpiLink = document.createElement('a')
+    kpiLink.href = '#quadro-kpis'
+    kpiLink.className = 'kpi3d'
+    kpiLink.draggable = false
+    kpiLink.setAttribute('aria-label', 'Abrir o quadro de KPIs')
+    kpiLink.innerHTML = '<span>Abrir KPIs</span>'
+    overlay.prepend(kpiLink)
 
     // quadro da sala Usage: a etiqueta é um link (teclado incluído) e o próprio quadro também se pode carregar
     const usageLink = document.createElement('a')
@@ -530,6 +545,18 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
         v.copy(l.at).project(camera)
         l.div.style.transform = `translate(-50%, -50%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`
       }
+      const wall = KPI_CORNERS.map((c) => {
+        v.copy(c).project(camera)
+        return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h }
+      })
+      const left = Math.min(...wall.map((p) => p.x))
+      const top = Math.min(...wall.map((p) => p.y))
+      // fora do ecrã não recebe foco (há a ligação na barra por cima)
+      kpiLink.style.visibility = left + 24 > w || Math.max(...wall.map((p) => p.x)) < 24 ? 'hidden' : 'visible'
+      kpiLink.style.transform = `translate(${left}px, ${top}px)`
+      kpiLink.style.width = `${Math.max(...wall.map((p) => p.x)) - left}px`
+      kpiLink.style.height = `${Math.max(...wall.map((p) => p.y)) - top}px`
+      kpiLink.style.clipPath = `polygon(${wall.map((p) => `${p.x - left}px ${p.y - top}px`).join(',')})`
       v.copy(usageAt).project(camera)
       usageLink.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`
       const placed: { x: number; y: number }[] = []
