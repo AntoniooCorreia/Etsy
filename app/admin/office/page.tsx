@@ -180,11 +180,11 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
           <ul className="team-list">
             {data.presence.map((p) => (
               <li key={p.agent}>
-                <Avatar agent={p.agent} size={40} dim={p.signal !== 'vivo'} />
+                <Avatar agent={p.agent} size={40} dim={!data.tokens[p.agent]} />
                 <div>
                   <b>{AUTHOR_LABEL[p.agent]}</b>
                   <small>
-                    {!data.tokens[p.agent] ? 'sem token: ainda não ligado' : p.signal === 'nunca' ? 'nunca comunicou estado' : p.signal === 'sem_sinal' ? `sem sinal desde ${when(p.since!)}` : `desde ${when(p.since!)}`}
+                    {!data.tokens[p.agent] ? 'sem token: ainda não ligado' : p.signal === 'vivo' ? `desde ${when(p.since!)}` : p.since ? `a descansar · última atividade ${when(p.since)}` : 'a descansar'}
                     {data.calls[p.agent] > 0 ? ` · ${data.calls[p.agent]} chamada(s) por atender` : ''}
                   </small>
                 </div>

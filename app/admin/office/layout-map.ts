@@ -1,4 +1,5 @@
 import type { Agent, State } from '@/lib/team-shared'
+import type { Rest } from './rest'
 
 /**
  * Planta do Office (AntonioLabHQ), em unidades do mundo: x da esquerda para a direita, z de trás para a frente.
@@ -112,6 +113,16 @@ export const LOUNGE_SPOTS: Record<Agent, { seat: Vec; face: Vec }> = {
   gemini: { seat: { x: 9.4, z: 6.85 }, face: { x: 9.4, z: 4 } },
 }
 
+/** Volta de quem passeia no lounge: entre a bancada do café e a mesa redonda, à volta dos lugares de pausa. */
+export const LOUNGE_WALK: readonly Vec[] = [{ x: 5.1, z: 2.7 }, { x: 5.1, z: 4.2 }, { x: 11, z: 4.2 }, { x: 10.2, z: 2.95 }]
+
+/** Onde cada um faz a pausa de pé, por dentro da volta do passeio e virado para a frente. */
+export const PAUSE_SPOTS: Record<Agent, { seat: Vec; face: Vec }> = {
+  muse: { seat: { x: 6.6, z: 3.5 }, face: { x: 7.6, z: 5.5 } },
+  claude: { seat: { x: 8, z: 3.5 }, face: { x: 9, z: 5.5 } },
+  gemini: { seat: { x: 9.4, z: 3.5 }, face: { x: 10.4, z: 5.5 } },
+}
+
 export const KPI_WALL = { x: -12, z0: 2, z1: 7 }
 /** Quadro da sala Usage, na parede do fundo. */
 export const USAGE_WALL = { z: -8, x0: 12.3, x1: 16.7 }
@@ -124,9 +135,14 @@ export function roomOf(p: Vec): RoomId | null {
   return null
 }
 
-/** Onde cada agente deve estar para um estado real. */
-export function targetFor(agent: Agent, state: State): { pos: Vec; face: Vec; room: RoomId; seated: boolean } {
+/** Onde cada agente deve estar para um estado real; parado, conforme o descanso do turno ("leg" = troço do passeio). */
+export function targetFor(agent: Agent, state: State, rest: Rest = 'sofa', leg = 0): { pos: Vec; face: Vec; room: RoomId; seated: boolean } {
   if (state === 'em_reuniao') return { pos: MEETING_SEATS[agent].seat, face: MEETING_SEATS[agent].face, room: 'reunioes', seated: true }
+  if (state === 'parado' && rest === 'passeio') {
+    const i = leg % LOUNGE_WALK.length
+    return { pos: LOUNGE_WALK[i], face: LOUNGE_WALK[(i + 1) % LOUNGE_WALK.length], room: 'lounge', seated: false }
+  }
+  if (state === 'parado' && rest === 'pausa') return { pos: PAUSE_SPOTS[agent].seat, face: PAUSE_SPOTS[agent].face, room: 'lounge', seated: false }
   if (state === 'parado') return { pos: LOUNGE_SPOTS[agent].seat, face: LOUNGE_SPOTS[agent].face, room: 'lounge', seated: true }
   return { pos: DESKS[agent].seat, face: DESKS[agent].screen, room: agent, seated: true }
 }

@@ -101,7 +101,7 @@ async function main() {
     }
     assert.equal(st.events.length, 1) // renovar não é uma mudança
     assert.equal(shown(VALID_MIN.muse).state, 'a_trabalhar')
-    assert.deepEqual([shown(VALID_MIN.muse + 1).state, shown(VALID_MIN.muse + 1).signal], ['parado', 'sem_sinal'])
+    assert.deepEqual([shown(VALID_MIN.muse + 1).state, shown(VALID_MIN.muse + 1).signal], ['parado', 'descanso'])
     // tarefa seguinte
     await send(deps, { ...start, tarefa: 'Outra' }, token.muse)
     assert.equal(shown().task, 'Outra')

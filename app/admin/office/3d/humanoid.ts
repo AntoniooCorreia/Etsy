@@ -246,6 +246,9 @@ export type Pose = {
   t: number
   /** viragem da cabeça (rad) */
   look: number
+  /** 0..1: gesto de pé (só na pausa), e qual */
+  emote?: number
+  gesture?: 'esticar' | 'acenar'
 }
 
 const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2)
@@ -292,6 +295,12 @@ export function pose(r: Rig, p: Pose) {
     r.shoulder[i].rotation.z = (i === 0 ? -1 : 1) * (0.07 + 0.05 * s)
     r.elbow[i].rotation.x = lerp(elbowW, seatedE, s)
     r.wrist[i].rotation.x = lerp(0.1, p.type * 0.25, s)
+    // pausa de pé: esticar os dois braços para cima, ou acenar com um
+    const g = p.gesture === 'acenar' && i === 1 ? 0 : (p.emote ?? 0) * (1 - s)
+    const wave = p.gesture === 'acenar'
+    r.shoulder[i].rotation.x = lerp(r.shoulder[i].rotation.x, wave ? -2.5 : -2.85, g)
+    r.elbow[i].rotation.x = lerp(r.elbow[i].rotation.x, wave ? -0.5 : -0.25, g)
+    r.elbow[i].rotation.z = wave ? Math.sin(p.t * 9) * 0.4 * g : 0
   }
   // ancas: sobe e desce a andar, desce e recua a sentar
   const bob = 0.022 * Math.cos(p.phase * 2) * a
@@ -302,6 +311,7 @@ export function pose(r: Rig, p: Pose) {
   // tronco: contraria a bacia; inclina-se ao sentar/levantar (meio do movimento) e recosta-se no sofá
   const mid = Math.sin(Math.PI * Math.min(1, Math.max(0, p.sit))) // máximo a meio da transição
   r.spine.rotation.x = 0.06 * a + 0.38 * mid + lerp(0, lerp(0.08, -0.22, p.lean) + p.type * 0.12, s)
+  if (p.gesture === 'esticar') r.spine.rotation.x -= 0.1 * (p.emote ?? 0) * (1 - s)
   r.chest.rotation.y = -0.12 * Math.sin(p.phase) * a
   r.chest.scale.set(1, 1 + breathe, 1 + breathe)
   r.neck.rotation.x = -0.05 * a - 0.25 * mid + lerp(0, p.type * -0.08 + p.lean * 0.15, s)
