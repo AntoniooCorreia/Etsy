@@ -49,6 +49,23 @@ const KPI_CORNERS = [[1, KPI_WALL.z0], [1, KPI_WALL.z1], [-1, KPI_WALL.z1], [-1,
   ([up, z]) => new THREE.Vector3(KPI_WALL.x + 0.6, 1.55 + (up * KPI_H) / 2, z),
 )
 
+/** Pontos que têm de caber na janela no computador: a laje, o topo das paredes, a estante do Muse e os dois quadros. */
+const FIT_POINTS = [
+  ...[FLOOR.minX - 0.4, FLOOR.maxX + 0.4].flatMap((x) => [FLOOR.minZ - 0.4, FLOOR.maxZ + 0.4].flatMap((z) => [-0.4, 1.1].map((y) => new THREE.Vector3(x, y, z)))),
+  ...KPI_CORNERS,
+  new THREE.Vector3(-10.5, 2.3, FLOOR.minZ),
+  new THREE.Vector3(USAGE_WALL.x0, 3.2, USAGE_WALL.z + 0.2),
+  new THREE.Vector3(USAGE_WALL.x1, 3.2, USAGE_WALL.z + 0.2),
+]
+/** Folga à volta da cena, em px: em cima cabe a frase da pessoa e o «Abrir Usage». */
+const FIT_PAD = { x: 14, top: 34, bottom: 14 }
+/** Até esta largura do ecrã fica o enquadramento do telemóvel (o mesmo limite do mobile.css). */
+const PHONE = '(max-width: 760px)'
+/** Rotação da câmara no computador: mais de frente do que no telemóvel, para a planta ficar larga como a janela. */
+const WIDE_AZIMUTH = THREE.MathUtils.degToRad(29)
+/** Teto de pixels desenhados: a cena maior não pode pedir muito mais à placa gráfica do que a anterior. */
+const MAX_PIXELS = 4e6
+
 const WALK = 1.3 // m/s
 const STRIDE = 1.35 // m por ciclo de passada (dois passos)
 const SIT_S = 0.95 // s para sentar ou levantar
@@ -122,7 +139,15 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     const CX = (FLOOR.minX + FLOOR.maxX) / 2 // centro da planta
     const camera = new THREE.OrthographicCamera(-VIEW, VIEW, VIEW, -VIEW, 0.1, 200)
     camera.position.set(CX + 20, 22, 24)
+    const phone = window.matchMedia(PHONE)
+    if (!phone.matches) {
+      const r = Math.hypot(20, 24)
+      camera.position.set(CX + r * Math.sin(WIDE_AZIMUTH), 22, r * Math.cos(WIDE_AZIMUTH))
+    }
     camera.lookAt(CX, 0, 0)
+    // caixa da cena vista pela câmara inicial (unidades do mundo, com 0,0 no centro da planta)
+    camera.updateMatrixWorld()
+    const fit = new THREE.Box3().setFromPoints(FIT_POINTS.map((p) => p.clone().applyMatrix4(camera.matrixWorldInverse)))
 
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.target.set(CX, 0, 0)
@@ -136,6 +161,21 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     controls.zoomSpeed = 0.8
     controls.rotateSpeed = 0.6
     controls.zoomToCursor = true
+    // a cena ocupa quase a janela toda: sem zoom, a roda do rato desce e sobe a página em vez de ficar presa aqui.
+    // Aproxima quando a cena está toda à vista e se roda para cima, ou em qualquer altura com o gesto de beliscar (Ctrl).
+    let pageScrollAt = -Infinity
+    const onWheel = (e: WheelEvent) => {
+      if (!el.contains(e.target as Node)) {
+        pageScrollAt = e.timeStamp
+        return
+      }
+      if (e.ctrlKey || camera.zoom > 1.001) return
+      const gliding = e.timeStamp - pageScrollAt < 250 // o resto do mesmo gesto continua a ser da página
+      if (e.deltaY < 0 && el.getBoundingClientRect().top >= 0 && !gliding) return
+      pageScrollAt = e.timeStamp
+      e.stopPropagation()
+    }
+    window.addEventListener('wheel', onWheel, { capture: true, passive: true })
 
     // luz: céu, sol com sombras suaves e candeeiros (à noite)
     const hemi = new THREE.HemisphereLight('#eef3ff', '#b9ab95', 0.45)
@@ -287,7 +327,6 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     const setTier = (t: Tier) => {
       tier = t
       const q = TIERS[t]
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr))
       const wasShadows = renderer.shadowMap.enabled
       renderer.shadowMap.enabled = q.shadows
       sun.castShadow = q.shadows
@@ -526,13 +565,25 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
       const w = el.clientWidth
       const h = el.clientHeight
       if (!w || !h) return
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, TIERS[tier].dpr, Math.max(1, Math.sqrt(MAX_PIXELS / (w * h)))))
       renderer.setSize(w, h, false)
-      const aspect = w / h
-      const k = 0.5
-      camera.left = -VIEW * aspect * k
-      camera.right = VIEW * aspect * k
-      camera.top = VIEW * k
-      camera.bottom = -VIEW * k
+      if (phone.matches) {
+        const aspect = w / h
+        const k = 0.5
+        camera.left = -VIEW * aspect * k
+        camera.right = VIEW * aspect * k
+        camera.top = VIEW * k
+        camera.bottom = -VIEW * k
+      } else {
+        // a planta inteira o maior possível, centrada na área livre; a escala é igual nos dois eixos (não estica)
+        const unit = Math.max((fit.max.x - fit.min.x) / (w - 2 * FIT_PAD.x), (fit.max.y - fit.min.y) / (h - FIT_PAD.top - FIT_PAD.bottom))
+        const cx = (fit.min.x + fit.max.x) / 2
+        const cy = (fit.min.y + fit.max.y) / 2 + ((FIT_PAD.top - FIT_PAD.bottom) / 2) * unit
+        camera.left = cx - (w / 2) * unit
+        camera.right = cx + (w / 2) * unit
+        camera.top = cy + (h / 2) * unit
+        camera.bottom = cy - (h / 2) * unit
+      }
       camera.updateProjectionMatrix()
       wake()
     }
@@ -662,6 +713,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     }
 
     return () => {
+      window.removeEventListener('wheel', onWheel, { capture: true })
       cancelAnimationFrame(raf)
       ro.disconnect()
       document.removeEventListener('visibilitychange', onVis)
