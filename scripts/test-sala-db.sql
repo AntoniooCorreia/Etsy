@@ -12,8 +12,8 @@ drop schema if exists shop cascade;
 create schema shop;
 grant usage on schema shop to service_role;
 create table shop.settings (key text primary key, value jsonb not null, updated_at timestamptz);
-\i supabase/migrations/20261221_team_room.sql
-\i supabase/migrations/20261222_team_meetings.sql
+\ir ../supabase/migrations/20261221_team_room.sql
+\ir ../supabase/migrations/20261222_team_meetings.sql
 
 -- falha se o SQL passar
 create or replace function pg_temp.must_fail(label text, q text) returns void language plpgsql as $$

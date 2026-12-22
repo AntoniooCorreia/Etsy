@@ -1,5 +1,6 @@
 import { getCosts, LISTING_FEE_USD, TRANSACTION_RATE } from '@/lib/costs'
 import { num } from '../charts'
+import { GeminiCalls } from '../office/gemini/parts'
 
 const usd = (n: number) => `$${n.toFixed(2)}`
 const eur = (n: number) => `€${n.toFixed(2)}`
@@ -69,6 +70,10 @@ export default async function Custos() {
         Comissão de venda = {(TRANSACTION_RATE * 100).toFixed(1)}% do valor em shop.sales. O processamento de pagamento e os anúncios pagos do Etsy não entram aqui.
         Produtos em rascunho ou na fila não têm custo.
       </p>
+      <section className="panel" style={{ marginTop: 22 }}>
+        <header><h2>Chamadas ao Gemini (nível grátis)</h2></header>
+        <div className="body"><GeminiCalls limit={20} /></div>
+      </section>
     </>
   )
 }

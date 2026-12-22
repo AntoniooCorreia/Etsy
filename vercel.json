@@ -1,6 +1,7 @@
 {
   "regions": ["dub1"],
   "crons": [
-    { "path": "/api/cron/etsy?sync=1", "schedule": "10 6 * * *" }
+    { "path": "/api/cron/etsy?sync=1", "schedule": "10 6 * * *" },
+    { "path": "/api/cron/gemini", "schedule": "30 8 * * *" }
   ]
 }

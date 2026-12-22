@@ -70,7 +70,8 @@ export type TeamMessage = {
   ref_type: (typeof REF_TYPES)[number] | null
   ref_id: string | null
   details: Record<string, unknown> | null
-  trigger: 'humano' | 'sync' | 'chamado'
+  /** "automatico" = estado da fila do Gemini, escrito pelo servidor (lib/gemini-producao.ts) */
+  trigger: 'humano' | 'sync' | 'chamado' | 'automatico'
   sync_slot: string | null
   /** reunião a que a mensagem pertence ("AAAA-MM-DD 06:30" ou "… 20:30"); só no canal reunioes */
   meeting: string | null
@@ -97,10 +98,12 @@ const WORK_STATES: readonly State[] = ['a_trabalhar', 'a_rever']
  * Continuam a expirar: se o servidor cair a meio, o avatar não fica a trabalhar para sempre.
  */
 export const SHORT_TASKS: readonly string[] = ['A responder à chamada']
+/** O mesmo para a fila "Gemini assume produção" (lib/gemini-producao.ts): minutos por tarefa, com o título a seguir. */
+export const QUEUE_TASK = 'Produção automática: '
 
 /** Há trabalho pendente? Só conta o que o próprio agente comunicou: estado de trabalho e tarefa escrita. */
 export const hasActiveTask = (p: Pick<Presence, 'state' | 'task'>) =>
-  WORK_STATES.includes(p.state) && !!p.task?.trim() && !SHORT_TASKS.includes(p.task.trim())
+  WORK_STATES.includes(p.state) && !!p.task?.trim() && !SHORT_TASKS.includes(p.task.trim()) && !p.task.startsWith(QUEUE_TASK)
 
 export type Presence = {
   agent: Agent

@@ -68,7 +68,8 @@ function sampleValue(v: string | number | boolean | null, type: string, t: (type
   return v
 }
 
-export async function buildWorkbook(spec: ProductSpec, storeName: string): Promise<Buffer> {
+/** aiNote: a nota "criado com assistência de IA" na folha inicial (nos produtos da loja Etsy não vai: regra do António de 12/12). */
+export async function buildWorkbook(spec: ProductSpec, storeName: string, { aiNote = true } = {}): Promise<Buffer> {
   const { workbook: w, listing } = spec
   const t = I18N[listing.language]
   const primary = argb(w.theme.primary)
@@ -102,7 +103,7 @@ export async function buildWorkbook(spec: ProductSpec, storeName: string): Promi
   })
   const after = 7 + w.instructions.length
   start.getCell(`B${after}`).value = t.note
-  start.getCell(`B${after + 2}`).value = t.ai
+  if (aiNote) start.getCell(`B${after + 2}`).value = t.ai
   start.getCell(`B${after + 2}`).font = { italic: true, size: 9, color: { argb: 'FF777777' } }
   start.getCell(`B${after + 3}`).value = `© ${new Date().getFullYear()} ${storeName}`
   start.getCell(`B${after + 3}`).font = { size: 9, color: { argb: 'FF777777' } }
@@ -253,6 +254,18 @@ export async function checkWorkbook(buf: Buffer, spec: ProductSpec): Promise<str
       })
     })
   })
+  // o conteúdo confere: cabeçalhos e a primeira célula de exemplo de cada folha
+  for (const s of spec.workbook.sheets) {
+    const ws = wb.getWorksheet(s.name)
+    if (!ws) problems.push(`Falta a folha "${s.name}"`)
+    else {
+      sheetColumns(s).forEach((c, i) => {
+        if (ws.getCell(HEADER_ROW, i + 1).value !== c.header) problems.push(`"${s.name}": falta a coluna "${c.header}"`)
+      })
+      const first = s.sample_rows[0]?.[0]
+      if (first !== null && first !== '' && first !== undefined && ws.getCell(FIRST_DATA_ROW, 1).value == null) problems.push(`"${s.name}": faltam as linhas de exemplo`)
+    }
+  }
   if (buf.byteLength < 5_000) problems.push('Ficheiro demasiado pequeno')
   return problems.slice(0, 20)
 }

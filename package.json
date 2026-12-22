@@ -11,7 +11,8 @@
     "test:sala": "tsx scripts/test-sala.ts",
     "test:gemini": "tsx scripts/test-gemini.ts",
     "test:kpis": "tsx scripts/test-kpis.ts",
-    "test:antigravity": "tsx scripts/test-antigravity.ts"
+    "test:antigravity": "tsx scripts/test-antigravity.ts",
+    "test:gemini-producao": "tsx scripts/test-gemini-producao.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
