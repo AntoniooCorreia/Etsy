@@ -1,6 +1,6 @@
 /**
  * Gráfico de barras simples (uma série), feito em HTML/CSS: sem bibliotecas, renderizado no servidor.
- * Passa o rato numa barra para ver o valor.
+ * Passa o rato (ou toca) numa barra para ver o valor.
  */
 export function Bars({
   data,
@@ -18,19 +18,20 @@ export function Bars({
 }) {
   if (!data.length) return <div className="empty-state">{empty}</div>
   const max = Math.max(...data.map((d) => d.value), 0)
+  const last = data.length - 1
   const step = every ?? Math.max(1, Math.ceil(data.length / 6))
   return (
     <div className="bars" role="img" aria-label={`Máximo ${format(max)}`}>
       <div className="bars-max">{format(max)}</div>
       <div className="bars-plot" style={{ height }}>
         {data.map((d, i) => (
-          <div key={i} className="bar" data-tip={`${d.tip ?? d.label}: ${format(d.value)}`}>
+          <div key={i} className="bar" tabIndex={-1} data-tip={`${d.tip ?? d.label}: ${format(d.value)}`}>
             <i style={{ height: max ? `${Math.max(d.value ? 2 : 0, (d.value / max) * 100)}%` : 0 }} />
           </div>
         ))}
       </div>
       <div className="bars-axis">
-        {data.map((d, i) => <span key={i}>{i % step === 0 || i === data.length - 1 ? d.label : ''}</span>)}
+        {data.map((d, i) => <span key={i}>{i === last || (i % step === 0 && last - i >= step / 2) ? d.label : ''}</span>)}
       </div>
     </div>
   )
