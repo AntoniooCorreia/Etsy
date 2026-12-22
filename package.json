@@ -11,6 +11,7 @@
     "test:sala": "tsx scripts/test-sala.ts",
     "test:trabalhos": "tsx scripts/test-trabalhos.tsx",
     "test:usage": "tsx scripts/test-usage.tsx",
+    "test:telemovel": "tsx scripts/test-telemovel.tsx",
     "test:gemini": "tsx scripts/test-gemini.ts",
     "test:antigravity": "tsx scripts/test-antigravity.ts",
     "test:gemini-producao": "tsx scripts/test-gemini-producao.ts"

@@ -5,7 +5,9 @@ import { currentAdmin } from '@/lib/session'
 import { countByStatus } from '@/lib/listings'
 import { signOut } from '../login/actions'
 import { Nav } from './nav'
+import { Sidebar } from './sidebar'
 import './admin.css'
+import './mobile.css'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: { default: 'AntonioLabHQ', template: '%s · AntonioLabHQ' } }
@@ -22,20 +24,23 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <div className="app">
-      <aside className="sidebar">
-        <Link href="/admin" className="brand">
-          <div className="brand-mark">AL</div>
-          <div>
-            <b>AntonioLabHQ</b>
-            <small>Etsy · produtos digitais</small>
-          </div>
-        </Link>
+      <Sidebar
+        brand={
+          <Link href="/admin" className="brand">
+            <div className="brand-mark">AL</div>
+            <div>
+              <b>AntonioLabHQ</b>
+              <small>Etsy · produtos digitais</small>
+            </div>
+          </Link>
+        }
+      >
         <Nav readyBadge={<Suspense fallback={null}><ReadyBadge /></Suspense>} />
         <div className="me">
           <span>{user.email}</span>
           <form action={signOut}><button>Terminar sessão</button></form>
         </div>
-      </aside>
+      </Sidebar>
       <div className="content">{children}</div>
     </div>
   )
