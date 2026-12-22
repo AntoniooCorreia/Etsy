@@ -8,7 +8,8 @@ import {
   hasActiveTask, shownPresence, SHORT_TASKS, STATE_TTL_MIN, tokenProblem, agentPostSchema, meetingFor, isMeetingSlot, type AgentPost,
 } from '../lib/team'
 import { AGENTS, type Presence, type State } from '../lib/team-shared'
-import { pathBetween, targetFor, daylight } from '../app/admin/office/layout-map'
+import { DESKS, GEMINI_ART, GEMINI_FLOOR_LAMP, GEMINI_PLANTS, GEMINI_RUGS, GEMINI_STUDIO, ROOMS, pathBetween, roomOf, targetFor, daylight, type BoxZone } from '../app/admin/office/layout-map'
+import { placeFor, routeBetween, smoothPath } from '../app/admin/office/3d/places'
 
 let n = 0
 let chain: Promise<void> = Promise.resolve()
@@ -229,6 +230,111 @@ t('reuniões: só às 06:30 e 20:30, no sync, uma vez; resumo só do Muse e com 
   assert.equal(meetingFor(at('09:00')), '2026-12-21 06:30')
   assert.equal(meetingFor(at('18:00')), '2026-12-21 20:30')
   assert.equal(isMeetingSlot('2026-12-21 07:30'), false)
+})
+
+t('escritório reestruturado do Gemini: zonas dentro da sala, sem colisões e caminho livre desde a porta', () => {
+  const g = ROOMS.gemini
+  assert.equal(g.sub, 'Ateliê de pesquisa')
+
+  const boxInGemini = (name: string, b: BoxZone) => {
+    assert.ok(
+      b.x - b.w / 2 >= g.x0 && b.x + b.w / 2 <= g.x1 && b.z - b.d / 2 >= g.z0 && b.z + b.d / 2 <= g.z1,
+      `peça fora do escritório do Gemini: ${name}`,
+    )
+  }
+  const boxes: [string, BoxZone][] = [
+    ['acousticWall', GEMINI_STUDIO.acousticWall],
+    ['deskMain', GEMINI_STUDIO.deskMain],
+    ['deskWing', GEMINI_STUDIO.deskWing],
+    ['credenza', GEMINI_STUDIO.credenza],
+    ['shelves', GEMINI_STUDIO.shelves],
+    ['loungeChair', GEMINI_STUDIO.loungeChair],
+    ['ottoman', GEMINI_STUDIO.ottoman],
+    ['sideTable', GEMINI_STUDIO.sideTable],
+    ['entryBench', GEMINI_STUDIO.entryBench],
+  ]
+  for (const [name, b] of boxes) boxInGemini(name, b)
+
+  const overlaps = (a: BoxZone, b: BoxZone) =>
+    Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.z - b.z) < (a.d + b.d) / 2
+
+  // Zonas distintas não se sobrepõem (deskMain e deskWing unem-se em L propositadamente)
+  const disjointPairs: [string, BoxZone, string, BoxZone][] = [
+    ['deskMain', GEMINI_STUDIO.deskMain, 'credenza', GEMINI_STUDIO.credenza],
+    ['deskMain', GEMINI_STUDIO.deskMain, 'loungeChair', GEMINI_STUDIO.loungeChair],
+    ['deskMain', GEMINI_STUDIO.deskMain, 'entryBench', GEMINI_STUDIO.entryBench],
+    ['deskWing', GEMINI_STUDIO.deskWing, 'entryBench', GEMINI_STUDIO.entryBench],
+    ['deskWing', GEMINI_STUDIO.deskWing, 'loungeChair', GEMINI_STUDIO.loungeChair],
+    ['credenza', GEMINI_STUDIO.credenza, 'loungeChair', GEMINI_STUDIO.loungeChair],
+    ['loungeChair', GEMINI_STUDIO.loungeChair, 'ottoman', GEMINI_STUDIO.ottoman],
+    ['loungeChair', GEMINI_STUDIO.loungeChair, 'sideTable', GEMINI_STUDIO.sideTable],
+    ['ottoman', GEMINI_STUDIO.ottoman, 'sideTable', GEMINI_STUDIO.sideTable],
+  ]
+  for (const [na, a, nb, b] of disjointPairs) {
+    assert.equal(overlaps(a, b), false, `colisão entre ${na} e ${nb}`)
+  }
+
+  // Ergonomia da secretária e caminho reto da porta até à cadeira sem atravessar mobília
+  const { seat, screen } = DESKS.gemini
+  assert.equal(roomOf(seat), 'gemini')
+  assert.equal(roomOf(screen), 'gemini')
+  const seatDist = Math.hypot(screen.x - seat.x, screen.z - seat.z)
+  assert.ok(seatDist >= 1.5 && seatDist <= 2.1, `distância seat-screen fora do esperado: ${seatDist}`)
+
+  const obstacles: [string, BoxZone][] = [
+    ['deskMain', GEMINI_STUDIO.deskMain],
+    ['deskWing', GEMINI_STUDIO.deskWing],
+    ['credenza', GEMINI_STUDIO.credenza],
+    ['loungeChair', GEMINI_STUDIO.loungeChair],
+    ['ottoman', GEMINI_STUDIO.ottoman],
+    ['sideTable', GEMINI_STUDIO.sideTable],
+    ['entryBench', GEMINI_STUDIO.entryBench],
+  ]
+  for (let i = 0; i <= 20; i++) {
+    const tFrac = i / 20
+    const px = g.door.x + (seat.x - g.door.x) * tFrac
+    const pz = g.door.z + (seat.z - g.door.z) * tFrac
+    for (const [name, b] of obstacles) {
+      const inside = Math.abs(px - b.x) < b.w / 2 && Math.abs(pz - b.z) < b.d / 2
+      assert.equal(inside, false, `caminho da porta para a cadeira atravessa ${name} em (${px.toFixed(2)}, ${pz.toFixed(2)})`)
+    }
+  }
+
+  // Tapetes em duas zonas sem sobreposição, >= 3 plantas, >= 2 obras e candeeiro de pé
+  const gemRugs = GEMINI_RUGS
+  assert.equal(gemRugs.length, 2)
+  for (const r of gemRugs) boxInGemini(r.id, r)
+  assert.equal(overlaps(gemRugs[0], gemRugs[1]), false, 'tapetes do Gemini não devem sobrepor-se')
+
+  const gemPlants = GEMINI_PLANTS
+  assert.ok(gemPlants.length >= 3, 'pelo menos 3 plantas no ateliê do Gemini')
+  for (const p of gemPlants) assert.equal(roomOf(p), 'gemini', `planta fora da sala: ${p.id}`)
+
+  const gemArts = GEMINI_ART
+  assert.ok(gemArts.length >= 2)
+  for (const a of gemArts) assert.equal(roomOf(a), 'gemini', `quadro fora da sala: ${a.id}`)
+
+  assert.equal(roomOf(GEMINI_FLOOR_LAMP), 'gemini', 'candeeiro fora da sala')
+})
+
+t('3D: o Gemini chega à cadeira nova e sai dela sem atravessar os móveis; as distâncias do Muse e do Claude não mudam', () => {
+  const s = GEMINI_STUDIO
+  const furniture = { deskMain: s.deskMain, deskWing: s.deskWing, credenza: s.credenza, loungeChair: s.loungeChair, ottoman: s.ottoman, sideTable: s.sideTable, entryBench: s.entryBench }
+  const desk = placeFor('gemini', 'a_trabalhar')
+  for (const other of [placeFor('gemini', 'parado'), placeFor('gemini', 'em_reuniao')]) {
+    for (const [from, to] of [[other, desk], [desk, other]]) {
+      for (const p of smoothPath(routeBetween(from.stand, from, to)).p) {
+        for (const [name, b] of Object.entries(furniture)) {
+          // 15 cm de folga para o corpo
+          assert.ok(Math.abs(p.x - b.x) > b.w / 2 + 0.15 || Math.abs(p.z - b.z) > b.d / 2 + 0.15, `passa por ${name} em (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`)
+        }
+      }
+    }
+  }
+  for (const a of ['muse', 'claude'] as const) {
+    const p = placeFor(a, 'a_trabalhar')
+    assert.deepEqual([p.seat.z, p.scoot!.z, p.stand.z].map((z) => +z.toFixed(2)), [-4.3, -4.65, -4.78])
+  }
 })
 
 chain.then(() => console.log(`${n} testes ok (o ponto 4, um relatório por sync, é garantido pelo Postgres: scripts/test-sala-db.sql)`))

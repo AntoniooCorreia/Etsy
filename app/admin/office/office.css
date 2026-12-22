@@ -45,6 +45,27 @@
 .desk2d { position: absolute; width: 9%; height: 4%; transform: translate(-50%, -10%); background: #5b5f63; border-radius: 4px; }
 .desk2d i { position: absolute; left: 30%; right: 30%; top: 20%; bottom: 20%; background: #1a1d22; border-radius: 2px; }
 .desk2d.on i { background: #5fb4c2; box-shadow: 0 0 10px #5fb4c2; }
+/* ateliê do Gemini (nogueira, índigo, terracota) */
+.r-gemini .room-label { z-index: 1; }
+.rug2d { position: absolute; border-radius: 6px; background: var(--rug-base, #dfd2be); box-shadow: inset 0 0 0 2px var(--rug-trim, #8d745a); opacity: .9; pointer-events: none; }
+.rug2d::after { content: ''; position: absolute; inset: 16%; border-radius: 4px; background: var(--rug-accent, #c47956); opacity: .28; }
+.art2d { position: absolute; transform: translate(-50%, -20%); height: 4px; background: linear-gradient(90deg, #c86c49, #e0a94c, #5c7d5e); border: 1.5px solid #7d5a3e; border-radius: 2px; box-shadow: 0 1px 3px rgba(56, 38, 22, .2); pointer-events: none; }
+.lamp2d { position: absolute; width: 10px; height: 10px; transform: translate(-50%, -50%); border-radius: 50%; background: #ffdf9e; border: 1.5px solid #c49b59; box-shadow: 0 0 calc(14px + var(--night, 0) * 18px) calc(4px + var(--night, 0) * 8px) rgba(255, 196, 108, calc(.36 + var(--night, 0) * .42)); pointer-events: none; }
+.plant2d { position: absolute; width: 14px; height: 14px; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 38% 36%, #749f6e 0 42%, #4c7450 43% 100%); box-shadow: 0 0 0 2px var(--pot, #c57c58), 0 2px 4px rgba(42, 31, 22, .18); pointer-events: none; }
+.plant2d.plant-tall { width: 17px; height: 17px; }
+.nook2d { position: absolute; width: 3.65%; height: 6.2%; transform: translate(-50%, -50%) rotate(-32deg); background: #33416e; border: 1.5px solid #8f6342; border-radius: 7px; box-shadow: inset 0 -3px 0 #c96d49; pointer-events: none; }
+.pouf2d { position: absolute; width: 2.35%; height: 4.2%; transform: translate(-50%, -50%); background: #f2e9db; border: 1.5px solid #8f6342; border-radius: 50%; pointer-events: none; }
+.sidetable2d { position: absolute; width: 2.5%; height: 4.5%; transform: translate(-50%, -50%); background: #efe6d8; border: 1.5px solid #8f6342; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(207, 162, 85, .35); pointer-events: none; }
+.gemini-wall2d { position: absolute; background: repeating-linear-gradient(90deg, #8f6342 0 3px, #41352d 3px 5px); border-radius: 2px; pointer-events: none; }
+.gemini-wing2d { position: absolute; background: #8f6342; border: 1px solid rgba(52, 34, 22, .28); border-radius: 4px; pointer-events: none; }
+.gemini-credenza2d { position: absolute; background: #efe6d8; border: 1.5px solid #8f6342; border-radius: 4px; pointer-events: none; }
+.gemini-bench2d { position: absolute; background: #8f6342; border: 1px solid rgba(52, 34, 22, .28); border-radius: 4px; box-shadow: inset 0 0 0 2px rgba(217, 197, 167, .45); pointer-events: none; }
+.desk2d.desk-gemini { background: #8f6342; transform: none; border-color: rgba(52, 34, 22, .28); }
+@media (max-width: 760px) {
+  /* no telemóvel o nome da sala fica por cima da parede do fundo: tem de se ler */
+  .gemini-wall2d, .art2d { display: none; }
+  .r-gemini .room-label { background: rgba(236, 224, 205, .88); }
+}
 .table2d { position: absolute; background: #8a6a4f; border-radius: 12px; }
 .sofa2d { position: absolute; background: #6f8f8a; border-radius: 8px; }
 .coffee2d { position: absolute; transform: translate(-50%, -50%); font-size: 18px; }

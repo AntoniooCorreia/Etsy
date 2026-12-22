@@ -5,7 +5,7 @@ import type { Agent, State } from '@/lib/team-shared'
  * A mesma planta serve a vista 2D (vista de cima) e a cena 3D, para ficarem iguais.
  *
  *   z=-8 ┌──────────┬──────────┬──────────┬───────┐
- *        │  Muse    │  Claude  │  Gemini  │       │   gabinetes (gestão / estúdio de produção / laboratório)
+ *        │  Muse    │  Claude  │  Gemini  │       │   gabinetes (gestão / estúdio de produção / ateliê de pesquisa)
  *   z=-1 ├──door────┴──door────┴──door────┤       │
  *        │            corredor          door Usage │   quadro de uso (semana, dia, 5 horas)
  *   z= 1 ├──door────┬──door────┬──door────┤       │
@@ -25,7 +25,7 @@ export const CORRIDOR_END = 12
 export const ROOMS: Record<RoomId, { label: string; sub: string; x0: number; x1: number; z0: number; z1: number; door: Vec; floor: string }> = {
   muse: { label: 'Muse', sub: 'Gestão', x0: -12, x1: -4, z0: -8, z1: -1, door: { x: -8, z: -1 }, floor: '#e9e4da' },
   claude: { label: 'Claude', sub: 'Estúdio de produção', x0: -4, x1: 4, z0: -8, z1: -1, door: { x: 0, z: -1 }, floor: '#f1e6dc' },
-  gemini: { label: 'Gemini', sub: 'Laboratório', x0: 4, x1: 12, z0: -8, z1: -1, door: { x: 8, z: -1 }, floor: '#e3e7f3' },
+  gemini: { label: 'Gemini', sub: 'Ateliê de pesquisa', x0: 4, x1: 12, z0: -8, z1: -1, door: { x: 8, z: -1 }, floor: '#ece0cd' },
   atrio: { label: 'Átrio', sub: 'KPIs da loja', x0: -12, x1: -4, z0: 1, z1: 8, door: { x: -8, z: 1 }, floor: '#e6ebe8' },
   reunioes: { label: 'Sala de reuniões', sub: 'Mesa grande', x0: -4, x1: 4, z0: 1, z1: 8, door: { x: 0, z: 1 }, floor: '#ece7dd' },
   lounge: { label: 'Lounge', sub: 'Café', x0: 4, x1: 12, z0: 1, z1: 8, door: { x: 8, z: 1 }, floor: '#efe5d6' },
@@ -37,8 +37,66 @@ export const ROOMS: Record<RoomId, { label: string; sub: string; x0: number; x1:
 export const DESKS: Record<Agent, { seat: Vec; screen: Vec }> = {
   muse: { seat: { x: -8, z: -4.2 }, screen: { x: -8, z: -6 } },
   claude: { seat: { x: 0, z: -4.2 }, screen: { x: 0, z: -6 } },
-  gemini: { seat: { x: 8, z: -4.2 }, screen: { x: 8, z: -6 } },
+  gemini: { seat: { x: 6.25, z: -4.95 }, screen: { x: 6.25, z: -6.75 } },
 }
+
+export type BoxZone = { x: number; z: number; w: number; d: number }
+
+/**
+ * Planta reestruturada do escritório do Gemini ("Ateliê de pesquisa"):
+ * - Zona 1 (Noroeste): secretária em L em nogueira quente + painel acústico ripado + cadeira índigo/nogueira
+ * - Zona 2 (Nordeste): aparador biblioteca/chá/vinil + prateleiras flutuantes + árvore oliveira
+ * - Zona 3 (Sudeste): recanto de leitura e ideação com poltrona índigo, pufe bouclé, mesa travertino e candeeiro de arco
+ * - Zona 4 (Sudoeste): estante baixa de entrada com globo celestial em latão e planta frondosa
+ * Partilhada entre 3D, 2D e testes para garantir zero colisões e caminho livre desde a porta (8, -1).
+ */
+export const GEMINI_STUDIO = {
+  palette: {
+    floor: '#ece0cd',
+    walnut: '#8f6342',
+    walnutDark: '#523b2c',
+    oak: '#cca072',
+    indigo: '#33416e',
+    indigoDeep: '#273154',
+    sage: '#587462',
+    terracotta: '#c96d49',
+    cream: '#f2e9db',
+    travertine: '#efe6d8',
+    brass: '#cfa255',
+    felt: '#41352d',
+  },
+  acousticWall: { x: 6.25, z: -7.9, w: 3.8, d: 0.08 } as BoxZone,
+  deskMain: { x: 6.25, z: -6.31, w: 2.95, d: 1.0 } as BoxZone,
+  deskWing: { x: 4.8, z: -5.53, w: 0.84, d: 2.56 } as BoxZone,
+  credenza: { x: 9.65, z: -7.35, w: 2.2, d: 0.56 } as BoxZone,
+  shelves: { x: 10.45, z: -7.75, w: 0.88, d: 0.24 } as BoxZone,
+  loungeChair: { x: 10.65, z: -4.15, w: 0.96, d: 0.9 } as BoxZone,
+  ottoman: { x: 9.72, z: -3.55, w: 0.68, d: 0.68 } as BoxZone,
+  sideTable: { x: 10.75, z: -2.65, w: 0.72, d: 0.72 } as BoxZone,
+  entryBench: { x: 4.65, z: -2.75, w: 0.56, d: 1.85 } as BoxZone,
+} as const
+
+export type RugSpec = { id: string; x: number; z: number; w: number; d: number; base: string; accent: string; trim: string; pattern: 'observatory' | 'terracotta-arch' }
+export const GEMINI_RUGS: readonly RugSpec[] = [
+  { id: 'gemini', x: 6.3, z: -5.3, w: 4.1, d: 3.9, base: '#e8dfd0', accent: '#587462', trim: '#384775', pattern: 'observatory' },
+  { id: 'gemini-lounge', x: 10.25, z: -3.55, w: 2.75, d: 3.25, base: '#efe5d6', accent: '#c86f4c', trim: '#d9a452', pattern: 'terracotta-arch' },
+]
+
+export type PlantSpec = { id: string; x: number; z: number; kind: 'tall' | 'bush'; pot: string }
+export const GEMINI_PLANTS: readonly PlantSpec[] = [
+  { id: 'gemini-tree', x: 11.35, z: -7.2, kind: 'tall', pot: '#c87550' },
+  { id: 'gemini-fern', x: 11.15, z: -1.85, kind: 'bush', pot: '#dfd2be' },
+  { id: 'gemini-monstera', x: 5.55, z: -1.75, kind: 'bush', pot: '#c57a54' },
+]
+
+export type ArtSpec = { id: string; x: number; z: number; w: number; h: number; motif: 'celestial' | 'sunset'; frame: string }
+export const GEMINI_ART: readonly ArtSpec[] = [
+  { id: 'gemini-1', x: 6.25, z: -7.86, w: 1.55, h: 1.05, motif: 'celestial', frame: '#7d5639' },
+  { id: 'gemini-2', x: 9.2, z: -7.9, w: 1.22, h: 1.02, motif: 'sunset', frame: '#7d5639' },
+]
+
+/** Candeeiro de arco do recanto de leitura (o de secretária está na própria secretária). */
+export const GEMINI_FLOOR_LAMP: Vec = { x: 11.28, z: -5.25 }
 
 /** Lugares à mesa grande (a mesa está centrada em 0, 4.5). */
 export const MEETING_SEATS: Record<Agent, { seat: Vec; face: Vec }> = {
