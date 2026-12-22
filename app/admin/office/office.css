@@ -8,6 +8,14 @@
 .chip.s-a_rever i { background: var(--p-yellow); }
 .chip.s-em_reuniao i { background: #5b7fa6; }
 .chip.s-parado i { background: var(--p-amber); }
+.live-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--p-line); color: var(--p-muted); font-variant-numeric: tabular-nums; }
+.live-pill i { width: 7px; height: 7px; border-radius: 50%; background: #a7aaa6; }
+.live-pill.l-ao_vivo { color: var(--p-ink); }
+.live-pill.l-ao_vivo i { background: var(--p-green); animation: live-pulse 1.6s ease-in-out infinite; }
+.live-pill.l-a_ligar i { background: var(--p-amber); }
+.live-pill.l-falha i { background: var(--p-red); }
+@keyframes live-pulse { 50% { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .live-pill i { animation: none !important; } }
 .seg { display: inline-flex; border: 1px solid var(--p-line); border-radius: 10px; overflow: hidden; }
 .seg button { border: 0; background: #fff; padding: 6px 12px; font-weight: 700; font-size: 12px; cursor: pointer; color: var(--p-ink); }
 .seg button.on { background: var(--p-teal); color: #fff; }
@@ -45,6 +53,63 @@
 .desk2d { position: absolute; width: 9%; height: 4%; transform: translate(-50%, -10%); background: #5b5f63; border-radius: 4px; }
 .desk2d i { position: absolute; left: 30%; right: 30%; top: 20%; bottom: 20%; background: #1a1d22; border-radius: 2px; }
 .desk2d.on i { background: #5fb4c2; box-shadow: 0 0 10px #5fb4c2; }
+/* ateliê do Gemini (nogueira, índigo, terracota) */
+.r-gemini .room-label { z-index: 1; }
+.rug2d { position: absolute; border-radius: 6px; background: var(--rug-base, #dfd2be); box-shadow: inset 0 0 0 2px var(--rug-trim, #8d745a); opacity: .9; pointer-events: none; }
+.rug2d::after { content: ''; position: absolute; inset: 16%; border-radius: 4px; background: var(--rug-accent, #c47956); opacity: .28; }
+.art2d { position: absolute; transform: translate(-50%, -20%); height: 4px; background: linear-gradient(90deg, #c86c49, #e0a94c, #5c7d5e); border: 1.5px solid #7d5a3e; border-radius: 2px; box-shadow: 0 1px 3px rgba(56, 38, 22, .2); pointer-events: none; }
+.lamp2d { position: absolute; width: 10px; height: 10px; transform: translate(-50%, -50%); border-radius: 50%; background: #ffdf9e; border: 1.5px solid #c49b59; box-shadow: 0 0 calc(14px + var(--night, 0) * 18px) calc(4px + var(--night, 0) * 8px) rgba(255, 196, 108, calc(.36 + var(--night, 0) * .42)); pointer-events: none; }
+.plant2d { position: absolute; width: 14px; height: 14px; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 38% 36%, #749f6e 0 42%, #4c7450 43% 100%); box-shadow: 0 0 0 2px var(--pot, #c57c58), 0 2px 4px rgba(42, 31, 22, .18); pointer-events: none; }
+.plant2d.plant-tall { width: 17px; height: 17px; }
+.nook2d { position: absolute; width: 3.65%; height: 6.2%; transform: translate(-50%, -50%) rotate(-32deg); background: #33416e; border: 1.5px solid #8f6342; border-radius: 7px; box-shadow: inset 0 -3px 0 #c96d49; pointer-events: none; }
+.pouf2d { position: absolute; width: 2.35%; height: 4.2%; transform: translate(-50%, -50%); background: #f2e9db; border: 1.5px solid #8f6342; border-radius: 50%; pointer-events: none; }
+.sidetable2d { position: absolute; width: 2.5%; height: 4.5%; transform: translate(-50%, -50%); background: #efe6d8; border: 1.5px solid #8f6342; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(207, 162, 85, .35); pointer-events: none; }
+.gemini-wall2d { position: absolute; background: repeating-linear-gradient(90deg, #8f6342 0 3px, #41352d 3px 5px); border-radius: 2px; pointer-events: none; }
+.gemini-wing2d { position: absolute; background: #8f6342; border: 1px solid rgba(52, 34, 22, .28); border-radius: 4px; pointer-events: none; }
+.gemini-credenza2d { position: absolute; background: #efe6d8; border: 1.5px solid #8f6342; border-radius: 4px; pointer-events: none; }
+.gemini-bench2d { position: absolute; background: #8f6342; border: 1px solid rgba(52, 34, 22, .28); border-radius: 4px; box-shadow: inset 0 0 0 2px rgba(217, 197, 167, .45); pointer-events: none; }
+.desk2d.desk-gemini { background: #8f6342; transform: none; border-color: rgba(52, 34, 22, .28); }
+/* gabinete do Muse (nogueira escura, preto mate, janela de Lisboa, quadro de giz KPIs) */
+.r-muse .room-label { z-index: 1; top: 9px; pointer-events: none; }
+.muse-rug2d::after { opacity: .16; }
+.muse-window2d { position: absolute; background: linear-gradient(180deg, #6ba4d6 0%, #c8dceb 55%, #e8b57d 100%); border: 1.5px solid #18191c; box-shadow: 4px 0 12px rgba(255, 214, 150, calc(.42 * (1 - var(--night, 0)))); pointer-events: none; }
+.muse-wall2d { position: absolute; background: repeating-linear-gradient(90deg, #4a3222 0 3px, #202225 3px 5px); border-radius: 2px; pointer-events: none; }
+.muse-chalk2d { position: absolute; min-height: 5px; background: #182422; border: 1.5px solid #4a3222; border-radius: 2px; box-shadow: 0 2px 5px rgba(24, 36, 34, .28); z-index: 1; cursor: pointer; }
+.muse-chalk2d:hover { box-shadow: 0 0 0 2px #ebd078, 0 2px 6px rgba(24, 36, 34, .35); }
+.muse-wing2d { position: absolute; background: #4a3222; border: 1px solid rgba(27, 19, 14, .45); border-radius: 4px; pointer-events: none; }
+.muse-mb2d { position: absolute; left: 26%; top: 54%; width: 46%; height: 15%; background: #c9ccd1; border: 1px solid #18191c; border-radius: 2px; transform: rotate(-42deg); }
+.muse-wing2d.on .muse-mb2d { box-shadow: 0 0 6px #e8c468; }
+.muse-sofa2d { position: absolute; background: #2a2c30; border: 1.5px solid #4a3222; border-radius: 6px; box-shadow: inset -3px 0 0 #9e623c; pointer-events: none; }
+.muse-table2d { position: absolute; background: #4a3222; border: 1px solid #18191c; border-radius: 4px; pointer-events: none; }
+.muse-coffee2d { position: absolute; background: #e8dfd1; border: 1.5px solid #4a3222; border-radius: 4px; box-shadow: inset 0 5px 0 #18191c; pointer-events: none; }
+.muse-lamp2d { background: #ffd296; border-color: #c89b54; }
+.desk2d.desk-muse { background: #4a3222; transform: none; border: 1px solid rgba(27, 19, 14, .45); }
+.desk2d.desk-muse i.uw-l { left: 10%; right: 52%; top: 18%; bottom: 48%; transform: rotate(7deg); }
+.desk2d.desk-muse i.uw-r { left: 52%; right: 10%; top: 18%; bottom: 48%; transform: rotate(-7deg); }
+.desk2d.desk-muse.on i { background: #e8c468; box-shadow: 0 0 8px #e8c468; }
+/* estúdio de produção do Claude (carvalho mel, verde pinho, pedra calcária, argila e bronze) */
+.r-claude .room-label { z-index: 1; top: 9px; pointer-events: none; }
+.claude-rug2d::after { opacity: .18; }
+.claude-wall2d { position: absolute; background: repeating-linear-gradient(90deg, #cfa678 0 3px, #1d362f 3px 5px); border-radius: 2px; pointer-events: none; }
+.claude-art2d { background: linear-gradient(90deg, #25433a, #c46d4e, #e8dfd0); border-color: #b58958; }
+.claude-shelf2d { position: absolute; background: #f3eee5; border: 1.5px solid #8c6745; border-radius: 4px; box-shadow: inset 0 3px 0 #25433a; pointer-events: none; }
+.claude-teabar2d { position: absolute; background: #f3eee5; border: 1.5px solid #cfa678; border-radius: 4px; box-shadow: inset 0 4px 0 #c46d4e; pointer-events: none; }
+.claude-proof2d { position: absolute; background: #f3eee5; border: 1.5px solid #8c6745; border-radius: 4px; box-shadow: inset 3px 0 0 #3d6357; pointer-events: none; }
+.claude-daybed2d { position: absolute; background: #25433a; border: 1.5px solid #cfa678; border-radius: 6px; box-shadow: inset 3px 0 0 #c46d4e; pointer-events: none; }
+.claude-sidetable2d { position: absolute; background: #f3eee5; border: 1.5px solid #cfa678; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(181, 137, 88, .35); pointer-events: none; }
+.claude-console2d { position: absolute; background: #cfa678; border: 1px solid #8c6745; border-radius: 4px; box-shadow: inset 0 0 0 2px rgba(215, 194, 163, .55); pointer-events: none; }
+.claude-lamp2d { background: #ffd9a0; border-color: #b58958; }
+.desk2d.desk-claude { background: #cfa678; transform: none; border: 1px solid rgba(140, 103, 69, .55); }
+.desk2d.desk-claude i.mon-main { left: 22%; right: 42%; top: 18%; bottom: 48%; transform: rotate(3deg); }
+.desk2d.desk-claude i.mon-vert { left: 66%; right: 18%; top: 14%; bottom: 52%; transform: rotate(-14deg); }
+.desk2d.desk-claude.on i { background: #7cc4a0; box-shadow: 0 0 8px #7cc4a0; }
+@media (max-width: 760px) {
+  /* no telemóvel o nome da sala fica por cima da parede do fundo: tem de se ler */
+  .gemini-wall2d, .art2d, .muse-wall2d, .muse-chalk2d, .claude-wall2d { display: none; }
+  .r-gemini .room-label { background: rgba(236, 224, 205, .88); }
+  .r-muse .room-label { background: rgba(226, 215, 200, .9); }
+  .r-claude .room-label { background: rgba(239, 231, 220, .9); }
+}
 .table2d { position: absolute; background: #8a6a4f; border-radius: 12px; }
 .sofa2d { position: absolute; background: #6f8f8a; border-radius: 8px; }
 .coffee2d { position: absolute; transform: translate(-50%, -50%); font-size: 18px; }
@@ -57,6 +122,10 @@
 .walker.typing svg { animation: type 1.2s ease-in-out infinite; }
 .walker .bubble { font-size: 10.5px; font-weight: 650; background: #fff; border-radius: 8px; padding: 3px 7px; box-shadow: 0 2px 8px rgba(0, 0, 0, .12); max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px; }
 .walker .bubble.off { color: var(--p-muted); background: #f1efe9; }
+.walker.rest-pausa.standing svg { animation: stretch 4s ease-in-out infinite; }
+.walker.rest-sofa.seated svg { animation: rest 5s ease-in-out infinite; }
+@keyframes stretch { 0%, 55%, 100% { transform: none; } 70%, 85% { transform: translateY(-4px) scaleY(1.08); } }
+@keyframes rest { 50% { transform: translateY(1.5px); } }
 @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-3px); } }
 @keyframes type { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-2deg); } }
 .night-veil { position: absolute; inset: 0; background: #0d1530; opacity: calc(var(--night, 0) * .35); pointer-events: none; z-index: 3; }
@@ -91,19 +160,25 @@
 .jobs-panel h2 { font-size: 16px; margin: 0; }
 .jobs-panel header small { display: block; color: var(--p-muted); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
 .jobs-close { flex: 0 0 32px; height: 32px; border: 1px solid var(--p-line); border-radius: 8px; background: #fff; color: var(--p-ink); font-size: 18px; line-height: 1; cursor: pointer; }
-.jobs-empty { font-size: 13px; margin: 12px 0 0; }
-.jobs { list-style: none; margin: 10px 0 0; padding: 0; }
+.jobs-section { margin-top: 14px; }
+.jobs-section h3 { display: inline; font-size: 13.5px; margin: 0; }
+.jobs-count { font-size: 12px; color: var(--p-muted); margin-left: 4px; }
+.jobs-section > summary { position: relative; cursor: pointer; list-style: none; padding: 4px 20px 4px 0; }
+.jobs-section > summary::-webkit-details-marker { display: none; }
+.jobs-section > summary::after { content: '▾'; position: absolute; right: 2px; top: 4px; color: var(--p-muted); }
+.jobs-section[open] > summary::after { content: '▴'; }
+.jobs-empty { font-size: 13px; margin: 4px 0 0; }
+.jobs { list-style: none; margin: 6px 0 0; padding: 0; }
 .job { border-top: 1px solid var(--p-line); }
 .job summary { display: block; position: relative; padding: 9px 20px 9px 16px; cursor: pointer; list-style: none; overflow-wrap: anywhere; }
 .job summary::-webkit-details-marker { display: none; }
 .job summary::before { content: ''; position: absolute; left: 0; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: #a7aaa6; }
 .job summary::after { content: '▾'; position: absolute; right: 2px; top: 9px; color: var(--p-muted); }
 .job details[open] summary::after { content: '▴'; }
-.job.j-agora summary::before { background: var(--p-green); }
-.job.j-chamada summary::before { background: var(--p-red); }
-.job.j-fila summary::before { background: var(--p-yellow); }
+.job.j-a_fazer summary::before { background: var(--p-green); }
+.job.j-por_fazer summary::before { background: var(--p-yellow); }
 .job-title { display: block; font-size: 13.5px; font-weight: 650; }
-.job-status { display: block; font-size: 11.5px; color: var(--p-muted); }
+.job-summary { display: block; font-size: 12.5px; margin-top: 2px; color: var(--p-muted); }
 .job-detail { padding: 0 0 12px 16px; font-size: 13px; }
 .job-detail a { color: var(--p-teal); font-weight: 650; }
 .job-text { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -114,6 +189,8 @@
 @media (max-width: 760px) {
   .jobs-panel { position: static; width: auto; max-width: none; max-height: none; margin-top: 10px; box-shadow: none; }
   .jobs-close { flex-basis: 44px; height: 44px; }
+  .jobs-section > summary { padding-block: 12px; }
+  .jobs-section > summary::after { top: 12px; }
 }
 
 /* chat + equipa */
@@ -217,3 +294,17 @@
 @media (max-width: 700px) { .gem-new .form-row { grid-template-columns: 1fr; } }
 .gem-top .small, .gem-task .small, .gem-new .small { font-size: 12.5px; }
 .gem-new .form-row > *, .gem-new fieldset { min-width: 0; }
+
+/* ---------- Office grande no computador ----------
+   A cena usa a largura toda da janela e quase toda a altura; por baixo espreita o bloco seguinte.
+   O telemóvel (até 760px) fica como está no mobile.css. */
+@media (min-width: 761px) {
+  .content:has(> .office-wrap) { max-width: none; padding: 16px 16px 48px; --office-h: max(520px, min(100dvh - 184px, (100vw - 248px) * .62)); }
+  .content:has(> .office-wrap) > .page-head { align-items: center; margin-bottom: 12px; }
+  .content:has(> .office-wrap) > .page-head h1 { font-size: 24px; }
+  .content:has(> .office-wrap) > .page-head p { margin-top: 0; font-size: 14px; }
+  .office-wrap { padding: 8px; }
+  .office-bar { margin-bottom: 8px; padding-inline: 4px; }
+  .office3d, .office-loading { height: var(--office-h); }
+  .floor2d { aspect-ratio: 29 / 16; width: min(100%, var(--office-h) * 29 / 16); margin-inline: auto; }
+}

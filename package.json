@@ -10,14 +10,20 @@
     "test:xlsx": "tsx scripts/test-xlsx.ts",
     "test:etsy": "tsx scripts/test-etsy.ts",
     "test:sala": "tsx scripts/test-sala.ts",
+    "test:descanso": "tsx scripts/test-descanso.tsx",
+    "test:tempo-real": "tsx scripts/test-tempo-real.tsx",
     "test:trabalhos": "tsx scripts/test-trabalhos.tsx",
     "test:usage": "tsx scripts/test-usage.tsx",
     "test:telemovel": "tsx scripts/test-telemovel.tsx",
     "test:gemini": "tsx scripts/test-gemini.ts",
     "test:kpis": "tsx scripts/test-kpis.ts",
+    "test:kpis-vivo": "tsx scripts/test-kpis-vivo.ts",
+    "test:kpis-vivo-ui": "tsx scripts/test-kpis-vivo-ui.tsx",
+    "test:reconciliacao": "tsx scripts/test-reconciliacao.ts",
     "test:quadro": "tsx scripts/test-quadro.tsx",
     "test:antigravity": "tsx scripts/test-antigravity.ts",
-    "test:gemini-producao": "tsx scripts/test-gemini-producao.ts"
+    "test:gemini-producao": "tsx scripts/test-gemini-producao.ts",
+    "test:entrega-capas": "tsx scripts/test-entrega-capas.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

@@ -3,12 +3,19 @@ import { join } from 'node:path'
 import { ImageResponse } from 'next/og'
 import type { ReactElement, ReactNode } from 'react'
 import type { PreviewTable } from './preview'
-import { latin, type Page, type Palette } from './produto-paginas'
+import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { latin, wrap, type Page, type Palette } from './produto-paginas'
 
 /** Imagens do anúncio (2000×1500, 4:3), desenhadas a partir de modelos fixos: só mudam textos, cores e páginas. */
 
 export const IMAGE_W = 2000
 export const IMAGE_H = 1500
+/**
+ * Área segura da capa. O Etsy corta a primeira imagem ao centro, em miniaturas quadradas, ao alto e ao baixo
+ * (help.etsy.com/hc/articles/115015663347). Tudo o que interessa na capa fica dentro deste retângulo:
+ * sobrevive a um corte ao centro até 4:5 ao alto e, na altura, até 2000×1300. Fora dele só há fundo.
+ */
+export const COVER_SAFE = { x: 400, y: 100, w: 1200, h: 1300 } as const
 /** O Etsy aceita mais, mas a partir daqui as imagens repetem-se. */
 export const MAX_IMAGES = 7
 
@@ -70,7 +77,7 @@ function Grid({ table, width, palette, t, rows = 8 }: { table: PreviewTable; wid
   const show = (v: string) => (v === '✓' ? t.yes : v === '—' ? t.no : latin(v)) || ' '
   const dash = table.kind === 'dashboard'
   const n = table.headers.length
-  const size = dash ? width / 28 : Math.min(width / 40, width / n / 6.6)
+  const size = gridSize(table, width)
   const clip = { overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' } as const
   return (
     <div style={{ ...col, width, background: '#fff', borderRadius: 14, overflow: 'hidden', boxShadow: '0 24px 60px rgba(0,0,0,0.30)', flexShrink: 0 }}>
@@ -95,6 +102,27 @@ function Grid({ table, width, palette, t, rows = 8 }: { table: PreviewTable; wid
   )
 }
 
+const gridSize = (table: PreviewTable, width: number) => (table.kind === 'dashboard' ? width / 28 : Math.min(width / 40, width / table.headers.length / 6.6))
+/** Quantas linhas inteiras da folha cabem na altura dada (contas folgadas: a imagem nunca corta uma linha a meio). */
+function gridRows(table: PreviewTable, box: { w: number; h: number }) {
+  const s = gridSize(table, box.w)
+  const head = s * 1.25 * 1.3 + s * 1.8 + (table.kind === 'dashboard' ? 0 : s * 0.86 * 1.3 * 2 + s * 1.2)
+  return Math.max(1, Math.min(8, Math.floor((box.h - head) / (s * 1.3 + s * 1.2 + 1))))
+}
+
+/** Uma ou duas páginas inteiras lado a lado, dentro da caixa. */
+function CoverPages({ pages, box }: { pages: Page[]; box: { w: number; h: number } }) {
+  const ratio = Math.max(...pages.map((p) => p.h / p.w))
+  const width = Math.min(box.h / ratio, (box.w - (pages.length - 1) * 60) / pages.length)
+  return (
+    <div style={{ display: 'flex' }}>
+      {pages.map((pg, i) => (
+        <div key={i} style={{ display: 'flex', marginLeft: i ? 60 : 0 }}><Sheet page={pg} width={width} /></div>
+      ))}
+    </div>
+  )
+}
+
 const Frame = ({ palette, title, children }: { palette: Palette; title: string; children: ReactNode }) => (
   <div style={{ ...col, width: '100%', height: '100%', background: palette.soft, fontFamily: 'Arimo', padding: '90px 100px' }}>
     <div style={{ ...col, alignItems: 'flex-start' }}>
@@ -107,41 +135,51 @@ const Frame = ({ palette, title, children }: { palette: Palette; title: string; 
 
 export type ProductVisual = { kind: 'pdf'; pages: Page[] } | { kind: 'xlsx'; sheets: PreviewTable[] }
 
-/** Capa, o que inclui, por dentro (1 a 4) e como funciona. */
-export async function buildImages(o: { capa: { titulo: string; subtitulo: string; destaques: string[] }; lang: Lang; palette: Palette; visual: ProductVisual }): Promise<Buffer[]> {
+/** Textos da capa já partidos em linhas medidas, e o espaço que sobra para o produto. */
+export async function layoutCover(titulo: string, subtitulo: string, facts: string[]) {
+  const doc = await PDFDocument.create()
+  // a Arimo das imagens tem as larguras da Helvetica
+  const [bold, reg] = [await doc.embedFont(StandardFonts.HelveticaBold), await doc.embedFont(StandardFonts.Helvetica)]
+  const { w, h } = COVER_SAFE
+  let size = 112
+  while (size > 60 && wrap(titulo, bold, size, w).length > 2) size -= 4
+  const title = { size, lines: wrap(titulo, bold, size, w) }
+  const sub = { size: 42, lines: wrap(subtitulo, reg, 42, w) }
+  let chip = 34
+  while (chip > 20 && facts.reduce((a, f) => a + bold.widthOfTextAtSize(f, chip) + 70, 0) > w) chip--
+  const text = 14 + 30 + title.lines.length * title.size * 1.08 + 18 + sub.lines.length * sub.size * 1.3 + 26 + (chip * 1.2 + 28)
+  return { title, sub, chip, visual: { w, h: Math.floor(h - text - 44) } }
+}
+
+/** Capa, o que inclui, por dentro (1 a 4) e como funciona. `limit` serve para desenhar só as primeiras. */
+export async function buildImages(o: { capa: { titulo: string; subtitulo: string; destaques: string[] }; lang: Lang; palette: Palette; visual: ProductVisual }, limit = MAX_IMAGES): Promise<Buffer[]> {
   const { palette: p, visual: v } = o
   const t = T[o.lang]
   const capa = { titulo: latin(o.capa.titulo), subtitulo: latin(o.capa.subtitulo), destaques: o.capa.destaques.map(latin) }
   // o número vem do ficheiro gerado, nunca do Gemini
   const facts = v.kind === 'pdf' ? ['PDF', `${v.pages.length} ${t.pages}`, 'US Letter + A4'] : ['Excel + Google Sheets', `${v.sheets.length - 1} ${t.sheets}`]
-  const longest = Math.max(...capa.titulo.split(/\s+/).map((w) => w.length))
-  const titleSize = Math.min(capa.titulo.length <= 24 ? 132 : capa.titulo.length <= 42 ? 108 : 84, 1500 / longest)
+  const cover = await layoutCover(capa.titulo, capa.subtitulo, facts)
   const pdf = v.kind === 'pdf' ? v.pages : []
   const inner = pdf.slice(1)
 
   const els: ReactElement[] = [
-    <div key="capa" style={{ display: 'flex', width: '100%', height: '100%', backgroundImage: `linear-gradient(120deg, ${p.primary}, #14211F)`, fontFamily: 'Arimo', color: '#fff' }}>
-      <div style={{ ...col, width: 980, padding: '0 40px 0 100px', justifyContent: 'center' }}>
-        <div style={{ display: 'flex', width: 150, height: 14, background: p.accent, marginBottom: 44 }} />
-        <div style={{ display: 'flex', fontSize: titleSize, fontWeight: 700, lineHeight: 1.05 }}>{capa.titulo}</div>
-        <div style={{ display: 'flex', fontSize: 46, lineHeight: 1.3, marginTop: 36, color: '#E6ECEA' }}>{capa.subtitulo}</div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', marginTop: 56 }}>
-          {facts.map((f) => (
-            <div key={f} style={{ display: 'flex', background: p.accent, color: '#1B2625', fontWeight: 700, fontSize: 36, padding: '16px 28px', borderRadius: 14, marginRight: 18, marginBottom: 18 }}>{f}</div>
-          ))}
-        </div>
+    <div key="capa" style={{ ...col, width: '100%', height: '100%', alignItems: 'center', backgroundImage: `linear-gradient(120deg, ${p.primary}, #14211F)`, fontFamily: 'Arimo', color: '#fff', padding: `${COVER_SAFE.y}px ${COVER_SAFE.x}px` }}>
+      <div style={{ display: 'flex', width: 150, height: 14, background: p.accent, marginBottom: 30, flexShrink: 0 }} />
+      {cover.title.lines.map((l, i) => (
+        <div key={i} style={{ display: 'flex', fontSize: cover.title.size, height: cover.title.size * 1.08, lineHeight: 1.08, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>{l}</div>
+      ))}
+      <div style={{ ...col, alignItems: 'center', marginTop: 18, flexShrink: 0 }}>
+        {cover.sub.lines.map((l, i) => (
+          <div key={i} style={{ display: 'flex', fontSize: cover.sub.size, height: cover.sub.size * 1.3, lineHeight: 1.3, color: '#E6ECEA', whiteSpace: 'nowrap' }}>{l}</div>
+        ))}
       </div>
-      <div style={{ display: 'flex', position: 'relative', width: 1020, height: '100%' }}>
-        {v.kind === 'pdf' ? (
-          [inner[1], inner[0]].filter(Boolean).map((pg, i, a) => (
-            <div key={i} style={{ position: 'absolute', display: 'flex', left: a.length === 1 ? 140 : i ? 60 : 330, top: a.length === 1 ? 260 : i ? 330 : 190 }}><Sheet page={pg} width={a.length === 1 ? 740 : 620} rotate={i ? -4 : 5} /></div>
-          ))
-        ) : (
-          <>
-            <div style={{ position: 'absolute', display: 'flex', left: 60, top: 170 }}><Grid table={v.sheets[1] ?? v.sheets[0]} width={900} palette={p} t={t} /></div>
-            <div style={{ position: 'absolute', display: 'flex', left: 0, top: 800 }}><Grid table={v.sheets[0]} width={760} palette={p} t={t} rows={5} /></div>
-          </>
-        )}
+      <div style={{ display: 'flex', marginTop: 26, flexShrink: 0 }}>
+        {facts.map((f) => (
+          <div key={f} style={{ display: 'flex', background: p.accent, color: '#1B2625', fontWeight: 700, fontSize: cover.chip, lineHeight: 1.2, padding: '14px 26px', borderRadius: 14, margin: '0 9px', whiteSpace: 'nowrap' }}>{f}</div>
+        ))}
+      </div>
+      <div style={{ display: 'flex', flex: 1, alignItems: 'center', justifyContent: 'center', marginTop: 44 }}>
+        {v.kind === 'pdf' ? <CoverPages pages={(inner.length ? inner : pdf).slice(0, 2)} box={cover.visual} /> : <Grid table={v.sheets[1] ?? v.sheets[0]} width={cover.visual.w} palette={p} t={t} rows={gridRows(v.sheets[1] ?? v.sheets[0], cover.visual)} />}
       </div>
     </div>,
     <Frame key="inclui" palette={p} title={t.inside}>
@@ -184,6 +222,6 @@ export async function buildImages(o: { capa: { titulo: string; subtitulo: string
   )
   // uma de cada vez: cada imagem de 2000×1500 ocupa dezenas de MB em memória
   const out: Buffer[] = []
-  for (const el of els) out.push(await render(el))
+  for (const el of els.slice(0, limit)) out.push(await render(el))
   return out
 }

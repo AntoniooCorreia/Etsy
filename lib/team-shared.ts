@@ -81,16 +81,31 @@ export type TeamMessage = {
   created_at: string
 }
 
+/* ---------------- chamadas (menções) por atender ---------------- */
+
+/** Pedido só para dizer "estou cá" ("@gemini marca presença na Sala."). Não é trabalho. */
+export const isPresenceRequest = (m: Pick<TeamMessage, 'body'>) =>
+  /^marcar? presença( na sala)?[.!]*$/i.test(m.body.replace(/@\w+/g, '').trim())
+
+/**
+ * Das chamadas a um agente, as que continuam por atender. Um pedido de presença fica também atendido quando
+ * o agente responde a uma chamada mais recente: repetir o pedido não deixa o antigo pendurado.
+ */
+export function openCalls(calls: TeamMessage[], answered: ReadonlySet<string>) {
+  const lastAnswered = Math.max(-Infinity, ...calls.filter((c) => answered.has(c.id)).map((c) => Date.parse(c.created_at)))
+  return calls.filter((c) => !answered.has(c.id) && !(isPresenceRequest(c) && Date.parse(c.created_at) < lastAnswered))
+}
+
 /* ---------------- estado de cada agente (Office) ---------------- */
 
 export const STATES = ['a_trabalhar', 'a_rever', 'em_reuniao', 'parado'] as const
 export type State = (typeof STATES)[number]
 export const STATE_LABEL: Record<State, string> = { a_trabalhar: 'A trabalhar', a_rever: 'A rever / publicar', em_reuniao: 'Em reunião', parado: 'Parado' }
 
-/** Sem tarefa ativa, um estado comunicado há mais do que isto conta como "sem sinal" (mostrado como parado). */
-export const STATE_TTL_MIN = 90
+/** Um estado de trabalho comunicado há mais do que isto sem renovação deixa de contar: o agente aparece a descansar. Quem trabalha renova o estado no início, durante e no fim da tarefa. */
+export const STATE_TTL_MIN = 30
 
-/** Estados de trabalho: com uma tarefa escrita não expiram, até o agente comunicar outra coisa. */
+/** Estados de trabalho com tarefa escrita (hasActiveTask serve para os trabalhos/quadro, não para manter o sinal vivo). */
 const WORK_STATES: readonly State[] = ['a_trabalhar', 'a_rever']
 
 /**
@@ -126,29 +141,29 @@ export type PresenceEvent = Pick<Presence, 'agent' | 'state' | 'task' | 'set_by'
 export const externalActive = (p: Pick<Presence, 'origin' | 'expires_at'>, now: Date) =>
   p.origin === 'antigravity' && !!p.expires_at && now.getTime() <= new Date(p.expires_at).getTime()
 
-/** O que o Office mostra: o estado comunicado, ou "parado" se o agente nunca falou ou se o sinal é velho e não há tarefa ativa. */
+/** O que o Office mostra: o trabalho comunicado, ou o agente a descansar (parado, sem tarefa, nunca falou, ou sem renovação há mais de STATE_TTL_MIN). */
 export type ShownPresence = {
   agent: Agent
   state: State
   task: string | null
   ref: string | null
-  /** 'vivo' = tarefa ativa, ou comunicado há menos de STATE_TTL_MIN; 'sem_sinal' = velho; 'nunca' = nunca comunicou */
-  signal: 'vivo' | 'sem_sinal' | 'nunca'
+  /** 'vivo' = a trabalhar, a rever ou em reunião, renovado há menos de STATE_TTL_MIN; 'descanso' = todos os outros casos */
+  signal: 'vivo' | 'descanso'
   /** última vez que o agente comunicou (não muda enquanto a tarefa ativa mantém o estado) */
   since: string | null
 }
 
 export function shownPresence(agent: Agent, p: Presence | undefined, now: Date, ttlMin = STATE_TTL_MIN): ShownPresence {
-  if (!p) return { agent, state: 'parado', task: null, ref: null, signal: 'nunca', since: null }
-  const fresh = p.expires_at
-    ? now.getTime() <= new Date(p.expires_at).getTime()
-    : hasActiveTask(p) || now.getTime() - new Date(p.updated_at).getTime() <= ttlMin * 60e3
+  if (!p) return { agent, state: 'parado', task: null, ref: null, signal: 'descanso', since: null }
+  const ageMs = now.getTime() - new Date(p.updated_at).getTime()
+  const fresh = ageMs <= ttlMin * 60e3 && (!p.expires_at || now.getTime() <= new Date(p.expires_at).getTime())
+  const working = fresh && p.state !== 'parado' && !(WORK_STATES.includes(p.state) && !p.task?.trim())
   return {
     agent,
-    state: fresh ? p.state : 'parado',
+    state: working ? p.state : 'parado',
     task: fresh ? p.task : null,
     ref: fresh && p.ref_type ? `${p.ref_type} ${p.ref_id}` : null,
-    signal: fresh ? 'vivo' : 'sem_sinal',
+    signal: working ? 'vivo' : 'descanso',
     since: p.updated_at,
   }
 }

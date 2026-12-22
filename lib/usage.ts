@@ -1,8 +1,8 @@
 import { db } from './db'
 import { callsToday, geminiMode } from './gemini'
-import type { ApiUsage, NewRecord, UsageRecord } from './usage-shared'
+import { buildUsageSnapshot, type ApiUsage, type NewRecord, type UsageLiveSnapshot, type UsageRecord } from './usage-shared'
 
-/** Uso das subscrições: registos manuais (shop.usage_records) e o contador automático da API do Gemini. Só servidor. */
+/** Uso das subscrições: registos manuais (shop.usage_records) e o contador automático da API do Gemini. Só servidor, sem chamadas a modelos de IA. */
 
 /** O registo que vale para cada fornecedor e período. */
 export async function currentUsage(): Promise<UsageRecord[]> {
@@ -32,4 +32,40 @@ export async function apiUsage(now = new Date()): Promise<ApiUsage> {
   }
   const [mode, day, last5h, last7d] = await Promise.all([geminiMode(), callsToday(), since(5 * 3600e3), since(7 * 864e5)])
   return { day, dayCap: mode.daily_cap, last5h, last7d, readAt: now.toISOString() }
+}
+
+/** Leitura leve e direta da nossa base de dados para o cartão do Office e para a sala Usage. Nunca chama IA. */
+export async function readUsageSnapshot(options: { includeHistory?: boolean; now?: Date } = {}): Promise<UsageLiveSnapshot> {
+  const now = options.now ?? new Date()
+  const includeHistory = !!options.includeHistory
+  const [recordsRes, apiRes, historyRes] = await Promise.all([
+    currentUsage()
+      .then((data) => ({ data, error: false as const }))
+      .catch((e) => {
+        console.error('usage: leitura de registos falhou', e)
+        return { data: null, error: true as const }
+      }),
+    apiUsage(now)
+      .then((data) => ({ data, error: false as const }))
+      .catch((e) => {
+        console.error('usage: leitura do contador Gemini falhou', e)
+        return { data: null, error: true as const }
+      }),
+    includeHistory
+      ? usageHistory()
+          .then((data) => ({ data, error: false as const }))
+          .catch((e) => {
+            console.error('usage: leitura do histórico falhou', e)
+            return { data: null, error: true as const }
+          })
+      : Promise.resolve({ data: undefined, error: false as const }),
+  ])
+  return buildUsageSnapshot({
+    records: recordsRes.data,
+    recordsError: recordsRes.error,
+    api: apiRes.data,
+    apiError: apiRes.error,
+    ...(includeHistory ? { history: historyRes.data ?? null, historyError: historyRes.error } : {}),
+    serverNow: now.toISOString(),
+  })
 }

@@ -8,7 +8,7 @@
 const DAY = 86_400_000
 
 /** Uma encomenda (Etsy) ou uma transação (tabela shop.sales, plano B). Sem dados do comprador. */
-export type Order = { id: number; at: string; revenue: number; discount?: number; mismatch?: boolean; items: { listing_id: number | null; qty: number }[] }
+export type Order = { id: number; at: string; revenue: number; discount?: number; mismatch?: boolean; /** impostos e portes pagos pelo comprador; ausentes = zero */ tax?: number; shipping?: number; items: { listing_id: number | null; qty: number }[] }
 export type Source = 'etsy' | 'tabela'
 export type Orders = { source: Source; readAt: string | null; from: string; orders: Order[]; error?: string }
 
@@ -158,6 +158,11 @@ export type Receipt = {
   discount_amt?: Money
   /** total_price menos descontos, segundo o Etsy: serve para conferir a conta */
   subtotal?: Money
+  /** pagos pelo comprador além do subtotal: sales tax, IVA, portes e embrulho */
+  total_tax_cost?: Money
+  total_vat_cost?: Money
+  total_shipping_cost?: Money
+  gift_wrap_price?: Money
   transactions?: { listing_id: number | null; quantity?: number }[]
 }
 
@@ -182,12 +187,17 @@ export function toOrder(r: Receipt): Order | null {
   const at = r.created_timestamp ?? r.create_timestamp
   if (!at) throw new Error(`Encomenda ${r.receipt_id} sem data`)
   const { revenue, check } = orderRevenue(r)
+  const paid = (...m: (Money | undefined)[]) => m.reduce((s, x) => s + (x ? cents(x) : 0), 0) / 100
+  const tax = paid(r.total_tax_cost, r.total_vat_cost)
+  const shipping = paid(r.total_shipping_cost, r.gift_wrap_price)
   return {
     id: r.receipt_id,
     at: new Date(at * 1000).toISOString(),
     revenue,
     discount: discountCents(r) / 100,
     ...(check ? {} : { mismatch: true }),
+    ...(tax ? { tax } : {}),
+    ...(shipping ? { shipping } : {}),
     items: (r.transactions ?? []).map((t) => ({ listing_id: t.listing_id ? Number(t.listing_id) : null, qty: t.quantity ?? 1 })),
   }
 }

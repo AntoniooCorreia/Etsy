@@ -8,8 +8,8 @@ export const dynamic = 'force-dynamic'
  * Office (AntonioLabHQ): estado de cada agente.
  * GET  → estado de todos, como o Office o mostra.
  * POST → o agente do token comunica o seu estado: {"estado":"a_trabalhar"|"a_rever"|"em_reuniao"|"parado","tarefa":"…"}.
- * Com "a_trabalhar" ou "a_rever" e uma tarefa, o estado mantém-se até o agente comunicar outro (não expira aos 90 min):
- * ao acabar, comunicar "parado" ou a tarefa seguinte. Sem tarefa, expira como antes.
+ * Quem trabalha renova o estado, com a tarefa, pelo menos de 30 em 30 min; ao acabar, comunica "parado" ou a tarefa seguinte.
+ * Sem renovação, sem tarefa ou "parado", o Office mostra o agente a descansar no lounge (signal "descanso").
  * Cada agente só muda o seu próprio estado. Mudar de estado não publica nada no chat.
  * Com a sala em pausa (ou sem configuração legível) o POST é recusado; o GET continua a funcionar,
  * porque ler não muda nada e deixa o agente saber que está em pausa.

@@ -72,8 +72,231 @@ export function usageCell(period: UsagePeriod, r: UsageRecord | undefined, now: 
 /** Contador automático: chamadas desta app à API do Gemini. Não é a quota do Antigravity. */
 export type ApiUsage = { day: number; dayCap: number; last5h: number; last7d: number; readAt: string }
 
+/** Polling leve ao nosso servidor (sem IA): intervalo, backoff máximo e timeout. */
+export const USAGE_POLL_MS = 3_000
+export const USAGE_POLL_MAX_BACKOFF_MS = 60_000
+export const USAGE_POLL_TIMEOUT_MS = 12_000
+
+export type UsageSide = {
+  text: string
+  derived: boolean
+  note?: string
+  empty: boolean
+}
+
+/** Separação explícita de usado e restante (nunca só uma percentagem solta). */
+export type UsageSplit = {
+  used: UsageSide
+  remaining: UsageSide
+  /** Só quando measure === 'indefinido': guarda o texto original sem inventar sentido. */
+  rawNote?: string
+}
+
+export const callsWord = (n: number) => (n === 1 ? 'chamada' : 'chamadas')
+
+export function usageSplit(cell: UsageCell): UsageSplit {
+  if (cell.state === 'sem_registo') {
+    return {
+      used: { text: 'sem registo', derived: false, empty: true },
+      remaining: { text: 'sem registo', derived: false, empty: true },
+    }
+  }
+  const { record, derived } = cell
+  if (record.measure === 'usado') {
+    return {
+      used: { text: pctText(record.pct), derived: false, empty: false },
+      remaining: {
+        text: pctText(derived?.pct ?? round2(100 - record.pct)),
+        derived: true,
+        note: 'derivado: 100 − usado',
+        empty: false,
+      },
+    }
+  }
+  if (record.measure === 'restante') {
+    return {
+      used: {
+        text: pctText(derived?.pct ?? round2(100 - record.pct)),
+        derived: true,
+        note: 'derivado: 100 − restante',
+        empty: false,
+      },
+      remaining: { text: pctText(record.pct), derived: false, empty: false },
+    }
+  }
+  return {
+    used: { text: 'não indicado', derived: false, empty: true },
+    remaining: { text: 'não indicado', derived: false, empty: true },
+    rawNote: `Valor registado: ${pctText(record.pct)} (a fonte não indicou se é usado ou restante)`,
+  }
+}
+
+export function apiUsageSplit(api: ApiUsage, period: '5h' | 'diario' | 'semanal'): UsageSplit {
+  if (period === '5h') {
+    return {
+      used: { text: `${api.last5h} ${callsWord(api.last5h)}`, derived: false, empty: false },
+      remaining: { text: 'sem teto na app', derived: false, empty: true },
+    }
+  }
+  if (period === 'semanal') {
+    return {
+      used: { text: `${api.last7d} ${callsWord(api.last7d)}`, derived: false, empty: false },
+      remaining: { text: 'sem teto na app', derived: false, empty: true },
+    }
+  }
+  const rem = Math.max(0, api.dayCap - api.day)
+  const usedPct = api.dayCap > 0 ? round2(Math.min(100, (api.day / api.dayCap) * 100)) : null
+  const remPct = api.dayCap > 0 ? round2(Math.max(0, (rem / api.dayCap) * 100)) : null
+  return {
+    used: {
+      text: `${api.day} de ${api.dayCap} ${callsWord(api.dayCap)}${usedPct !== null ? ` (${pctText(usedPct)})` : ''}`,
+      derived: false,
+      note: usedPct !== null ? 'percentagem derivada do teto diário' : undefined,
+      empty: false,
+    },
+    remaining: {
+      text: `${rem} ${callsWord(rem)}${remPct !== null ? ` (${pctText(remPct)})` : ''}`,
+      derived: true,
+      note: 'derivado: teto − usadas',
+      empty: false,
+    },
+  }
+}
+
+/* ---------------- relógio, idade e contagem ao segundo (cálculo local) ---------------- */
+
+export function formatDurationSeconds(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds))
+  const days = Math.floor(s / 86_400)
+  const hours = Math.floor((s % 86_400) / 3600)
+  const mins = Math.floor((s % 3600) / 60)
+  const secs = s % 60
+  if (days > 0) return `${days}d ${hours}h ${mins}m ${secs}s`
+  if (hours > 0) return `${hours}h ${mins}m ${secs}s`
+  if (mins > 0) return `${mins}m ${secs}s`
+  return `${secs}s`
+}
+
+export function formatAgeSeconds(iso: string | null, nowMs: number): string {
+  if (!iso) return 'sem registo'
+  const ts = Date.parse(iso)
+  if (Number.isNaN(ts)) return 'sem registo'
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000))
+  return `há ${formatDurationSeconds(diffSec)}`
+}
+
+export function formatCountdownSeconds(resetsAtIso: string | null, nowMs: number): { text: string; expired: boolean } {
+  if (!resetsAtIso) return { text: 'não indicado', expired: false }
+  const ts = Date.parse(resetsAtIso)
+  if (Number.isNaN(ts)) return { text: 'não indicado', expired: false }
+  const diffMs = ts - nowMs
+  if (diffMs <= 0) {
+    return { text: `renovou há ${formatDurationSeconds(Math.floor(-diffMs / 1000))}`, expired: true }
+  }
+  return { text: `renova em ${formatDurationSeconds(Math.ceil(diffMs / 1000))}`, expired: false }
+}
+
+export function formatLisbonClock(ms: number): string {
+  return new Date(ms).toLocaleTimeString('pt-PT', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZone: 'Europe/Lisbon',
+  })
+}
+
+export function formatLisbonDateTimeSeconds(iso: string): string {
+  return new Date(iso).toLocaleString('pt-PT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZone: 'Europe/Lisbon',
+  })
+}
+
+/** Próxima meia-noite em Lisboa (respeita mudança de hora inverno/verão). */
+export function nextLisbonMidnight(nowMs: number): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Lisbon',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(nowMs))
+  const g = (t: string) => Number(parts.find((x) => x.type === t)?.value ?? 0)
+  const nextDay = new Date(Date.UTC(g('year'), g('month') - 1, g('day') + 1))
+  const y = nextDay.getUTCFullYear()
+  const m = String(nextDay.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(nextDay.getUTCDate()).padStart(2, '0')
+  const resolved = fromLisbonInput(`${y}-${m}-${d}T00:00`)
+  return (resolved ?? nextDay).toISOString()
+}
+
+/* ---------------- snapshot ao vivo e versão ---------------- */
+
+export type UsageLiveSnapshot = {
+  v: string
+  serverNow: string
+  records: UsageRecord[] | null
+  recordsError: boolean
+  api: ApiUsage | null
+  apiError: boolean
+  history?: UsageRecord[] | null
+  historyError?: boolean
+}
+
+/** Resposta curta quando nada mudou desde ?v=<versão>: só a hora da leitura do servidor. */
+export type UsageLiveSame = {
+  same: true
+  v: string
+  serverNow: string
+  apiReadAt: string | null
+}
+
+export type UsageLiveResponse = UsageLiveSnapshot | UsageLiveSame
+
+function shortHash(input: string): string {
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i)
+    h1 ^= ch
+    h1 = Math.imul(h1, 0x01000193)
+    h2 ^= ch
+    h2 = Math.imul(h2, 0x85ebca6b)
+  }
+  return `${(h1 >>> 0).toString(36)}-${(h2 >>> 0).toString(36)}`
+}
+
+export function usageVersion(input: {
+  records: UsageRecord[] | null
+  recordsError: boolean
+  api: ApiUsage | null
+  apiError: boolean
+  history?: UsageRecord[] | null
+  historyError?: boolean
+}): string {
+  const payload = {
+    re: input.recordsError,
+    r: (input.records ?? [])
+      .map((r) => [r.id, r.provider, r.period, r.measure, r.pct, r.resets_at, r.observed_at, r.source, r.note, r.created_at])
+      .sort((a, b) => Number(a[0]) - Number(b[0])),
+    ae: input.apiError,
+    a: input.api ? [input.api.day, input.api.dayCap, input.api.last5h, input.api.last7d] : null,
+    he: input.historyError ?? false,
+    h: input.history === undefined ? undefined : (input.history ?? []).map((r) => r.id),
+  }
+  return shortHash(JSON.stringify(payload))
+}
+
+export function buildUsageSnapshot(input: Omit<UsageLiveSnapshot, 'v'>): UsageLiveSnapshot {
+  return { ...input, v: usageVersion(input) }
+}
+
 /** Um quadro por pessoa: as mesmas linhas no Office (2D, 3D e cartão). */
-export type BoardRow = { key: string; label: string; cells: { period: UsagePeriod; text: string; stale: boolean; empty: boolean }[] }
+export type BoardRow = { key: string; label: string; cells: { period: UsagePeriod; text: string; split: UsageSplit; stale: boolean; empty: boolean }[] }
 export type UsageBoard = { rows: BoardRow[]; api: ApiUsage | null }
 
 export const pctText = (n: number) => `${n.toLocaleString('pt-PT', { maximumFractionDigits: 2 })}%`
@@ -91,7 +314,9 @@ export function usageBoard(records: UsageRecord[], api: ApiUsage | null, now: Da
       key: p,
       label: PROVIDER_LABEL[p],
       cells: cellsFor(records, p, now).map((c) =>
-        c.state === 'sem_registo' ? { period: c.period, text: 'sem registo', stale: false, empty: true } : { period: c.period, text: measureText(c.record), stale: !!c.stale, empty: false },
+        c.state === 'sem_registo'
+          ? { period: c.period, text: 'sem registo', split: usageSplit(c), stale: false, empty: true }
+          : { period: c.period, text: measureText(c.record), split: usageSplit(c), stale: !!c.stale, empty: false },
       ),
     })),
   }

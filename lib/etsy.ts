@@ -93,11 +93,28 @@ async function accessToken(): Promise<Tokens> {
   return merged
 }
 
+/** Erro do Etsy com o código HTTP e, num 429, os segundos que o Etsy pede para esperar. */
+export class EtsyError extends Error {
+  constructor(message: string, readonly status: number, readonly retryAfter: number | null) {
+    super(message)
+  }
+}
+
+/** Quota diária (janela móvel de 24 h) segundo a última resposta do Etsy a este servidor. */
+export type EtsyQuota = { limit: number; remaining: number }
+let quota: EtsyQuota | null = null
+export const etsyQuota = () => quota
+
 export async function etsyFetch(path: string, init: RequestInit = {}, auth = true) {
   const headers: Record<string, string> = { 'x-api-key': apiKeyHeader(), ...((init.headers as Record<string, string>) ?? {}) }
   if (auth) headers.Authorization = `Bearer ${(await accessToken()).access_token}`
   const res = await fetch(`${API}${path}`, { ...init, headers, cache: 'no-store' })
-  if (!res.ok) throw new Error(`Etsy ${init.method ?? 'GET'} ${path} → ${res.status}: ${(await res.text()).slice(0, 400)}`)
+  const [limit, remaining] = [Number(res.headers.get('x-limit-per-day')), Number(res.headers.get('x-remaining-today') ?? NaN)]
+  if (limit > 0 && Number.isFinite(remaining)) quota = { limit, remaining }
+  if (!res.ok) {
+    const wait = Number(res.headers.get('retry-after') ?? NaN)
+    throw new EtsyError(`Etsy ${init.method ?? 'GET'} ${path} → ${res.status}: ${(await res.text()).slice(0, 400)}`, res.status, Number.isFinite(wait) ? wait : null)
+  }
   return res.json()
 }
 

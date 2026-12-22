@@ -42,6 +42,24 @@ npm run test:xlsx      # gera /tmp/sample.xlsx a partir de scripts/sample-spec.t
 npm run build
 ```
 
+## KPIs ao vivo e vencedores
+
+O quadro de KPIs do Office pergunta ao painel de 5 em 5 s (`/api/admin/kpis`) e pára com o separador escondido. O painel lê o Etsy a outro ritmo, uma só vez para todos os espectadores, e só quando alguém está a ver. Nada disto chama modelos de IA.
+
+| Fonte | Lê o Etsy a cada | Pedidos |
+| --- | --- | --- |
+| Encomendas e receita (só as alteradas; completa de 6 em 6 h) | 30 s | 1 |
+| Totais da loja | 2 min | 1 |
+| Vencedores e produtos do motor | 2 min | 1 por cada 100 anúncios |
+| Livro do Etsy Payments (só os movimentos novos) | 5 min | 1 |
+| Views e favoritos de todos os anúncios ativos | 30 min | 10 |
+
+- As views do Etsy são contadas uma vez por dia (especificação da API); ler mais vezes não as torna mais recentes. Visitas e conversão não existem na API: aparecem como "indisponível".
+- Um só leitor de cada vez, garantido pela linha `lock` de `shop.kpi_cache`. Num erro espera 1, 2, 4… até 30 min; num 429 pára tudo durante o `retry-after`. Abaixo de metade da quota diária abranda 4×, abaixo de 20% quase pára.
+- Reconciliação da receita ao saldo: `lib/reconciliation.ts`, em cêntimos inteiros, com `ledger-entries` e `receipts`. O mês (UTC) fica em `shop.kpi_cache` (linhas `ledger` e `orders`) e atualiza-se com o quadro aberto e no cron das 06:10. Se os saldos não encadearem, lê o mês outra vez; se continuarem a não encadear, dá erro e mantém os dados anteriores com a hora deles. Um tipo de movimento novo aparece em «outros» com o nome do Etsy. Testes: `test:reconciliacao`.
+- Vencedores: `winner_at/by/note` em `shop.inventory`. Aponta o António no quadro ou o Muse com `POST /api/sala/vencedores` `{"anuncio": <número ou link>, "vencedor": true, "nota": "…"}` (token dele). `GET` devolve a lista com a prova. O sistema nunca aponta sozinho.
+- Migração: `20261230_kpis_ao_vivo.sql`, antes do deploy. Testes: `test:kpis-vivo`, `test:kpis-vivo-ui` e `scripts/test-kpis-vivo-db.sql` (Postgres local).
+
 ## Office e Sala da equipa (AntonioLabHQ)
 
 Aba **Office** do painel: o escritório da equipa (3D no computador, 2D no telemóvel ou em máquinas fracas) e a **sala da equipa** com três canais: geral, aprovações e alterações ao painel. O chat é o canal; a fonte de verdade das aprovações continua a ser o registo do Muse.
@@ -53,7 +71,8 @@ Aba **Office** do painel: o escritório da equipa (3D no computador, 2D no telem
 - Cada agente (Muse, Claude, Gemini) tem o seu token numa variável de ambiente (`TEAM_TOKEN_MUSE`, `TEAM_TOKEN_CLAUDE`, `TEAM_TOKEN_GEMINI`). O servidor só guarda o token na Vercel; o agente guarda-o no cofre/segredos do seu próprio ambiente.
 - Mensagens só de acréscimo (a base de dados recusa editar e apagar), com autor, hora, tipo (reporte, aprovação, corte, alteração, pergunta, nota) e referência a produto/tarefa.
 - Anti-ciclo: um agente só publica (1) num sync (06:30, 07:30, 19:30, 20:30 de Lisboa, ±30 min), um relatório por agente por sync, ou (2) quando chamado com `@nome` numa mensagem que não é resposta de outro agente, uma única vez por chamada. Uma resposta nunca chama ninguém em cadeia. Teto de 12 mensagens e de 20 mudanças de estado por agente por hora. Garantido na API e no Postgres.
-- Estados do Office (a trabalhar, a rever/publicar, em reunião, parado) vêm só do que cada agente comunica; com `a_trabalhar` ou `a_rever` e uma tarefa escrita, o estado mantém-se até o agente comunicar outro (ao acabar, comunicar `parado` ou a tarefa seguinte); sem tarefa, ou em reunião, ao fim de 90 min aparece "sem sinal".
+- Estados do Office (a trabalhar, a rever/publicar, em reunião, parado) vêm só do que cada agente comunica; quem trabalha renova o estado, com a tarefa, pelo menos de 30 em 30 min e ao acabar comunica `parado` ou a tarefa seguinte. Quem não está a trabalhar (parado, sem tarefa ou sem renovação há mais de 30 min) aparece a descansar no lounge: no sofá, a passear ou a esticar-se, a rodar de 2 em 2 min (`app/admin/office/rest.ts`).
+- Tempo real: com o Office aberto, `/api/admin/office/estados` (SSE, sessão do painel, só leitura) lê os estados de segundo a segundo e envia só o que muda; os trabalhos leem-se quando um estado muda ou de 5 em 5 s. A ligação renova-se de 4 em 4 min, fecha com o separador escondido ou ao fim de 15 min sem atividade, e sem ela a página continua a atualizar-se de 20 em 20 s.
 
 ### Usage
 
@@ -135,7 +154,7 @@ curl -s -H "Authorization: Bearer $TEAM_TOKEN_MUSE" -H 'content-type: applicatio
   -d '{"agente":"gemini","origem":"antigravity","estado":"parado"}'
 ```
 
-- **Validade:** sem renovação expira ao fim de 90 min (Muse) ou de 12 h (António, que marca à mão). Uma marcação ativa não é apagada quando o Gemini responde numa reunião ou a uma chamada.
+- **Validade:** sem renovação expira ao fim de 30 min, marcada pelo Muse ou pelo António. Uma marcação ativa não é apagada quando o Gemini responde numa reunião ou a uma chamada.
 - **Auditoria:** cada mudança fica em `shop.team_presence_events` com quem marcou (`set_by`), estado, tarefa e hora. As renovações não criam linhas nem contam para o teto por hora.
 - **Pausa:** com a Sala em pausa ou o Gemini desligado, a marcação é recusada.
 
@@ -161,7 +180,9 @@ Testes:
 - `npm run test:etsy`: rascunhos do Etsy como transferência imediata, com o Etsy e o Supabase simulados.
 - `npm run test:sala`: regras, sem base de dados.
 - `createdb salatest && psql -v ON_ERROR_STOP=1 -d salatest -f scripts/test-sala-db.sql`: a migração num Postgres LOCAL (nunca em produção).
-- `npm run test:trabalhos`: trabalhos em bullets no Office (clicar na frase, detalhe, fechar, vazio, erro e recusa sem sessão).
+- `npm run test:trabalhos`: trabalhos em bullets no Office (secções «A fazer», «Por fazer» e «Já feito», resumo, detalhe, vazio, erro e recusa sem sessão). Tarefas de ensaio na fila do Gemini levam `id_tarefa` a começar por `teste-` ou `ensaio-`: ficam na fila, mas não aparecem nos bullets.
+- `npm run test:descanso`: quem não trabalha aparece a descansar (sofá, passeio, pausa), nunca "sem sinal"; quem trabalha continua à secretária.
+- `npm run test:tempo-real`: canal em tempo real do Office (mudanças, falhas, fim da ligação, separador escondido, inatividade).
 - `npm run test:usage`: sala Usage (estados dos números, registo manual, quadro clicável).
 - `createdb usagetest && psql -v ON_ERROR_STOP=1 -d usagetest -f scripts/test-usage-db.sql`: registos de uso, num Postgres LOCAL.
 - `npm run test:gemini`: Gemini na Sala, com a API simulada.

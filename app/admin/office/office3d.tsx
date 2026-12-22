@@ -6,13 +6,14 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { AGENTS, AUTHOR_LABEL, type Agent } from '@/lib/team-shared'
-import { FLOOR, KPI_WALL, ROOMS, USAGE_HREF, USAGE_WALL, daylight, type RoomId, type Vec } from './layout-map'
+import { FLOOR, KPI_WALL, LOUNGE_WALK, ROOMS, USAGE_HREF, USAGE_WALL, daylight, type RoomId, type Vec } from './layout-map'
 import { bubbleText } from './helpers'
 import { panelId, triggerLabel } from './jobs'
+import { restOf } from './rest'
 import type { OfficeData } from './types'
 import { buildWorld, type Chair } from './3d/world'
 import { buildHumanoid, disposeHumanoidMaterials, pose, type Rig } from './3d/humanoid'
-import { placeFor, routeBetween, sampleAt, smoothPath, type Place } from './3d/places'
+import { isStanding, placeFor, routeBetween, sampleAt, smoothPath, strollStop, type Place } from './3d/places'
 
 /**
  * Office em 3D (AntonioLabHQ): materiais PBR com texturas geradas no browser, luz de ambiente,
@@ -23,7 +24,7 @@ import { placeFor, routeBetween, sampleAt, smoothPath, type Place } from './3d/p
  *  - o mobiliário fixo é juntado numa malha por material;
  *  - as sombras só se recalculam quando um avatar ou uma cadeira se mexe;
  *  - qualidade adaptativa: alta → média → baixa se os frames ficarem lentos (ou escolhida à mão).
- * O lugar de cada avatar vem SÓ do estado real comunicado pelo agente (placeFor), nunca do relógio.
+ * A sala de cada avatar vem SÓ do estado real comunicado pelo agente (placeFor); o relógio só escolhe como descansa no lounge.
  */
 
 export type Quality = 'auto' | 'alta' | 'media' | 'baixa'
@@ -49,13 +50,33 @@ const KPI_CORNERS = [[1, KPI_WALL.z0], [1, KPI_WALL.z1], [-1, KPI_WALL.z1], [-1,
   ([up, z]) => new THREE.Vector3(KPI_WALL.x + 0.6, 1.55 + (up * KPI_H) / 2, z),
 )
 
+/** Pontos que têm de caber na janela no computador: a laje, o topo das paredes, a estante do Muse e os dois quadros. */
+const FIT_POINTS = [
+  ...[FLOOR.minX - 0.4, FLOOR.maxX + 0.4].flatMap((x) => [FLOOR.minZ - 0.4, FLOOR.maxZ + 0.4].flatMap((z) => [-0.4, 1.1].map((y) => new THREE.Vector3(x, y, z)))),
+  ...KPI_CORNERS,
+  new THREE.Vector3(FLOOR.minX, 2.3, FLOOR.minZ),
+  new THREE.Vector3(-10.5, 2.3, FLOOR.minZ),
+  new THREE.Vector3(USAGE_WALL.x0, 3.2, USAGE_WALL.z + 0.2),
+  new THREE.Vector3(USAGE_WALL.x1, 3.2, USAGE_WALL.z + 0.2),
+]
+/** Folga à volta da cena, em px: em cima cabe a frase da pessoa e o «Abrir Usage». */
+const FIT_PAD = { x: 14, top: 34, bottom: 14 }
+/** Até esta largura do ecrã fica o enquadramento do telemóvel (o mesmo limite do mobile.css). */
+const PHONE = '(max-width: 760px)'
+/** Rotação da câmara no computador: mais de frente do que no telemóvel, para a planta ficar larga como a janela. */
+const WIDE_AZIMUTH = THREE.MathUtils.degToRad(29)
+/** Teto de pixels desenhados: a cena maior não pode pedir muito mais à placa gráfica do que a anterior. */
+const MAX_PIXELS = 4e6
+
 const WALK = 1.3 // m/s
 const STRIDE = 1.35 // m por ciclo de passada (dois passos)
 const SIT_S = 0.95 // s para sentar ou levantar
+const STROLL = 0.75 // m/s, a passear no lounge
+const EMOTE_S = 4 // s de cada gesto na pausa
 const SCOOT_S = 0.6 // s para rolar a cadeira
 const TYPE_FPS = 24 // basta para os dedos no teclado
 
-type Mode = 'seated' | 'scootOut' | 'rising' | 'walking' | 'turning' | 'sitting' | 'scootIn'
+type Mode = 'seated' | 'scootOut' | 'rising' | 'walking' | 'turning' | 'sitting' | 'scootIn' | 'standing'
 
 type Ctl = {
   agent: Agent
@@ -80,6 +101,10 @@ type Ctl = {
   lookTarget: number
   nextFidget: number
   chair: Chair | null
+  /** de pé: hora (s) da próxima ação (gesto ou troço do passeio), quantas já fez e força do gesto */
+  until: number
+  turn: number
+  emote: number
 }
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
@@ -87,12 +112,13 @@ const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) /
 const angTo = (from: Vec, to: Vec) => Math.atan2(to.x - from.x, to.z - from.z)
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
-type Props = { data: OfficeData; quality?: Quality; open: Agent | null; onPick: (a: Agent, from: HTMLElement) => void }
+type Props = { data: OfficeData; /** turno de descanso (rest.ts) */ slot: number; quality?: Quality; open: Agent | null; onPick: (a: Agent, from: HTMLElement) => void }
 
-export default function Office3D({ data, quality = 'auto', open, onPick }: Props) {
+export default function Office3D({ data, slot, quality = 'auto', open, onPick }: Props) {
   const host = useRef<HTMLDivElement>(null)
-  const api = useRef<{ apply: (d: OfficeData) => void; setQuality: (q: Quality) => void; setOpen: (a: Agent | null) => void } | null>(null)
+  const api = useRef<{ apply: (d: OfficeData, slot: number) => void; setQuality: (q: Quality) => void; setOpen: (a: Agent | null) => void } | null>(null)
   const latest = useRef<OfficeData>(data)
+  const latestSlot = useRef(slot)
   const latestQ = useRef<Quality>(quality)
   const pick = useRef(onPick)
   const router = useRouter()
@@ -122,7 +148,15 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     const CX = (FLOOR.minX + FLOOR.maxX) / 2 // centro da planta
     const camera = new THREE.OrthographicCamera(-VIEW, VIEW, VIEW, -VIEW, 0.1, 200)
     camera.position.set(CX + 20, 22, 24)
+    const phone = window.matchMedia(PHONE)
+    if (!phone.matches) {
+      const r = Math.hypot(20, 24)
+      camera.position.set(CX + r * Math.sin(WIDE_AZIMUTH), 22, r * Math.cos(WIDE_AZIMUTH))
+    }
     camera.lookAt(CX, 0, 0)
+    // caixa da cena vista pela câmara inicial (unidades do mundo, com 0,0 no centro da planta)
+    camera.updateMatrixWorld()
+    const fit = new THREE.Box3().setFromPoints(FIT_POINTS.map((p) => p.clone().applyMatrix4(camera.matrixWorldInverse)))
 
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.target.set(CX, 0, 0)
@@ -136,6 +170,21 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     controls.zoomSpeed = 0.8
     controls.rotateSpeed = 0.6
     controls.zoomToCursor = true
+    // a cena ocupa quase a janela toda: sem zoom, a roda do rato desce e sobe a página em vez de ficar presa aqui.
+    // Aproxima quando a cena está toda à vista e se roda para cima, ou em qualquer altura com o gesto de beliscar (Ctrl).
+    let pageScrollAt = -Infinity
+    const onWheel = (e: WheelEvent) => {
+      if (!el.contains(e.target as Node)) {
+        pageScrollAt = e.timeStamp
+        return
+      }
+      if (e.ctrlKey || camera.zoom > 1.001) return
+      const gliding = e.timeStamp - pageScrollAt < 250 // o resto do mesmo gesto continua a ser da página
+      if (e.deltaY < 0 && el.getBoundingClientRect().top >= 0 && !gliding) return
+      pageScrollAt = e.timeStamp
+      e.stopPropagation()
+    }
+    window.addEventListener('wheel', onWheel, { capture: true, passive: true })
 
     // luz: céu, sol com sombras suaves e candeeiros (à noite)
     const hemi = new THREE.HemisphereLight('#eef3ff', '#b9ab95', 0.45)
@@ -154,13 +203,13 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     sun.shadow.radius = 4
     scene.add(sun, sun.target)
     const lamps = [
-      new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
+      new THREE.PointLight('#ffca86', 0, 12, 1.5),
       new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
       new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
       new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
       new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
     ]
-    const lampAt: [number, number, number][] = [[-8, 2.3, -4.5], [0, 2.3, -4.5], [8, 2.3, -4.5], [0, 2.3, 4.5], [8, 2.3, 5.2]]
+    const lampAt: [number, number, number][] = [[-7.4, 2.25, -4.8], [0, 2.3, -4.5], [8, 2.3, -4.5], [0, 2.3, 4.5], [8, 2.3, 5.2]]
     lamps.forEach((l, i) => {
       l.position.set(...lampAt[i])
       scene.add(l)
@@ -189,7 +238,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
       ctls[a] = {
         agent: a, rig, bubble, place: null, pending: null, mode: 'seated', t: 0, pos: { x: 0, z: 0 }, heading: 0, sit: 1,
         phase: 0, stride: 0, speed: 0, path: null, dist: 0, typing: false, type: 0, lean: 0, look: 0, lookTarget: 0,
-        nextFidget: 3 + Math.random() * 4, chair: null,
+        nextFidget: 3 + Math.random() * 4, chair: null, until: 0, turn: 0, emote: 0,
       }
     }
     const labels = (Object.keys(ROOMS) as RoomId[]).map((id) => {
@@ -225,20 +274,34 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     overlay.appendChild(usageLink)
     const usageAt = new THREE.Vector3((USAGE_WALL.x0 + USAGE_WALL.x1) / 2, 3.9, USAGE_WALL.z + 0.2)
     const ray = new THREE.Raycaster()
-    const onBoard = (e: PointerEvent) => {
+    const hitBoard = (e: PointerEvent): 'usage' | 'kpi' | null => {
       const r = renderer.domElement.getBoundingClientRect()
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera)
-      return ray.intersectObject(built.usageMesh).length > 0
+      if (ray.intersectObject(built.usageMesh).length > 0) return 'usage'
+      if (ray.intersectObject(built.museChalkboardMesh).length > 0) return 'kpi'
+      return null
+    }
+    const openKpis = () => {
+      const target = document.getElementById('quadro-kpis')
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        target.focus({ preventScroll: true })
+      }
+      if (window.location.hash !== '#quadro-kpis') window.location.hash = '#quadro-kpis'
     }
     // só conta como toque se o dedo ou o rato não arrastou a câmara
     let down: { x: number; y: number } | null = null
     renderer.domElement.addEventListener('pointerdown', (e) => (down = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : null))
     renderer.domElement.addEventListener('pointerup', (e) => {
-      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && onBoard(e)) openUsage.current()
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
+        const hit = hitBoard(e)
+        if (hit === 'usage') openUsage.current()
+        else if (hit === 'kpi') openKpis()
+      }
       down = null
     })
     renderer.domElement.addEventListener('pointermove', (e) => {
-      if (!e.buttons) renderer.domElement.style.cursor = onBoard(e) ? 'pointer' : ''
+      if (!e.buttons) renderer.domElement.style.cursor = hitBoard(e) ? 'pointer' : ''
     })
 
     /* ---------------- qualidade ---------------- */
@@ -268,9 +331,10 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
       scene.environmentIntensity = 0.22 + 0.2 * light
       for (const l of lamps) l.intensity = night * 3.5
       built.lampShade.emissiveIntensity = night * 1.2
+      built.drawLisbon(light)
       scene.background = new THREE.Color().lerpColors(new THREE.Color('#1d2433'), new THREE.Color('#e9ece8'), light)
     }
-    const live = new Set<THREE.Material>([...Object.values(built.screens), built.lampShade])
+    const live = new Set<THREE.Material>([...Object.values(built.screens).flat(), built.lampShade])
     const lamCache = new Map<THREE.MeshStandardMaterial, THREE.MeshLambertMaterial>()
     const swaps = new Map<THREE.Mesh, { std: THREE.MeshStandardMaterial; lam: THREE.MeshLambertMaterial }>()
     scene.traverse((o) => {
@@ -287,7 +351,6 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     const setTier = (t: Tier) => {
       tier = t
       const q = TIERS[t]
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr))
       const wasShadows = renderer.shadowMap.enabled
       renderer.shadowMap.enabled = q.shadows
       sun.castShadow = q.shadows
@@ -325,7 +388,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
 
     /* ---------------- dados reais ---------------- */
     let first = true
-    const apply = (d: OfficeData) => {
+    const apply = (d: OfficeData, slot: number) => {
       built.drawKpi(d.kpis)
       built.drawTV(d.now)
       built.drawUsage(d.usage)
@@ -333,23 +396,25 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
       applyLight()
       for (const p of d.presence) {
         const c = ctls[p.agent]
-        const live = p.signal === 'vivo' && d.tokens[p.agent]
-        const working = live && (p.state === 'a_trabalhar' || p.state === 'a_rever')
-        built.screens[p.agent].emissiveIntensity = working ? 1.15 : 0
-        c.bubble.textContent = `${AUTHOR_LABEL[p.agent]} · ${bubbleText(p, d)}`
-        c.bubble.setAttribute('aria-label', triggerLabel(p.agent, bubbleText(p, d)))
+        const live = p.signal === 'descanso' || d.tokens[p.agent]
+        const working = p.signal === 'vivo' && live && (p.state === 'a_trabalhar' || p.state === 'a_rever')
+        for (const sm of built.screens[p.agent]) sm.emissiveIntensity = working ? 1.15 : 0
+        c.bubble.textContent = `${AUTHOR_LABEL[p.agent]} · ${bubbleText(p, d, slot)}`
+        c.bubble.setAttribute('aria-label', triggerLabel(p.agent, bubbleText(p, d, slot)))
         c.bubble.classList.toggle('off', !live)
         c.bubble.classList.toggle('review', live && p.state === 'a_rever')
         c.typing = working && p.state === 'a_trabalhar'
-        // o lugar vem só do estado real (shownPresence já põe "parado" quando não há sinal)
-        const target = placeFor(p.agent, p.state)
+        // a sala vem só do estado real (shownPresence põe "parado" em quem não está a trabalhar)
+        const target = placeFor(p.agent, p.state, restOf(p.agent, slot))
         if (first) {
           c.place = target
           c.chair = built.chairs.get(target.key) ?? null
           c.pos = { ...(target.scoot ?? target.seat) }
           c.heading = angTo(target.seat, target.face)
-          c.mode = 'seated'
-          c.sit = 1
+          c.turn = 0
+          c.until = performance.now() / 1000 + 1
+          c.mode = isStanding(target) ? 'standing' : 'seated'
+          c.sit = isStanding(target) ? 0 : 1
           if (c.chair) c.chair.obj.position.set(c.pos.x, 0, c.pos.z)
         } else if (target.key !== (c.pending ?? c.place)?.key) {
           retarget(c, target)
@@ -373,6 +438,10 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
       } else if (c.mode === 'sitting' || c.mode === 'scootIn') {
         c.mode = 'rising'
         c.t = (1 - c.sit) * SIT_S
+      } else if (c.mode === 'standing') {
+        const from = c.place
+        c.place = null
+        startWalk(c, from)
       } else if (c.mode === 'walking' || c.mode === 'turning') {
         startWalk(c, null)
       }
@@ -390,6 +459,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     function step(dt: number, now: number) {
       let moving = false
       let typing = false
+      let next = Infinity
       for (const a of AGENTS) {
         const c = ctls[a]
         c.t += dt
@@ -426,7 +496,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
           case 'walking': {
             const path = c.path!
             const left = path.length - c.dist
-            const want = Math.min(WALK, Math.sqrt(2 * 1.2 * Math.max(0, left)) + 0.15)
+            const want = Math.min(c.pending?.kind === 'passeio' ? STROLL : WALK, Math.sqrt(2 * 1.2 * Math.max(0, left)) + 0.15)
             c.speed += Math.sign(want - c.speed) * Math.min(Math.abs(want - c.speed), 2.4 * dt)
             c.dist = Math.min(path.length, c.dist + c.speed * dt)
             const s = sampleAt(path, c.dist)
@@ -441,10 +511,12 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
             c.stride = Math.min(1, c.speed / WALK)
             moving = true
             if (c.dist >= path.length - 0.001) {
-              c.mode = 'turning'
-              c.t = 0
               c.place = c.pending
               c.pending = null
+              c.mode = c.place!.kind === 'passeio' ? 'standing' : 'turning'
+              c.t = 0
+              if (c.place!.stand === LOUNGE_WALK[0]) c.turn = 0 // o passeio começa sempre pela primeira paragem
+              c.until = now + 1.5 + Math.random() * 2.5
             }
             break
           }
@@ -459,7 +531,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
             moving = true
             if (Math.abs(diff) < 0.03 && c.stride < 0.2) {
               c.heading = want
-              c.mode = 'sitting'
+              c.mode = isStanding(c.place!) ? 'standing' : 'sitting'
               c.t = 0
               c.chair = built.chairs.get(c.place!.key) ?? null
             }
@@ -487,6 +559,25 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
             if (c.t >= SCOOT_S) c.mode = 'seated'
             break
           }
+          case 'standing': {
+            // descansa parado e, de vez em quando, faz um gesto ou segue para a paragem seguinte
+            if (c.stride > 0) moving = true
+            if (now >= c.until) {
+              if (c.place!.kind === 'passeio') {
+                c.pending = strollStop(a, ++c.turn)
+                c.place = null
+                startWalk(c, null)
+                moving = true
+              } else if (now < c.until + EMOTE_S) {
+                c.emote = clamp01(Math.sin((Math.PI * (now - c.until)) / EMOTE_S) * 1.8)
+                moving = true
+              } else {
+                c.turn++
+                c.until = now + 3 + Math.random() * 3
+              }
+            }
+            break
+          }
           case 'seated': {
             const p = c.place!
             const wantType = c.typing && p.kind === 'desk' ? 1 : 0
@@ -511,14 +602,20 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
           c.look += Math.sign(ld) * Math.min(Math.abs(ld), dt * 1.4)
           moving = true
         }
+        if (c.mode === 'standing') next = Math.min(next, c.until)
+        // fora do gesto os braços baixam (também se for chamado a trabalhar a meio)
+        if (c.emote > 0 && (c.mode !== 'standing' || now < c.until)) {
+          c.emote = Math.max(0, c.emote - dt * 3)
+          moving = true
+        }
         if (c.mode !== 'walking' && c.mode !== 'turning') c.stride = Math.max(0, c.stride - dt * 3)
 
         const hipY = c.place?.hipY ?? c.pending?.hipY ?? 0.55
-        pose(c.rig, { sit: c.sit, phase: c.phase, stride: c.stride, type: c.type, lean: c.lean, hipY, t: now, look: c.look })
+        pose(c.rig, { sit: c.sit, phase: c.phase, stride: c.stride, type: c.type, lean: c.lean, hipY, t: now, look: c.look, emote: c.emote, gesture: c.turn % 2 ? 'acenar' : 'esticar' })
         c.rig.root.position.set(c.pos.x, 0, c.pos.z)
         c.rig.root.rotation.y = c.heading
       }
-      return { moving, typing }
+      return { moving, typing, next }
     }
 
     /* ---------------- desenho ---------------- */
@@ -526,13 +623,25 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
       const w = el.clientWidth
       const h = el.clientHeight
       if (!w || !h) return
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, TIERS[tier].dpr, Math.max(1, Math.sqrt(MAX_PIXELS / (w * h)))))
       renderer.setSize(w, h, false)
-      const aspect = w / h
-      const k = 0.5
-      camera.left = -VIEW * aspect * k
-      camera.right = VIEW * aspect * k
-      camera.top = VIEW * k
-      camera.bottom = -VIEW * k
+      if (phone.matches) {
+        const aspect = w / h
+        const k = 0.5
+        camera.left = -VIEW * aspect * k
+        camera.right = VIEW * aspect * k
+        camera.top = VIEW * k
+        camera.bottom = -VIEW * k
+      } else {
+        // a planta inteira o maior possível, centrada na área livre; a escala é igual nos dois eixos (não estica)
+        const unit = Math.max((fit.max.x - fit.min.x) / (w - 2 * FIT_PAD.x), (fit.max.y - fit.min.y) / (h - FIT_PAD.top - FIT_PAD.bottom))
+        const cx = (fit.min.x + fit.max.x) / 2
+        const cy = (fit.min.y + fit.max.y) / 2 + ((FIT_PAD.top - FIT_PAD.bottom) / 2) * unit
+        camera.left = cx - (w / 2) * unit
+        camera.right = cx + (w / 2) * unit
+        camera.top = cy + (h / 2) * unit
+        camera.bottom = cy - (h / 2) * unit
+      }
       camera.updateProjectionMatrix()
       wake()
     }
@@ -576,6 +685,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     }
 
     let raf = 0
+    let nap: ReturnType<typeof setTimeout> | undefined
     let last = 0
     let clock = performance.now()
     let controlsMoving = false
@@ -592,6 +702,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     controls.addEventListener('change', () => wake())
 
     function wake() {
+      clearTimeout(nap)
       if (sleeping) {
         sleeping = false
         clock = performance.now()
@@ -612,7 +723,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
       const dt = Math.min(0.25, (now - clock) / 1000)
       clock = now
       last = now
-      const { moving, typing } = step(dt, now / 1000)
+      const { moving, typing, next } = step(dt, now / 1000)
       const cam = controls.update() || controlsMoving
       if (moving && TIERS[tier].avatarShadows) renderer.shadowMap.needsUpdate = true
       const t0 = performance.now()
@@ -633,7 +744,11 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
       prevMoving = moving || cam
       prevTyping = typing
       if (moving || typing || cam) raf = requestAnimationFrame(loop)
-      else sleeping = true
+      else {
+        // 0 frames até à próxima ação de quem descansa de pé
+        sleeping = true
+        if (next < Infinity) nap = setTimeout(wake, Math.max(0, next * 1000 - performance.now()) + 20)
+      }
     }
 
     const ro = new ResizeObserver(size)
@@ -642,7 +757,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     document.addEventListener('visibilitychange', onVis)
 
     setTier(tier)
-    apply(latest.current)
+    apply(latest.current, latestSlot.current)
     // diagnóstico (só com localStorage office-debug=1): permite medir e inspecionar a cena
     if (localStorage.getItem('office-debug') === '1') (window as unknown as Record<string, unknown>).__office3d = { scene, camera, renderer, controls, ctls, tier: () => tier }
     api.current = {
@@ -662,7 +777,9 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     }
 
     return () => {
+      window.removeEventListener('wheel', onWheel, { capture: true })
       cancelAnimationFrame(raf)
+      clearTimeout(nap)
       ro.disconnect()
       document.removeEventListener('visibilitychange', onVis)
       controls.dispose()
@@ -682,11 +799,12 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     }
   }, [])
 
-  // dados novos (a cada 20 s): os avatares andam até ao sítio do estado real
+  // dados novos (assim que um estado muda): os avatares andam até ao sítio do estado real
   useEffect(() => {
     latest.current = data
-    api.current?.apply(data)
-  }, [data])
+    latestSlot.current = slot
+    api.current?.apply(data, slot)
+  }, [data, slot])
   useEffect(() => {
     latestQ.current = quality
     api.current?.setQuality(quality)

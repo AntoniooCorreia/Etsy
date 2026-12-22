@@ -5,12 +5,12 @@ import { agentFromRequest, checkPresencePost, countPresenceChanges, externalActi
 /**
  * Estado do Gemini quando trabalha via Antigravity, fora do servidor.
  * Marca-o quem o pôs a trabalhar: o Muse (token dele) ou o António (sessão do painel). Só serve para o Gemini.
- * Repetir o mesmo pedido renova a validade; sem renovação, a marcação expira e o Office mostra "sem sinal".
+ * Repetir o mesmo pedido renova a validade; sem renovação, a marcação expira e o Office mostra o Gemini a descansar.
  */
 export type Marker = 'muse' | 'antonio'
 
-/** Validade sem renovação. O Muse renova por programa; o António marca à mão, por isso dura mais. */
-export const VALID_MIN: Record<Marker, number> = { muse: 90, antonio: 12 * 60 }
+/** Validade sem renovação, igual para os dois. */
+export const VALID_MIN: Record<Marker, number> = { muse: 30, antonio: 30 }
 
 /** Tira caracteres de controlo e invisíveis e junta os espaços. */
 export const cleanTask = (s: string) => s.normalize('NFC').replace(/[\p{C}\s]+/gu, ' ').trim()
