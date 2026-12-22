@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { AGENTS, type Agent } from '@/lib/team-shared'
-import { DESKS, FLOOR, KPI_WALL, ROOMS, type RoomId, type Vec } from '../layout-map'
+import { PERIOD_SHORT } from '@/lib/usage-shared'
+import { CORRIDOR_END, DESKS, FLOOR, KPI_WALL, ROOMS, USAGE_WALL, type RoomId, type Vec } from '../layout-map'
 import { fmtEur, fmtNum } from '../helpers'
 import type { OfficeData } from '../types'
 import { carpet, concrete, fabric, plaster, screenUI, tiles, woodFloor, woodPanel } from './textures'
@@ -47,6 +48,7 @@ function makeMaterials() {
       atrio: std({ map: conc.map, normalMap: conc.normal, roughness: 0.45 }),
       reunioes: std({ map: carp.map, normalMap: carp.normal, roughness: 0.95 }),
       lounge: std({ map: terr.map, normalMap: terr.normal, roughness: 0.4 }),
+      usage: std({ map: labT.map, normalMap: labT.normal, roughness: 0.4, color: '#e6e7f2' }),
       corridor: std({ map: conc.map, normalMap: conc.normal, roughness: 0.5, color: '#e9e6e0' }),
     } as Record<RoomId | 'corridor', THREE.MeshStandardMaterial>,
     wall: std({ map: plas.map, normalMap: plas.normal, roughness: 0.92 }),
@@ -218,7 +220,7 @@ function bookshelf(g: THREE.Group, mats: Mats, x: number, z: number, rot: number
 
 function floors(g: THREE.Group, mats: Mats) {
   const slab = new THREE.Mesh(new RoundedBoxGeometry(FLOOR.maxX - FLOOR.minX + 0.8, 0.36, FLOOR.maxZ - FLOOR.minZ + 0.8, 2, 0.06), mats.slab)
-  slab.position.set(0, -0.185, 0)
+  slab.position.set((FLOOR.minX + FLOOR.maxX) / 2, -0.185, 0)
   slab.receiveShadow = true
   g.add(slab)
   const plank = 1.45 // metros por repetição da textura
@@ -235,7 +237,7 @@ function floors(g: THREE.Group, mats: Mats) {
     g.add(m)
   }
   for (const [id, r] of Object.entries(ROOMS) as [RoomId, (typeof ROOMS)[RoomId]][]) addFloor(mats.floor[id], r.x0, r.x1, r.z0, r.z1)
-  addFloor(mats.floor.corridor, FLOOR.minX, FLOOR.maxX, -1, 1)
+  addFloor(mats.floor.corridor, FLOOR.minX, CORRIDOR_END, -1, 1)
 }
 
 function walls(g: THREE.Group, mats: Mats) {
@@ -272,6 +274,8 @@ function walls(g: THREE.Group, mats: Mats) {
       if (done.has(key)) continue
       done.add(key)
       const horiz = z0 === z1
+      // o lado do corredor já tem as paredes do laboratório e do lounge; entre elas fica a entrada
+      if (id === 'usage' && !horiz && x0 === r.x0) continue
       const glass = id === 'reunioes' && horiz && Math.abs(z0 - 1) < 1e-6
       const hasDoor = horiz && Math.abs(z0 - r.door.z) < 0.01 && r.door.x > x0 && r.door.x < x1
       if (hasDoor) {
@@ -421,6 +425,26 @@ function officeDecor(g: THREE.Group, mats: Mats) {
   for (const [x, z] of [[-8, -4.5], [0, -4.5], [8, -4.5]]) lamp(g, mats, x, z, 2.1)
 }
 
+/** Sala Usage: mesa alta com bancos virados para o quadro, armário de servidores e plantas. */
+function usageRoom(g: THREE.Group, mats: Mats) {
+  cyl(g, 0.7, 0.7, 0.05, mats.whiteTop, 14.5, 1.0, -3.2, 36)
+  cyl(g, 0.05, 0.05, 0.98, mats.metal, 14.5, 0.5, -3.2, 16)
+  cyl(g, 0.4, 0.42, 0.03, mats.metal, 14.5, 0.015, -3.2, 32)
+  for (const dx of [-0.95, 0.95]) {
+    cyl(g, 0.2, 0.2, 0.07, mats.chairFab, 14.5 + dx, 0.7, -2.9, 24)
+    cyl(g, 0.03, 0.03, 0.66, mats.steel, 14.5 + dx, 0.35, -2.9, 12)
+    cyl(g, 0.2, 0.22, 0.03, mats.metal, 14.5 + dx, 0.015, -2.9, 24)
+  }
+  for (const z of [3.2, 4.2]) {
+    box(g, 0.8, 1.7, 0.85, mats.blackPlastic, 12.55, 0.85, z, 0.02)
+    for (let i = 0; i < 6; i++) box(g, 0.02, 0.16, 0.7, mats.darkPlastic, 12.96, 0.3 + i * 0.23, z)
+  }
+  box(g, 0.5, 0.42, 2.0, mats.walnut, 16.5, 0.21, 4.2, 0.03)
+  lamp(g, mats, 14.5, -3.2, 2.2)
+  plant(g, mats, 16.4, 7.3, 1.2, 31)
+  plant(g, mats, 12.7, 7.3, 1.0, 32)
+}
+
 /* ---------------- quadros dinâmicos ---------------- */
 
 function canvasPanel(w: number, h: number, px: number) {
@@ -479,6 +503,42 @@ function kpiBoard(g: THREE.Group, mats: Mats) {
     p.tex.needsUpdate = true
   }
   return draw
+}
+
+/** Quadro da sala Usage: os mesmos textos do cartão (o que não tem registo diz "sem registo"). */
+function usageBoard3d(g: THREE.Group, mats: Mats) {
+  const len = USAGE_WALL.x1 - USAGE_WALL.x0
+  const h = 2.5
+  const cx = (USAGE_WALL.x0 + USAGE_WALL.x1) / 2
+  const p = canvasPanel(len, h, 1024)
+  p.mesh.position.set(cx, 1.55, USAGE_WALL.z + 0.2)
+  g.add(p.mesh)
+  box(g, len + 0.1, h + 0.1, 0.08, mats.blackPlastic, cx, 1.55, USAGE_WALL.z + 0.14, 0.02)
+  const W = p.canvas.width
+  const H = p.canvas.height
+  const draw = (b: OfficeData['usage']) => {
+    const c = p.canvas.getContext('2d')!
+    const text = (s: string, x: number, y: number, size: number, color: string, weight = 700, max = W) => {
+      c.fillStyle = color
+      c.font = `${weight} ${size}px system-ui, sans-serif`
+      c.fillText(s, x, y, max)
+    }
+    c.fillStyle = '#1f2440'
+    c.fillRect(0, 0, W, H)
+    text('Usage', 40, 70, 48, '#ffffff', 800)
+    if (!b) text('não consegui ler os registos', 40, 170, 40, '#b9c0e6')
+    b?.rows.forEach((r, i) => {
+      const y = 145 + i * 122
+      text(r.label, 40, y, 32, '#e3b517')
+      r.cells.forEach((cell, k) => {
+        const x = 40 + k * 322
+        text(`${PERIOD_SHORT[cell.period]}${cell.stale ? ' · desatualizado' : ''}`, x, y + 34, 22, '#b9c0e6', 600, 300)
+        text(cell.text, x, y + 72, 34, cell.empty || cell.stale ? '#b9c0e6' : '#ffffff', 700, 300)
+      })
+    })
+    p.tex.needsUpdate = true
+  }
+  return { draw, mesh: p.mesh }
 }
 
 /** Televisão da sala de reuniões: mostra o horário das reuniões (06:30 e 20:30). É só o horário: não mexe nos avatares. */
@@ -563,8 +623,10 @@ export function buildWorld() {
   lounge(statics, mats)
   atrio(statics, mats)
   officeDecor(statics, mats)
+  usageRoom(statics, mats)
   const drawKpi = kpiBoard(statics, mats)
   const drawTV = meetingTV(statics, mats)
+  const usage = usageBoard3d(statics, mats)
   // os quadros (canvas) não se juntam: ficam à parte para se poderem redesenhar
   const boards: THREE.Mesh[] = []
   statics.traverse((o) => o instanceof THREE.Mesh && o.userData.board && boards.push(o))
@@ -619,5 +681,5 @@ export function buildWorld() {
     for (const v of Object.values(mats.floor)) v.dispose()
   }
 
-  return { world, screens, chairs, drawKpi, drawTV, lampShade: mats.lampShade, bulb: mats.bulb, dispose }
+  return { world, screens, chairs, drawKpi, drawTV, drawUsage: usage.draw, usageMesh: usage.mesh, lampShade: mats.lampShade, bulb: mats.bulb, dispose }
 }

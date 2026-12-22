@@ -1,13 +1,15 @@
 'use client'
 
 import dynamic from 'next/dynamic'
+import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AGENTS, AUTHOR_LABEL, STATE_LABEL, type Agent, type ShownPresence } from '@/lib/team-shared'
+import { PERIOD_SHORT } from '@/lib/usage-shared'
 import { bubbleText, fmtEur, fmtNum } from './helpers'
 import { Avatar } from './avatars'
 import { panelId, triggerLabel } from './jobs'
 import { JobsPanel } from './jobs-panel'
-import { DESKS, FLOOR, KPI_WALL, ROOMS, daylight, pathBetween, targetFor, type RoomId, type Vec } from './layout-map'
+import { DESKS, FLOOR, KPI_WALL, ROOMS, USAGE_HREF, USAGE_WALL, daylight, pathBetween, targetFor, type RoomId, type Vec } from './layout-map'
 import type { OfficeData } from './types'
 
 /** A cena 3D só é descarregada quando é mesmo usada (o three.js não entra no resto do painel). */
@@ -202,6 +204,23 @@ function Office2D({ data, open, onPick }: { data: OfficeData } & Picking) {
           <div><small>KPIs</small><b>sem dados</b></div>
         )}
       </a>
+      <Link
+        href={USAGE_HREF}
+        className="usage2d"
+        aria-label="Quadro Usage: abrir a sala"
+        style={{ ...px({ x: USAGE_WALL.x0, z: -6.4 }), width: `${((USAGE_WALL.x1 - USAGE_WALL.x0) / W) * 100}%`, height: `${(9 / H) * 100}%` }}
+      >
+        {!data.usage ? <small>sem leitura</small> : data.usage.rows.map((r) => (
+          <span key={r.key} className="usage2d-row">
+            <b>{r.label}</b>
+            {r.cells.every((c) => c.empty) ? <small>sem registo</small> : r.cells.filter((c) => !c.empty).map((c) => (
+              <span key={c.period} className={c.stale ? 'old' : ''}><small>{PERIOD_SHORT[c.period]}{c.stale ? ' · desatualizado' : ''}</small>{c.text}</span>
+            ))}
+          </span>
+        ))}
+        <span className="short">Uso de cada um</span>
+        <span className="go">Abrir</span>
+      </Link>
       {data.presence.map((p) => (
         <Walker key={p.agent} p={p} data={data} open={open} onPick={onPick} />
       ))}

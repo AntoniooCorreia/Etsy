@@ -86,7 +86,7 @@ async function main() {
 
   const none = { items: [], failed: [] }
   const flags = { muse: true, claude: true, gemini: true }
-  const scene: OfficeData = { presence: [], jobs: { muse: none, claude: none, gemini: none }, tokens: flags, enabled: flags, calls: { muse: 0, claude: 0, gemini: 0 }, paused: false, kpis: null, now: '2026-12-22T10:00:00Z' }
+  const scene: OfficeData = { presence: [], jobs: { muse: none, claude: none, gemini: none }, tokens: flags, enabled: flags, calls: { muse: 0, claude: 0, gemini: 0 }, paused: false, kpis: null, usage: null, now: '2026-12-22T10:00:00Z' }
   assert.equal(AGENTS.length, 3)
   await act(async () => root.render(<><OfficeScene data={scene} /><KpiBoard board={board()} /></>))
   const link = all('a.kpi2d')[0]
