@@ -3,304 +3,105 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { AGENTS, AUTHOR_LABEL, type Agent } from '@/lib/team-shared'
-import { AVATAR_COLORS } from './avatars'
-import { DESKS, FLOOR, KPI_WALL, LOUNGE_SPOTS, MEETING_SEATS, ROOMS, daylight, pathBetween, targetFor, type RoomId, type Vec } from './layout-map'
-import { bubbleText, fmtEur, fmtNum } from './helpers'
+import { ROOMS, daylight, type RoomId, type Vec } from './layout-map'
+import { bubbleText } from './helpers'
 import type { OfficeData } from './types'
+import { buildWorld, type Chair } from './3d/world'
+import { buildHumanoid, disposeHumanoidMaterials, pose, type Rig } from './3d/humanoid'
+import { placeFor, routeBetween, sampleAt, smoothPath, type Place } from './3d/places'
 
 /**
- * Office em 3D (AntonioLabHQ): piso isométrico com paredes baixas, câmara com órbita e zoom suaves.
- * Leve de propósito: só formas simples, sem sombras em tempo real, sem texturas descarregadas,
- * no máximo 30 fps e só enquanto há movimento (andar, escrever, mexer a câmara). Separador escondido = parado.
+ * Office em 3D (AntonioLabHQ): materiais PBR com texturas geradas no browser, luz de ambiente,
+ * sol com sombras suaves, anti-aliasing e avatares articulados que andam, se sentam e se levantam.
+ *
+ * Desempenho:
+ *  - desenha só quando alguma coisa mexe (andar, sentar, escrever, câmara); com tudo parado, 0 frames;
+ *  - o mobiliário fixo é juntado numa malha por material;
+ *  - as sombras só se recalculam quando um avatar ou uma cadeira se mexe;
+ *  - qualidade adaptativa: alta → média → baixa se os frames ficarem lentos (ou escolhida à mão).
+ * O lugar de cada avatar vem SÓ do estado real comunicado pelo agente (placeFor), nunca do relógio.
  */
 
-const WALK_SPEED = 2.2 // unidades por segundo
-const WALL_H = 0.9
-const WALL_T = 0.12
-const FPS = 30
+export type Quality = 'auto' | 'alta' | 'media' | 'baixa'
+type Tier = 'alta' | 'media' | 'baixa'
+/**
+ * alta: tudo (relevo nos materiais, reflexos do ambiente, sombras dos avatares em movimento, candeeiros reais à noite).
+ * média: sombras do mobiliário fixas (calculadas uma vez), avatares com sombra de contacto, sem candeeiros reais.
+ * baixa: sem sombras projetadas, sem relevo nem reflexos do ambiente (o céu compensa a luz).
+ */
+type TierCfg = { dpr: number; shadows: boolean; avatarShadows: boolean; shadowSize: number; fps: number; normals: boolean; env: boolean; lamps: boolean; label: string }
+const TIERS: Record<Tier, TierCfg> = {
+  alta: { dpr: 2, shadows: true, avatarShadows: true, shadowSize: 2048, fps: 60, normals: true, env: true, lamps: true, label: 'alta' },
+  media: { dpr: 1.25, shadows: true, avatarShadows: false, shadowSize: 1024, fps: 60, normals: true, env: true, lamps: false, label: 'média' },
+  baixa: { dpr: 1, shadows: false, avatarShadows: false, shadowSize: 512, fps: 30, normals: false, env: false, lamps: false, label: 'baixa' },
+}
+/** Um intervalo entre frames acima disto (somado ao esperado), de forma sustentada, faz descer a qualidade (modo automático). */
+const SLOW_MS: Record<Tier, number> = { alta: 12, media: 20, baixa: Infinity }
+const SLOW_SAMPLES = 20
 
-type Rig = {
-  root: THREE.Group
-  body: THREE.Group
-  legL: THREE.Group
-  legR: THREE.Group
-  armL: THREE.Group
-  armR: THREE.Group
-  path: Vec[]
-  pos: Vec
-  face: Vec
-  heading: number
-  seated: boolean
-  typing: boolean
-  dest: string
+const WALK = 1.3 // m/s
+const STRIDE = 1.35 // m por ciclo de passada (dois passos)
+const SIT_S = 0.95 // s para sentar ou levantar
+const SCOOT_S = 0.6 // s para rolar a cadeira
+const TYPE_FPS = 24 // basta para os dedos no teclado
+
+type Mode = 'seated' | 'scootOut' | 'rising' | 'walking' | 'turning' | 'sitting' | 'scootIn'
+
+type Ctl = {
+  agent: Agent
+  rig: Rig
   bubble: HTMLDivElement
+  place: Place | null
+  pending: Place | null
+  mode: Mode
+  t: number // progresso do modo atual (s)
+  pos: Vec
+  heading: number
+  sit: number
+  phase: number
+  stride: number
+  speed: number
+  path: ReturnType<typeof smoothPath> | null
+  dist: number
+  typing: boolean
+  type: number
+  lean: number
+  look: number
+  lookTarget: number
+  nextFidget: number
+  chair: Chair | null
 }
 
-/* ---------------- peças ---------------- */
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
+const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2)
+const angTo = (from: Vec, to: Vec) => Math.atan2(to.x - from.x, to.z - from.z)
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
-const mats = new Map<string, THREE.MeshStandardMaterial>()
-function mat(color: string, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) {
-  const key = color + JSON.stringify(extra)
-  let m = mats.get(key)
-  if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, ...extra })
-    mats.set(key, m)
-  }
-  return m
-}
-
-function box(w: number, h: number, d: number, color: string, x = 0, y = 0, z = 0, extra?: Partial<THREE.MeshStandardMaterialParameters>) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, extra))
-  m.position.set(x, y, z)
-  return m
-}
-
-function cyl(rt: number, rb: number, h: number, color: string, x = 0, y = 0, z = 0, seg = 16) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat(color))
-  m.position.set(x, y, z)
-  return m
-}
-
-function chair(x: number, z: number, faceTo: Vec, color = '#3c4a4d') {
-  const g = new THREE.Group()
-  g.add(box(0.55, 0.08, 0.55, color, 0, 0.45, 0))
-  g.add(box(0.55, 0.55, 0.08, color, 0, 0.75, -0.26))
-  g.add(cyl(0.04, 0.04, 0.42, '#2a2f31', 0, 0.21, 0, 8))
-  g.add(cyl(0.25, 0.25, 0.03, '#2a2f31', 0, 0.02, 0, 12))
-  g.position.set(x, 0, z)
-  g.rotation.y = Math.atan2(faceTo.x - x, faceTo.z - z)
-  return g
-}
-
-/** Paredes baixas à volta de cada sala, com uma abertura na porta. */
-function walls(scene: THREE.Group) {
-  const color = '#f7f5f0'
-  const add = (x0: number, z0: number, x1: number, z1: number) => {
-    const horiz = z0 === z1
-    const len = horiz ? Math.abs(x1 - x0) : Math.abs(z1 - z0)
-    if (len < 0.05) return
-    const w = horiz ? len : WALL_T
-    const d = horiz ? WALL_T : len
-    scene.add(box(w, WALL_H, d, color, (x0 + x1) / 2, WALL_H / 2, (z0 + z1) / 2))
-  }
-  const DOOR = 1.6
-  for (const r of Object.values(ROOMS)) {
-    const sides: [number, number, number, number][] = [
-      [r.x0, r.z0, r.x1, r.z0],
-      [r.x0, r.z1, r.x1, r.z1],
-      [r.x0, r.z0, r.x0, r.z1],
-      [r.x1, r.z0, r.x1, r.z1],
-    ]
-    for (const [x0, z0, x1, z1] of sides) {
-      const horiz = z0 === z1
-      const hasDoor = horiz && Math.abs(z0 - r.door.z) < 0.01 && r.door.x > x0 && r.door.x < x1
-      if (hasDoor) {
-        add(x0, z0, r.door.x - DOOR / 2, z1)
-        add(r.door.x + DOOR / 2, z0, x1, z1)
-      } else add(x0, z0, x1, z1)
-    }
-  }
-}
-
-function plant(x: number, z: number) {
-  const g = new THREE.Group()
-  g.add(cyl(0.22, 0.17, 0.4, '#c9b79c', 0, 0.2, 0, 12))
-  const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), mat('#5d8a5f', { flatShading: true }))
-  leaves.position.y = 0.78
-  g.add(leaves)
-  g.position.set(x, 0, z)
-  return g
-}
-
-/** Secretária com ecrã; devolve o material do ecrã para o acender quando o agente está a trabalhar. */
-function desk(agent: Agent) {
-  const g = new THREE.Group()
-  const { seat, screen } = DESKS[agent]
-  const top = agent === 'gemini' ? '#e9eef7' : agent === 'claude' ? '#d9b99b' : '#2c2f33'
-  g.add(box(2.2, 0.06, 1, top, screen.x, 0.74, screen.z + 0.4))
-  for (const dx of [-1, 1]) g.add(box(0.06, 0.72, 0.9, '#5b5f63', screen.x + dx * 1.02, 0.36, screen.z + 0.4))
-  const screenMat = new THREE.MeshStandardMaterial({ color: '#1a1d22', emissive: '#000000', roughness: 0.4 })
-  const mon = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.62, 0.05), screenMat)
-  mon.position.set(screen.x, 1.15, screen.z + 0.08)
-  g.add(mon)
-  g.add(box(1.16, 0.68, 0.03, '#2a2d31', screen.x, 1.15, screen.z + 0.04))
-  g.add(cyl(0.03, 0.03, 0.36, '#2a2d31', screen.x, 0.92, screen.z + 0.04, 8))
-  if (agent === 'muse') {
-    // MacBook prateado aberto ao lado do ecrã
-    g.add(box(0.6, 0.03, 0.42, '#c9ccd1', screen.x + 0.7, 0.79, screen.z + 0.55))
-    const lid = box(0.6, 0.4, 0.02, '#c9ccd1', screen.x + 0.7, 0.98, screen.z + 0.34)
-    lid.rotation.x = -0.25
-    g.add(lid)
-  }
-  if (agent === 'claude') g.add(box(0.42, 0.03, 0.55, '#f4efe4', screen.x - 0.7, 0.79, screen.z + 0.55)) // caderno
-  if (agent === 'gemini') {
-    // laboratório: bancada com frascos
-    for (let i = 0; i < 3; i++) g.add(cyl(0.08, 0.1, 0.28, ['#8fa3ff', '#7fd1c7', '#f2c14e'][i], screen.x + 3 + i * 0.3, 0.88, screen.z + 0.2, 10))
-    g.add(box(1.6, 0.06, 0.7, '#e9eef7', screen.x + 3.3, 0.74, screen.z + 0.2))
-    for (const dx of [-0.75, 0.75]) g.add(box(0.06, 0.72, 0.6, '#5b5f63', screen.x + 3.3 + dx, 0.36, screen.z + 0.2))
-  }
-  g.add(chair(seat.x, seat.z - 0.05, screen))
-  return { group: g, screenMat }
-}
-
-/** Quadro de KPIs da loja (desenhado num canvas, sem imagens externas). */
-function kpiBoard() {
-  const canvas = document.createElement('canvas')
-  canvas.width = 640
-  canvas.height = 360
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.colorSpace = THREE.SRGBColorSpace
-  const g = new THREE.Group()
-  const len = KPI_WALL.z1 - KPI_WALL.z0
-  const panel = new THREE.Mesh(new THREE.PlaneGeometry(len, len * (360 / 640)), new THREE.MeshBasicMaterial({ map: tex }))
-  panel.rotation.y = Math.PI / 2
-  panel.position.set(KPI_WALL.x + 0.6, 1.55, (KPI_WALL.z0 + KPI_WALL.z1) / 2)
-  g.add(panel)
-  g.add(box(0.1, len * (360 / 640) + 0.12, len + 0.12, '#1f2a2c', KPI_WALL.x + 0.54, 1.55, (KPI_WALL.z0 + KPI_WALL.z1) / 2))
-  g.add(box(0.1, 1.0, 0.1, '#1f2a2c', KPI_WALL.x + 0.54, 0.5, (KPI_WALL.z0 + KPI_WALL.z1) / 2))
-  const draw = (k: OfficeData['kpis']) => {
-    const c = canvas.getContext('2d')!
-    c.fillStyle = '#16302f'
-    c.fillRect(0, 0, 640, 360)
-    c.fillStyle = '#e3b517'
-    c.font = '700 26px system-ui, sans-serif'
-    c.fillText('Loja · KPIs', 28, 46)
-    const cells: [string, string][] = k
-      ? [['Vendas 30d', fmtNum(k.sales30)], ['Receita 30d', fmtEur(k.revenue30)], ['Views 7d', fmtNum(k.views7)], ['Anúncios ativos', fmtNum(k.active)]]
-      : [['KPIs', 'sem dados']]
-    cells.forEach(([label, value], i) => {
-      const x = 28 + (i % 2) * 300
-      const y = 110 + Math.floor(i / 2) * 120
-      c.fillStyle = '#9fbab6'
-      c.font = '600 22px system-ui, sans-serif'
-      c.fillText(label, x, y)
-      c.fillStyle = '#ffffff'
-      c.font = '800 54px system-ui, sans-serif'
-      c.fillText(value, x, y + 58)
-    })
-    if (k?.syncedAt) {
-      c.fillStyle = '#7f9c98'
-      c.font = '500 18px system-ui, sans-serif'
-      c.fillText(`Etsy lido ${new Date(k.syncedAt).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Lisbon' })}`, 28, 340)
-    }
-    tex.needsUpdate = true
-  }
-  return { group: g, draw }
-}
-
-/** Avatar 3D com as mesmas cores e acessórios do avatar 2D. Olha para +z. */
-function avatar(agent: Agent) {
-  const c = AVATAR_COLORS[agent]
-  const root = new THREE.Group()
-  const body = new THREE.Group()
-  root.add(body)
-  const leg = (dx: number) => {
-    const g = new THREE.Group()
-    g.position.set(dx, 0.55, 0)
-    const l = box(0.15, 0.55, 0.17, agent === 'muse' ? '#2b2f36' : agent === 'claude' ? '#4a3a33' : '#20263d', 0, -0.275, 0)
-    g.add(l)
-    g.add(box(0.17, 0.08, 0.26, '#1b1b1b', 0, -0.54, 0.05))
-    body.add(g)
-    return g
-  }
-  const legL = leg(-0.11)
-  const legR = leg(0.11)
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.36, 4, 12), mat(c.main))
-  torso.position.y = 0.98
-  body.add(torso)
-  const arm = (dx: number) => {
-    const g = new THREE.Group()
-    g.position.set(dx, 1.18, 0)
-    const a = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), mat(c.main))
-    a.position.y = -0.24
-    g.add(a)
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), mat(c.skin))
-    hand.position.y = -0.5
-    g.add(hand)
-    body.add(g)
-    return g
-  }
-  const armL = arm(-0.32)
-  const armR = arm(0.32)
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 20, 16), mat(c.skin))
-  head.position.y = 1.52
-  body.add(head)
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2.1), mat(c.hair))
-  hair.position.y = 1.55
-  hair.rotation.x = -0.25
-  body.add(hair)
-  for (const dx of [-0.07, 0.07]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), mat('#1d1d1d'))
-    eye.position.set(dx, 1.53, 0.19)
-    body.add(eye)
-  }
-  if (agent === 'muse') {
-    // auscultadores com fio
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.025, 8, 24, Math.PI), mat('#0d0d0d'))
-    band.position.y = 1.53
-    band.rotation.z = 0
-    body.add(band)
-    for (const dx of [-0.23, 0.23]) body.add(box(0.07, 0.14, 0.11, '#0d0d0d', dx, 1.5, 0))
-    const cable = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-0.24, 1.44, 0), new THREE.Vector3(-0.2, 1.2, 0.2), new THREE.Vector3(-0.05, 0.95, 0.26)]), 12, 0.012, 5),
-      mat('#0d0d0d'),
-    )
-    body.add(cable)
-    // capuz da sweat
-    const hood = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.06, 8, 16, Math.PI), mat(c.accent))
-    hood.position.set(0, 1.26, -0.08)
-    hood.rotation.x = Math.PI / 2
-    body.add(hood)
-  }
-  if (agent === 'claude') {
-    // óculos redondos e gola clara
-    for (const dx of [-0.075, 0.075]) {
-      const lens = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.01, 6, 16), mat('#3b2a20'))
-      lens.position.set(dx, 1.53, 0.2)
-      body.add(lens)
-    }
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.04, 8, 16), mat(c.accent))
-    collar.position.y = 1.3
-    collar.rotation.x = Math.PI / 2
-    body.add(collar)
-  }
-  if (agent === 'gemini') {
-    // viseira clara e gola dupla
-    const visor = box(0.32, 0.08, 0.06, c.accent, 0, 1.56, 0.18, { emissive: '#4b5bd6', emissiveIntensity: 0.35 })
-    body.add(visor)
-    for (const y of [1.28, 1.2]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.03, 6, 16), mat(c.accent))
-      ring.position.y = y
-      ring.rotation.x = Math.PI / 2
-      body.add(ring)
-    }
-  }
-  // sombra suave (disco), barata
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.38, 20), new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.14, depthWrite: false }))
-  shadow.rotation.x = -Math.PI / 2
-  shadow.position.y = 0.012
-  root.add(shadow)
-  return { root, body, legL, legR, armL, armR }
-}
-
-/* ---------------- cena ---------------- */
-
-export default function Office3D({ data }: { data: OfficeData }) {
+export default function Office3D({ data, quality = 'auto' }: { data: OfficeData; quality?: Quality }) {
   const host = useRef<HTMLDivElement>(null)
-  const api = useRef<{ apply: (d: OfficeData) => void } | null>(null)
+  const api = useRef<{ apply: (d: OfficeData) => void; setQuality: (q: Quality) => void } | null>(null)
   const latest = useRef<OfficeData>(data)
+  const latestQ = useRef<Quality>(quality)
 
   useEffect(() => {
     const el = host.current!
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
     renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.05
+    renderer.shadowMap.type = THREE.PCFShadowMap
+    renderer.shadowMap.autoUpdate = false
     el.appendChild(renderer.domElement)
 
     const scene = new THREE.Scene()
-    const world = new THREE.Group()
-    scene.add(world)
+    // luz de ambiente baseada em imagem (sala neutra gerada pelo three.js, sem descarregar nada)
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04)
+    pmrem.dispose()
+    scene.environment = envRT.texture
+    scene.environmentIntensity = 0.4
 
     const VIEW = 15
     const camera = new THREE.OrthographicCamera(-VIEW, VIEW, VIEW, -VIEW, 0.1, 200)
@@ -312,71 +113,65 @@ export default function Office3D({ data }: { data: OfficeData }) {
     controls.dampingFactor = 0.08
     controls.enablePan = false
     controls.minZoom = 0.8
-    controls.maxZoom = 2.6
+    controls.maxZoom = 3.2
     controls.minPolarAngle = 0.45
     controls.maxPolarAngle = 1.15
     controls.zoomSpeed = 0.8
     controls.rotateSpeed = 0.6
-    controls.target.set(0, 0, 0)
+    controls.zoomToCursor = true
 
-    // luz: céu + sol; a intensidade e as cores seguem a hora de Lisboa
-    const hemi = new THREE.HemisphereLight('#ffffff', '#d8d2c4', 1.6)
+    // luz: céu, sol com sombras suaves e candeeiros (à noite)
+    const hemi = new THREE.HemisphereLight('#eef3ff', '#b9ab95', 0.45)
     scene.add(hemi)
-    const sun = new THREE.DirectionalLight('#fff4e0', 1.6)
-    sun.position.set(10, 20, 8)
-    scene.add(sun)
+    const sun = new THREE.DirectionalLight('#fff1dc', 3.4)
+    sun.position.set(-13, 21, -3)
+    sun.target.position.set(0, 0, 0)
+    sun.shadow.camera.left = -15
+    sun.shadow.camera.right = 15
+    sun.shadow.camera.top = 13
+    sun.shadow.camera.bottom = -13
+    sun.shadow.camera.near = 5
+    sun.shadow.camera.far = 60
+    sun.shadow.bias = -0.0004
+    sun.shadow.normalBias = 0.025
+    sun.shadow.radius = 4
+    scene.add(sun, sun.target)
+    const lamps = [
+      new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
+      new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
+      new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
+      new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
+      new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
+    ]
+    const lampAt: [number, number, number][] = [[-8, 2.3, -4.5], [0, 2.3, -4.5], [8, 2.3, -4.5], [0, 2.3, 4.5], [8, 2.3, 5.2]]
+    lamps.forEach((l, i) => {
+      l.position.set(...lampAt[i])
+      scene.add(l)
+    })
 
-    // chão
-    const base = box(FLOOR.maxX - FLOOR.minX + 0.6, 0.3, FLOOR.maxZ - FLOOR.minZ + 0.6, '#d9d4c8', 0, -0.16, 0)
-    world.add(base)
-    for (const [id, r] of Object.entries(ROOMS) as [RoomId, (typeof ROOMS)[RoomId]][]) {
-      const f = box(r.x1 - r.x0, 0.02, r.z1 - r.z0, r.floor, (r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2)
-      f.name = `floor-${id}`
-      world.add(f)
-    }
-    world.add(box(FLOOR.maxX - FLOOR.minX, 0.02, 2, '#cfc9bb', 0, 0, 0)) // corredor
-    walls(world)
-
-    // gabinetes
-    const screens = {} as Record<Agent, THREE.MeshStandardMaterial>
-    for (const a of AGENTS) {
-      const d = desk(a)
-      world.add(d.group)
-      screens[a] = d.screenMat
-    }
-    // sala de reuniões: mesa grande e cadeiras
-    world.add(box(3.4, 0.08, 2.2, '#8a6a4f', 0, 0.74, 4.5))
-    world.add(cyl(0.12, 0.2, 0.72, '#4b3a2c', 0, 0.36, 4.5, 12))
-    for (const a of AGENTS) world.add(chair(MEETING_SEATS[a].seat.x, MEETING_SEATS[a].seat.z, MEETING_SEATS[a].face, '#6f5a48'))
-    world.add(chair(0, 6.4, { x: 0, z: 4.5 }, '#6f5a48')) // lugar do António
-    // lounge: sofá, mesa de café, máquina
-    world.add(box(4.4, 0.42, 0.9, '#6f8f8a', 8, 0.21, 6.9))
-    world.add(box(4.4, 0.6, 0.25, '#5e7c78', 8, 0.6, 7.3))
-    world.add(box(0.5, 0.5, 0.9, '#5e7c78', 5.6, 0.25, 6.9))
-    world.add(box(0.5, 0.5, 0.9, '#5e7c78', 10.4, 0.25, 6.9))
-    world.add(cyl(0.6, 0.6, 0.06, '#c8b08f', 8, 0.42, 5, 20))
-    world.add(cyl(0.08, 0.08, 0.4, '#8b7d6b', 8, 0.2, 5, 8))
-    world.add(box(0.7, 1.0, 0.5, '#2f3436', 11.3, 0.5, 2.0))
-    world.add(box(0.5, 0.25, 0.08, '#d24c3c', 11.3, 0.8, 2.26, { emissive: '#d24c3c', emissiveIntensity: 0.4 }))
-    for (const [x, z] of [[-11.2, -7.2], [3.3, -7.2], [11.2, -7.2], [-4.6, 7.3], [4.6, 1.6], [-11.2, 7.3]]) world.add(plant(x, z))
-
-    const kpi = kpiBoard()
-    world.add(kpi.group)
+    const built = buildWorld()
+    scene.add(built.world)
 
     // avatares
     const overlay = document.createElement('div')
     overlay.className = 'office3d-overlay'
     el.appendChild(overlay)
-    const rigs = {} as Record<Agent, Rig>
+    const hud = document.createElement('div')
+    hud.className = 'office3d-hud'
+    el.appendChild(hud)
+    const ctls = {} as Record<Agent, Ctl>
     for (const a of AGENTS) {
-      const parts = avatar(a)
-      world.add(parts.root)
+      const rig = buildHumanoid(a)
+      scene.add(rig.root)
       const bubble = document.createElement('div')
       bubble.className = 'bubble3d'
       overlay.appendChild(bubble)
-      rigs[a] = { ...parts, path: [], pos: { x: 0, z: 0 }, face: { x: 0, z: 1 }, heading: 0, seated: false, typing: false, dest: '', bubble }
+      ctls[a] = {
+        agent: a, rig, bubble, place: null, pending: null, mode: 'seated', t: 0, pos: { x: 0, z: 0 }, heading: 0, sit: 1,
+        phase: 0, stride: 0, speed: 0, path: null, dist: 0, typing: false, type: 0, lean: 0, look: 0, lookTarget: 0,
+        nextFidget: 3 + Math.random() * 4, chair: null,
+      }
     }
-
     const labels = (Object.keys(ROOMS) as RoomId[]).map((id) => {
       const r = ROOMS[id]
       const div = document.createElement('div')
@@ -388,48 +183,284 @@ export default function Office3D({ data }: { data: OfficeData }) {
       return { div, at: new THREE.Vector3((r.x0 + r.x1) / 2, 0.05, r.z1 - 0.7) }
     })
 
+    /* ---------------- qualidade ---------------- */
+    let pref: Quality = latestQ.current
+    let tier: Tier = pref === 'auto' ? 'alta' : pref
+    const slow: number[] = []
+    let lampsOn = true
+    let envBoost = 0
+    let light = 1
+    const materials = new Set<THREE.MeshStandardMaterial>()
+    scene.traverse((o) => {
+      if (o instanceof THREE.Mesh) for (const m of [o.material].flat()) if (m instanceof THREE.MeshStandardMaterial) materials.add(m)
+    })
+    // sem candeeiros reais, a noite fica com luz morna das lâmpadas (emissivas) e do céu
+    const applyLight = () => {
+      const night = 1 - light
+      hemi.intensity = 0.3 + 0.25 * light + envBoost + (lampsOn ? 0 : night * 0.35)
+      hemi.color.set(light > 0.5 ? '#eef3ff' : lampsOn ? '#9fb0e6' : '#c9b9a6')
+      sun.intensity = 0.35 + 3.05 * light
+      sun.color.set(light > 0.5 ? '#fff1dc' : '#8fa2ff')
+      scene.environmentIntensity = 0.22 + 0.2 * light
+      for (const l of lamps) l.intensity = night * 3.5
+      built.lampShade.emissiveIntensity = night * 1.2
+      scene.background = new THREE.Color().lerpColors(new THREE.Color('#1d2433'), new THREE.Color('#e9ece8'), light)
+    }
+    const live = new Set<THREE.Material>([...Object.values(built.screens), built.lampShade])
+    const lamCache = new Map<THREE.MeshStandardMaterial, THREE.MeshLambertMaterial>()
+    const swaps = new Map<THREE.Mesh, { std: THREE.MeshStandardMaterial; lam: THREE.MeshLambertMaterial }>()
+    scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return
+      const m = o.material
+      if (m.transparent || live.has(m) || m.userData.board) return
+      let lam = lamCache.get(m)
+      if (!lam) {
+        lam = new THREE.MeshLambertMaterial({ color: m.color, map: m.map, emissive: m.emissive, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity, vertexColors: m.vertexColors, side: m.side })
+        lamCache.set(m, lam)
+      }
+      swaps.set(o, { std: m, lam })
+    })
+    const setTier = (t: Tier) => {
+      tier = t
+      const q = TIERS[t]
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr))
+      const wasShadows = renderer.shadowMap.enabled
+      renderer.shadowMap.enabled = q.shadows
+      sun.castShadow = q.shadows
+      if (sun.shadow.mapSize.x !== q.shadowSize) {
+        sun.shadow.mapSize.set(q.shadowSize, q.shadowSize)
+        sun.shadow.map?.dispose()
+        sun.shadow.map = null
+      }
+      for (const a of AGENTS) {
+        ctls[a].rig.blob.visible = !q.avatarShadows
+        for (const m of ctls[a].rig.meshes) m.castShadow = q.avatarShadows
+      }
+      for (const c of built.chairs.values()) c.obj.traverse((o) => (o.castShadow = q.avatarShadows))
+      // relevo (normal maps) e reflexos do ambiente só onde a máquina aguenta
+      for (const m of materials) {
+        const n = (m.userData.normal ??= m.normalMap ?? null) as THREE.Texture | null
+        const want = q.normals ? n : null
+        if (m.normalMap !== want) {
+          m.normalMap = want
+          m.needsUpdate = true
+        }
+      }
+      scene.environment = q.env ? envRT.texture : null
+      // na qualidade baixa, materiais simples (Lambert) em vez de PBR: muito menos trabalho por pixel
+      for (const [mesh, pair] of swaps) mesh.material = q.env ? pair.std : pair.lam
+      for (const l of lamps) l.visible = q.lamps
+      if (wasShadows !== q.shadows || lampsOn !== q.lamps) scene.traverse((o) => o instanceof THREE.Mesh && ((o.material as THREE.Material).needsUpdate = true))
+      lampsOn = q.lamps
+      envBoost = q.env ? 0 : 0.3
+      applyLight()
+      renderer.shadowMap.needsUpdate = true
+      hud.textContent = `Qualidade ${q.label}${pref === 'auto' ? ' (automática)' : ''}`
+      slow.length = 0
+      size()
+    }
+
+    /* ---------------- dados reais ---------------- */
     let first = true
     const apply = (d: OfficeData) => {
-      kpi.draw(d.kpis)
-      const light = daylight(new Date(d.now))
-      hemi.intensity = 0.95 + 0.65 * light
-      hemi.color.set(light > 0.5 ? '#ffffff' : '#c8d2ff')
-      sun.intensity = 0.45 + 1.15 * light
-      sun.color.set(light > 0.5 ? '#fff4e0' : '#9fb0ff')
-      scene.background = new THREE.Color().lerpColors(new THREE.Color('#2a3347'), new THREE.Color('#eef1ee'), light)
+      built.drawKpi(d.kpis)
+      built.drawTV(d.now)
+      light = daylight(new Date(d.now))
+      applyLight()
       for (const p of d.presence) {
-        const r = rigs[p.agent]
+        const c = ctls[p.agent]
         const live = p.signal === 'vivo' && d.tokens[p.agent]
         const working = live && (p.state === 'a_trabalhar' || p.state === 'a_rever')
-        screens[p.agent].emissive.set(working ? (p.state === 'a_rever' ? '#e3b517' : '#5fb4c2') : '#000000')
-        screens[p.agent].emissiveIntensity = working ? 0.9 : 0
-        const t = targetFor(p.agent, p.state)
-        const key = `${t.pos.x},${t.pos.z}`
-        r.bubble.textContent = `${AUTHOR_LABEL[p.agent]} · ${bubbleText(p, d)}`
-        r.bubble.classList.toggle('off', !live)
-        r.bubble.classList.toggle('review', live && p.state === 'a_rever')
-        r.typing = working
-        if (key !== r.dest) {
-          r.dest = key
-          r.face = t.face
-          if (first) {
-            r.pos = { ...t.pos }
-            r.path = []
-            r.seated = t.seated
-          } else {
-            r.path = pathBetween(r.pos, t.pos).slice(1)
-            r.seated = false
-          }
+        built.screens[p.agent].emissiveIntensity = working ? 1.15 : 0
+        c.bubble.textContent = `${AUTHOR_LABEL[p.agent]} · ${bubbleText(p, d)}`
+        c.bubble.classList.toggle('off', !live)
+        c.bubble.classList.toggle('review', live && p.state === 'a_rever')
+        c.typing = working && p.state === 'a_trabalhar'
+        // o lugar vem só do estado real (shownPresence já põe "parado" quando não há sinal)
+        const target = placeFor(p.agent, p.state)
+        if (first) {
+          c.place = target
+          c.chair = built.chairs.get(target.key) ?? null
+          c.pos = { ...(target.scoot ?? target.seat) }
+          c.heading = angTo(target.seat, target.face)
+          c.mode = 'seated'
+          c.sit = 1
+          if (c.chair) c.chair.obj.position.set(c.pos.x, 0, c.pos.z)
+        } else if (target.key !== (c.pending ?? c.place)?.key) {
+          retarget(c, target)
         }
       }
       first = false
+      renderer.shadowMap.needsUpdate = true
       wake()
     }
-    api.current = { apply }
 
+    /** Novo destino: levanta-se (se estiver sentado) e anda até lá; se já ia a andar, muda de caminho. */
+    function retarget(c: Ctl, target: Place) {
+      if (c.place && target.key === c.place.key && c.mode !== 'walking' && c.mode !== 'turning') {
+        c.pending = null
+        return
+      }
+      c.pending = target
+      if (c.mode === 'seated') {
+        c.mode = c.place?.scoot ? 'scootOut' : 'rising'
+        c.t = 0
+      } else if (c.mode === 'sitting' || c.mode === 'scootIn') {
+        c.mode = 'rising'
+        c.t = (1 - c.sit) * SIT_S
+      } else if (c.mode === 'walking' || c.mode === 'turning') {
+        startWalk(c, null)
+      }
+    }
+
+    function startWalk(c: Ctl, from: Place | null) {
+      const to = c.pending!
+      c.path = smoothPath(routeBetween(c.pos, from, to))
+      c.dist = 0
+      c.mode = 'walking'
+      c.chair = null
+    }
+
+    /* ---------------- animação ---------------- */
+    function step(dt: number, now: number) {
+      let moving = false
+      let typing = false
+      for (const a of AGENTS) {
+        const c = ctls[a]
+        c.t += dt
+        const place = c.place
+        switch (c.mode) {
+          case 'scootOut': {
+            const k = ease(clamp01(c.t / SCOOT_S))
+            const from = place!.scoot!
+            c.pos = { x: from.x + (place!.seat.x - from.x) * k, z: from.z + (place!.seat.z - from.z) * k }
+            if (c.chair) c.chair.obj.position.set(c.pos.x, 0, c.pos.z)
+            moving = true
+            if (c.t >= SCOOT_S) {
+              c.mode = 'rising'
+              c.t = 0
+            }
+            break
+          }
+          case 'rising': {
+            c.sit = 1 - clamp01(c.t / SIT_S)
+            if (place) {
+              const k = ease(1 - c.sit)
+              c.pos = { x: place.seat.x + (place.stand.x - place.seat.x) * k, z: place.seat.z + (place.stand.z - place.seat.z) * k }
+            }
+            c.type = Math.max(0, c.type - dt * 3)
+            c.lean = Math.max(0, c.lean - dt * 2)
+            moving = true
+            if (c.sit <= 0) {
+              const from = c.place
+              c.place = null
+              startWalk(c, from)
+            }
+            break
+          }
+          case 'walking': {
+            const path = c.path!
+            const left = path.length - c.dist
+            const want = Math.min(WALK, Math.sqrt(2 * 1.2 * Math.max(0, left)) + 0.15)
+            c.speed += Math.sign(want - c.speed) * Math.min(Math.abs(want - c.speed), 2.4 * dt)
+            c.dist = Math.min(path.length, c.dist + c.speed * dt)
+            const s = sampleAt(path, c.dist)
+            const look = sampleAt(path, Math.min(path.length, c.dist + 0.35))
+            c.pos = s.pos
+            const desired = angTo(s.pos, look.pos)
+            if (Math.hypot(look.pos.x - s.pos.x, look.pos.z - s.pos.z) > 0.01) {
+              const diff = wrap(desired - c.heading)
+              c.heading += Math.sign(diff) * Math.min(Math.abs(diff), 6 * dt)
+            }
+            c.phase += ((2 * Math.PI) / STRIDE) * c.speed * dt
+            c.stride = Math.min(1, c.speed / WALK)
+            moving = true
+            if (c.dist >= path.length - 0.001) {
+              c.mode = 'turning'
+              c.t = 0
+              c.place = c.pending
+              c.pending = null
+            }
+            break
+          }
+          case 'turning': {
+            const want = angTo(c.place!.seat, c.place!.face)
+            const diff = wrap(want - c.heading)
+            c.heading += Math.sign(diff) * Math.min(Math.abs(diff), 3.2 * dt)
+            // passinhos no lugar enquanto se vira
+            c.phase += 6 * dt
+            c.stride = Math.max(0.18 * Math.min(1, Math.abs(diff) * 2), c.stride - dt * 3)
+            c.speed = 0
+            moving = true
+            if (Math.abs(diff) < 0.03 && c.stride < 0.2) {
+              c.heading = want
+              c.mode = 'sitting'
+              c.t = 0
+              c.chair = built.chairs.get(c.place!.key) ?? null
+            }
+            break
+          }
+          case 'sitting': {
+            c.sit = clamp01(c.t / SIT_S)
+            c.stride = Math.max(0, c.stride - dt * 3)
+            const p = c.place!
+            const k = ease(c.sit)
+            c.pos = { x: p.stand.x + (p.seat.x - p.stand.x) * k, z: p.stand.z + (p.seat.z - p.stand.z) * k }
+            moving = true
+            if (c.sit >= 1) {
+              c.mode = p.scoot ? 'scootIn' : 'seated'
+              c.t = 0
+            }
+            break
+          }
+          case 'scootIn': {
+            const p = c.place!
+            const k = ease(clamp01(c.t / SCOOT_S))
+            c.pos = { x: p.seat.x + (p.scoot!.x - p.seat.x) * k, z: p.seat.z + (p.scoot!.z - p.seat.z) * k }
+            if (c.chair) c.chair.obj.position.set(c.pos.x, 0, c.pos.z)
+            moving = true
+            if (c.t >= SCOOT_S) c.mode = 'seated'
+            break
+          }
+          case 'seated': {
+            const p = c.place!
+            const wantType = c.typing && p.kind === 'desk' ? 1 : 0
+            const wantLean = p.kind === 'sofa' ? 1 : 0
+            if (Math.abs(c.type - wantType) > 0.001 || Math.abs(c.lean - wantLean) > 0.001) moving = true
+            c.type += Math.sign(wantType - c.type) * Math.min(Math.abs(wantType - c.type), dt * 2)
+            c.lean += Math.sign(wantLean - c.lean) * Math.min(Math.abs(wantLean - c.lean), dt * 1.5)
+            if (wantType) typing = true
+            break
+          }
+        }
+        // pequenos gestos sentado (olhar para o lado): rajadas curtas, não um ciclo contínuo
+        const seatedIdle = c.mode === 'seated' && !c.typing
+        c.nextFidget -= dt
+        if (seatedIdle && c.nextFidget <= 0) {
+          c.lookTarget = c.lookTarget ? 0 : (Math.random() - 0.5) * 1.1
+          c.nextFidget = 4 + Math.random() * 6
+        }
+        if (!seatedIdle) c.lookTarget = 0
+        const ld = c.lookTarget - c.look
+        if (Math.abs(ld) > 0.002) {
+          c.look += Math.sign(ld) * Math.min(Math.abs(ld), dt * 1.4)
+          moving = true
+        }
+        if (c.mode !== 'walking' && c.mode !== 'turning') c.stride = Math.max(0, c.stride - dt * 3)
+
+        const hipY = c.place?.hipY ?? c.pending?.hipY ?? 0.55
+        pose(c.rig, { sit: c.sit, phase: c.phase, stride: c.stride, type: c.type, lean: c.lean, hipY, t: now, look: c.look })
+        c.rig.root.position.set(c.pos.x, 0, c.pos.z)
+        c.rig.root.rotation.y = c.heading
+      }
+      return { moving, typing }
+    }
+
+    /* ---------------- desenho ---------------- */
     const size = () => {
       const w = el.clientWidth
       const h = el.clientHeight
+      if (!w || !h) return
       renderer.setSize(w, h, false)
       const aspect = w / h
       const k = 0.5
@@ -442,83 +473,45 @@ export default function Office3D({ data }: { data: OfficeData }) {
     }
 
     const v = new THREE.Vector3()
-    const placeBubbles = () => {
+    const placeOverlay = () => {
       const w = el.clientWidth
       const h = el.clientHeight
       for (const l of labels) {
         v.copy(l.at).project(camera)
         l.div.style.transform = `translate(-50%, -50%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`
       }
-      // balões: se dois ficarem em cima um do outro, o de trás sobe uma linha
       const placed: { x: number; y: number }[] = []
       const pts = AGENTS.map((a) => {
-        const r = rigs[a]
-        v.set(r.root.position.x, r.root.position.y + 2.05, r.root.position.z).project(camera)
-        return { r, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h }
+        const c = ctls[a]
+        c.rig.head.getWorldPosition(v)
+        v.y += 0.45
+        v.project(camera)
+        return { c, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h }
       }).sort((p, q) => q.y - p.y)
       for (const p of pts) {
         let y = p.y
         while (placed.some((o) => Math.abs(o.x - p.x) < 200 && Math.abs(o.y - y) < 26)) y -= 28
         placed.push({ x: p.x, y })
-        p.r.bubble.style.transform = `translate(-50%, -100%) translate(${p.x}px, ${y}px)`
+        p.c.bubble.style.transform = `translate(-50%, -100%) translate(${p.x}px, ${y}px)`
       }
     }
 
-    let clock = performance.now()
     let raf = 0
     let last = 0
+    let clock = performance.now()
     let controlsMoving = false
-    controls.addEventListener('start', () => { controlsMoving = true; wake() })
-    controls.addEventListener('end', () => { controlsMoving = false })
+    let sleeping = true
+    let prevMoving = false
+    let prevTyping = false
+    controls.addEventListener('start', () => {
+      controlsMoving = true
+      wake()
+    })
+    controls.addEventListener('end', () => {
+      controlsMoving = false
+    })
     controls.addEventListener('change', () => wake())
 
-    const step = (dt: number, t: number) => {
-      let busy = false
-      for (const a of AGENTS) {
-        const r = rigs[a]
-        if (r.path.length) {
-          busy = true
-          const next = r.path[0]
-          const dx = next.x - r.pos.x
-          const dz = next.z - r.pos.z
-          const dist = Math.hypot(dx, dz)
-          const move = WALK_SPEED * dt
-          if (dist <= move) {
-            r.pos = { ...next }
-            r.path.shift()
-            if (!r.path.length) r.seated = true
-          } else {
-            r.pos = { x: r.pos.x + (dx / dist) * move, z: r.pos.z + (dz / dist) * move }
-          }
-          r.heading = Math.atan2(dx, dz)
-          const swing = Math.sin(t * 9) * 0.6
-          r.legL.rotation.x = swing
-          r.legR.rotation.x = -swing
-          r.armL.rotation.x = -swing * 0.6
-          r.armR.rotation.x = swing * 0.6
-          r.body.position.y = Math.abs(Math.sin(t * 9)) * 0.04
-        } else {
-          // chegou: vira-se para a secretária / mesa e senta-se
-          r.heading = Math.atan2(r.face.x - r.pos.x, r.face.z - r.pos.z)
-          r.legL.rotation.x = r.legR.rotation.x = r.seated ? -Math.PI / 2 : 0
-          r.body.position.y = r.seated ? -0.08 : 0
-          if (r.typing && r.seated) {
-            busy = true
-            r.armL.rotation.x = -1.15 + Math.sin(t * 14) * 0.08
-            r.armR.rotation.x = -1.15 + Math.sin(t * 14 + 1.7) * 0.08
-          } else {
-            r.armL.rotation.x = r.armR.rotation.x = r.seated ? -0.35 : 0
-          }
-        }
-        // sentado, o corpo recua um pouco para cima da cadeira
-        const back = r.seated && !r.path.length ? 0.18 : 0
-        r.root.position.set(r.pos.x - Math.sin(r.heading) * back, 0, r.pos.z - Math.cos(r.heading) * back)
-        r.root.rotation.y = r.heading
-      }
-      return busy
-    }
-
-    let sleeping = true
     function wake() {
       if (sleeping) {
         sleeping = false
@@ -531,18 +524,36 @@ export default function Office3D({ data }: { data: OfficeData }) {
         sleeping = true
         return
       }
-      if (now - last < 1000 / FPS) {
+      const cap = prevMoving || controlsMoving ? TIERS[tier].fps : TYPE_FPS
+      if (now - last < 1000 / cap - 1) {
         raf = requestAnimationFrame(loop)
         return
       }
-      const dt = Math.min(0.1, (now - clock) / 1000)
+      const interval = now - last
+      const dt = Math.min(0.25, (now - clock) / 1000)
       clock = now
       last = now
-      const busy = step(dt, now / 1000)
-      const moving = controls.update() || controlsMoving
+      const { moving, typing } = step(dt, now / 1000)
+      const cam = controls.update() || controlsMoving
+      if (moving && TIERS[tier].avatarShadows) renderer.shadowMap.needsUpdate = true
+      const t0 = performance.now()
       renderer.render(scene, camera)
-      placeBubbles()
-      if (busy || moving) raf = requestAnimationFrame(loop)
+      const cpu = performance.now() - t0
+      placeOverlay()
+      // qualidade automática: mede o intervalo entre frames enquanto há movimento contínuo
+      // (andar, câmara ou dedos no teclado); conta o excesso sobre o ritmo pedido
+      if (pref === 'auto' && (prevMoving || prevTyping) && (moving || typing) && interval < 2000) {
+        slow.push(Math.max(interval, cpu) - 1000 / cap)
+        if (slow.length >= SLOW_SAMPLES) {
+          const sorted = [...slow].sort((x, y) => x - y)
+          const med = sorted[Math.floor(sorted.length / 2)]
+          slow.length = 0
+          if (med > SLOW_MS[tier]) setTier(tier === 'alta' ? 'media' : 'baixa')
+        }
+      }
+      prevMoving = moving || cam
+      prevTyping = typing
+      if (moving || typing || cam) raf = requestAnimationFrame(loop)
       else sleeping = true
     }
 
@@ -551,35 +562,49 @@ export default function Office3D({ data }: { data: OfficeData }) {
     const onVis = () => document.visibilityState === 'visible' && wake()
     document.addEventListener('visibilitychange', onVis)
 
-    size()
+    setTier(tier)
     apply(latest.current)
+    // diagnóstico (só com localStorage office-debug=1): permite medir e inspecionar a cena
+    if (localStorage.getItem('office-debug') === '1') (window as unknown as Record<string, unknown>).__office3d = { scene, camera, renderer, controls, ctls, tier: () => tier }
+    api.current = {
+      apply,
+      setQuality: (q) => {
+        pref = q
+        setTier(q === 'auto' ? 'alta' : q)
+      },
+    }
 
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
       document.removeEventListener('visibilitychange', onVis)
       controls.dispose()
-      scene.traverse((o) => {
-        if (o instanceof THREE.Mesh) {
-          o.geometry.dispose()
-          const m = o.material as THREE.Material & { map?: THREE.Texture | null }
-          m.map?.dispose()
-          if (![...mats.values()].includes(m as THREE.MeshStandardMaterial)) m.dispose()
-        }
-      })
-      for (const m of mats.values()) m.dispose()
-      mats.clear()
+      for (const a of AGENTS) {
+        for (const m of ctls[a].rig.meshes) m.geometry.dispose()
+        ctls[a].rig.blob.geometry.dispose()
+        ;(ctls[a].rig.blob.material as THREE.Material).dispose()
+      }
+      disposeHumanoidMaterials()
+      built.dispose()
+      for (const l of lamCache.values()) l.dispose()
+      envRT.dispose()
+      sun.shadow.map?.dispose()
       renderer.dispose()
       el.innerHTML = ''
       api.current = null
     }
   }, [])
 
-  // dados novos (atualização a cada 20 s): os avatares andam até ao sítio do estado real
+  // dados novos (a cada 20 s): os avatares andam até ao sítio do estado real
   useEffect(() => {
     latest.current = data
     api.current?.apply(data)
   }, [data])
+  useEffect(() => {
+    latestQ.current = quality
+    api.current?.setQuality(quality)
+  }, [quality])
 
   return <div ref={host} className="office3d" aria-label="Escritório em 3D: arrasta para rodar, roda do rato para zoom" />
 }
+

@@ -27,6 +27,7 @@ import {
 import { Flash } from '../ui'
 import { Submit } from '../submit'
 import { LiveRefresh } from '../live'
+import { AntigravityForm } from './antigravity'
 import { Avatar } from './avatars'
 import { Message, when } from './messages'
 import { KpiBoard } from './kpi-board'
@@ -50,7 +51,7 @@ const safe = async <T,>(p: Promise<T>, fallback: T): Promise<[T, string | null]>
 
 const PAGE = 80
 
-export default async function Office({ searchParams }: { searchParams: Promise<{ canal?: string; antes?: string; ok?: string; error?: string }> }) {
+export default async function Office({ searchParams }: { searchParams: Promise<{ canal?: string; tarefa?: string; antes?: string; ok?: string; error?: string }> }) {
   const sp = await searchParams
   // as reuniões têm página própria (lista, resumo e transcrição)
   if (sp.canal === 'reunioes') redirect('/admin/office/reunioes')
@@ -213,6 +214,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
               </small>
             </form>
           )}
+          <AntigravityForm gemini={rows.find((r) => r.agent === 'gemini')} suggested={typeof sp.tarefa === 'string' ? sp.tarefa : undefined} now={now} />
           <p className="muted small">
             Os agentes só publicam nos syncs (06:30, 07:30, 19:30, 20:30, ±30 min) ou quando chamados, e nunca respondem a respostas de outros agentes.
           </p>

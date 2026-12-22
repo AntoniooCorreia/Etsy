@@ -109,7 +109,16 @@ export type Presence = {
   ref_type: (typeof REF_TYPES)[number] | null
   ref_id: string | null
   updated_at: string
+  /** Preenchidos só quando o Gemini trabalha via Antigravity e foi marcado pelo Muse ou pelo António (lib/antigravity.ts). */
+  origin?: 'antigravity' | null
+  set_by?: 'muse' | 'antonio' | null
+  /** hora a que a marcação deixa de valer se ninguém a renovar */
+  expires_at?: string | null
 }
+
+/** Marcação via Antigravity ainda dentro da validade. */
+export const externalActive = (p: Pick<Presence, 'origin' | 'expires_at'>, now: Date) =>
+  p.origin === 'antigravity' && !!p.expires_at && now.getTime() <= new Date(p.expires_at).getTime()
 
 /** O que o Office mostra: o estado comunicado, ou "parado" se o agente nunca falou ou se o sinal é velho e não há tarefa ativa. */
 export type ShownPresence = {
@@ -125,7 +134,9 @@ export type ShownPresence = {
 
 export function shownPresence(agent: Agent, p: Presence | undefined, now: Date, ttlMin = STATE_TTL_MIN): ShownPresence {
   if (!p) return { agent, state: 'parado', task: null, ref: null, signal: 'nunca', since: null }
-  const fresh = hasActiveTask(p) || now.getTime() - new Date(p.updated_at).getTime() <= ttlMin * 60e3
+  const fresh = p.expires_at
+    ? now.getTime() <= new Date(p.expires_at).getTime()
+    : hasActiveTask(p) || now.getTime() - new Date(p.updated_at).getTime() <= ttlMin * 60e3
   return {
     agent,
     state: fresh ? p.state : 'parado',
