@@ -9,7 +9,7 @@ import { bubbleText, fmtEur, fmtNum } from './helpers'
 import { Avatar } from './avatars'
 import { panelId, triggerLabel } from './jobs'
 import { JobsPanel } from './jobs-panel'
-import { DESKS, FLOOR, GEMINI_ART, GEMINI_FLOOR_LAMP, GEMINI_PLANTS, GEMINI_RUGS, GEMINI_STUDIO, KPI_WALL, MUSE_PLANTS, MUSE_RUGS, MUSE_STUDIO, ROOMS, USAGE_HREF, USAGE_WALL, daylight, pathBetween, targetFor, type BoxZone, type RoomId, type Vec } from './layout-map'
+import { CLAUDE_ART, CLAUDE_PLANTS, CLAUDE_RUGS, CLAUDE_STUDIO, FLOOR, GEMINI_ART, GEMINI_FLOOR_LAMP, GEMINI_PLANTS, GEMINI_RUGS, GEMINI_STUDIO, KPI_WALL, MUSE_PLANTS, MUSE_RUGS, MUSE_STUDIO, ROOMS, USAGE_HREF, USAGE_WALL, daylight, pathBetween, targetFor, type BoxZone, type RoomId, type Vec } from './layout-map'
 import type { OfficeData } from './types'
 import { REST_MS, restOf, restSlot } from './rest'
 import { useTeamLive, type TeamLink } from './use-team-live'
@@ -233,6 +233,29 @@ function MuseStudio2D({ active }: { active: boolean }) {
   )
 }
 
+/** O estúdio de produção do Claude visto de cima: carvalho mel, verde pinho, pedra calcária, argila e bronze. */
+function ClaudeStudio2D() {
+  const s = CLAUDE_STUDIO
+  return (
+    <div aria-hidden="true">
+      {CLAUDE_RUGS.map((r) => (
+        <div key={r.id} className="rug2d claude-rug2d" style={{ ...box2d(r), ['--rug-base' as string]: r.base, ['--rug-accent' as string]: r.accent, ['--rug-trim' as string]: r.trim }} />
+      ))}
+      <div className="claude-wall2d" style={box2d(s.acousticWall)} />
+      {CLAUDE_ART.map((a) => <div key={a.id} className="art2d claude-art2d" style={{ ...px(a), width: `${(a.w / W) * 100}%`, borderColor: a.frame }} />)}
+      <div className="claude-shelf2d" style={box2d(s.craftShelf)} />
+      <div className="claude-teabar2d" style={box2d(s.teaBar)} />
+      <div className="claude-proof2d" style={box2d(s.proofTable)} />
+      <div className="claude-daybed2d" style={box2d(s.daybed)} />
+      <div className="claude-sidetable2d" style={box2d(s.sideTable)} />
+      <div className="claude-console2d" style={box2d(s.entryConsole)} />
+      <div className="lamp2d claude-lamp2d" style={px(s.lamps.floor)} />
+      <div className="lamp2d claude-lamp2d" style={px(s.lamps.desk)} />
+      {CLAUDE_PLANTS.map((p) => <div key={p.id} className={`plant2d plant-${p.kind}`} style={{ ...px(p), ['--pot' as string]: p.pot }} />)}
+    </div>
+  )
+}
+
 /** O ateliê do Gemini visto de cima: as mesmas peças e posições da cena 3D. */
 function GeminiStudio2D() {
   const s = GEMINI_STUDIO
@@ -276,14 +299,15 @@ function Office2D({ data, slot, open, onPick }: { data: OfficeData } & Picking) 
         )
       })}
       <MuseStudio2D active={on('muse')} />
+      <ClaudeStudio2D />
       <GeminiStudio2D />
       {AGENTS.map((a) => (
         <div
           key={a}
           className={`desk2d desk-${a} ${on(a) ? 'on' : ''}`}
-          style={a === 'gemini' ? box2d(GEMINI_STUDIO.deskMain) : a === 'muse' ? box2d(MUSE_STUDIO.deskMain) : px(DESKS[a].screen)}
+          style={a === 'gemini' ? box2d(GEMINI_STUDIO.deskMain) : a === 'muse' ? box2d(MUSE_STUDIO.deskMain) : box2d(CLAUDE_STUDIO.deskMain)}
         >
-          {a === 'muse' ? <><i className="uw-l" /><i className="uw-r" /></> : <i />}
+          {a === 'muse' ? <><i className="uw-l" /><i className="uw-r" /></> : a === 'claude' ? <><i className="mon-main" /><i className="mon-vert" /></> : <i />}
         </div>
       ))}
       <div className="table2d" style={{ ...px({ x: -1.6, z: 3.5 }), width: `${(3.2 / W) * 100}%`, height: `${(2 / H) * 100}%` }} />

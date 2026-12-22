@@ -87,11 +87,28 @@
 .desk2d.desk-muse i.uw-l { left: 10%; right: 52%; top: 18%; bottom: 48%; transform: rotate(7deg); }
 .desk2d.desk-muse i.uw-r { left: 52%; right: 10%; top: 18%; bottom: 48%; transform: rotate(-7deg); }
 .desk2d.desk-muse.on i { background: #e8c468; box-shadow: 0 0 8px #e8c468; }
+/* estúdio de produção do Claude (carvalho mel, verde pinho, pedra calcária, argila e bronze) */
+.r-claude .room-label { z-index: 1; top: 9px; pointer-events: none; }
+.claude-rug2d::after { opacity: .18; }
+.claude-wall2d { position: absolute; background: repeating-linear-gradient(90deg, #cfa678 0 3px, #1d362f 3px 5px); border-radius: 2px; pointer-events: none; }
+.claude-art2d { background: linear-gradient(90deg, #25433a, #c46d4e, #e8dfd0); border-color: #b58958; }
+.claude-shelf2d { position: absolute; background: #f3eee5; border: 1.5px solid #8c6745; border-radius: 4px; box-shadow: inset 0 3px 0 #25433a; pointer-events: none; }
+.claude-teabar2d { position: absolute; background: #f3eee5; border: 1.5px solid #cfa678; border-radius: 4px; box-shadow: inset 0 4px 0 #c46d4e; pointer-events: none; }
+.claude-proof2d { position: absolute; background: #f3eee5; border: 1.5px solid #8c6745; border-radius: 4px; box-shadow: inset 3px 0 0 #3d6357; pointer-events: none; }
+.claude-daybed2d { position: absolute; background: #25433a; border: 1.5px solid #cfa678; border-radius: 6px; box-shadow: inset 3px 0 0 #c46d4e; pointer-events: none; }
+.claude-sidetable2d { position: absolute; background: #f3eee5; border: 1.5px solid #cfa678; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(181, 137, 88, .35); pointer-events: none; }
+.claude-console2d { position: absolute; background: #cfa678; border: 1px solid #8c6745; border-radius: 4px; box-shadow: inset 0 0 0 2px rgba(215, 194, 163, .55); pointer-events: none; }
+.claude-lamp2d { background: #ffd9a0; border-color: #b58958; }
+.desk2d.desk-claude { background: #cfa678; transform: none; border: 1px solid rgba(140, 103, 69, .55); }
+.desk2d.desk-claude i.mon-main { left: 22%; right: 42%; top: 18%; bottom: 48%; transform: rotate(3deg); }
+.desk2d.desk-claude i.mon-vert { left: 66%; right: 18%; top: 14%; bottom: 52%; transform: rotate(-14deg); }
+.desk2d.desk-claude.on i { background: #7cc4a0; box-shadow: 0 0 8px #7cc4a0; }
 @media (max-width: 760px) {
   /* no telemóvel o nome da sala fica por cima da parede do fundo: tem de se ler */
-  .gemini-wall2d, .art2d, .muse-wall2d, .muse-chalk2d { display: none; }
+  .gemini-wall2d, .art2d, .muse-wall2d, .muse-chalk2d, .claude-wall2d { display: none; }
   .r-gemini .room-label { background: rgba(236, 224, 205, .88); }
   .r-muse .room-label { background: rgba(226, 215, 200, .9); }
+  .r-claude .room-label { background: rgba(239, 231, 220, .9); }
 }
 .table2d { position: absolute; background: #8a6a4f; border-radius: 12px; }
 .sofa2d { position: absolute; background: #6f8f8a; border-radius: 8px; }
