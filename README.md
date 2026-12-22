@@ -150,6 +150,7 @@ Uma alteração (`tipo: "alteracao"`, canal `alteracoes`) leva `detalhes: {"ante
 Testes:
 - `npm run test:sala`: regras, sem base de dados.
 - `createdb salatest && psql -v ON_ERROR_STOP=1 -d salatest -f scripts/test-sala-db.sql`: a migração num Postgres LOCAL (nunca em produção).
+- `npm run test:trabalhos`: trabalhos em bullets no Office (clicar na frase, detalhe, fechar, vazio, erro e recusa sem sessão).
 - `npm run test:gemini`: Gemini na Sala, com a API simulada.
 - `npm run test:gemini-producao`: fila, validação e ficheiros dos produtos, com a API simulada.
 - `createdb gemprod && psql -v ON_ERROR_STOP=1 -d gemprod -f scripts/test-gemini-producao-db.sql`: fila, tetos, permissões e aprovação, num Postgres LOCAL.
