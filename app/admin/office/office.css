@@ -28,7 +28,7 @@
 
 /* funciona em qualquer vista, também quando o painel fica fora do ecrã no 3D do telemóvel */
 .kpi-jump { display: inline-flex; align-items: center; min-height: 32px; font-size: 12px; font-weight: 650; color: var(--p-teal); }
-@media (max-width: 700px) { .kpi-jump { min-height: 44px; } }
+@media (max-width: 760px) { .kpi-jump { min-height: 44px; } }
 
 /* parede de KPIs em 3D: a área do painel abre o quadro; o recorte segue o painel, por isso o foco é um véu e não um contorno */
 .kpi3d { position: absolute; left: 0; top: 0; pointer-events: auto; display: grid; place-items: center; cursor: pointer; will-change: transform; }
