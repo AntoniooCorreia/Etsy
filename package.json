@@ -14,6 +14,8 @@
     "test:telemovel": "tsx scripts/test-telemovel.tsx",
     "test:gemini": "tsx scripts/test-gemini.ts",
     "test:kpis": "tsx scripts/test-kpis.ts",
+    "test:kpis-vivo": "tsx scripts/test-kpis-vivo.ts",
+    "test:kpis-vivo-ui": "tsx scripts/test-kpis-vivo-ui.tsx",
     "test:quadro": "tsx scripts/test-quadro.tsx",
     "test:antigravity": "tsx scripts/test-antigravity.ts",
     "test:gemini-producao": "tsx scripts/test-gemini-producao.ts"

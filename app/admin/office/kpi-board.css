@@ -64,3 +64,36 @@
   .chalkboard .stack td:empty { display: none; }
   .chalkboard .stack td[data-label]::before { content: attr(data-label) ': '; color: var(--chalk-dim); }
 }
+
+/* ---------- ao vivo: estado das fontes, números de agora e vencedores ---------- */
+.live-status { flex: 1 1 100%; }
+.live-status summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 32px; list-style: none; font-variant-numeric: tabular-nums; }
+.live-status summary::-webkit-details-marker { display: none; }
+.live-status u { color: var(--chalk-mark); text-underline-offset: 3px; }
+.live-dot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--chalk-dim); }
+.live-dot.on { background: #8fd6a0; border-color: #8fd6a0; }
+.live-dot.bad { background: #f0a58f; border-color: #f0a58f; }
+.live-status td:nth-child(2), .live-status td:nth-child(3) { white-space: nowrap; }
+.live-bad { color: #ffc2ae !important; }
+.chalkboard td small { display: block; font-size: 14.5px; color: var(--chalk-dim); }
+.live-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.live-none { font-weight: 400; font-size: 24px; line-height: 1.9; }
+.live-winners { margin: 20px 0; }
+.winners td:not(:first-child, :last-child) { white-space: nowrap; }
+.winners td:first-child { overflow-wrap: anywhere; }
+.winner-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px 14px; align-items: end; margin-top: 12px; }
+.winner-form label { display: flex; flex-direction: column; gap: 3px; color: var(--chalk-dim); }
+.winner-form input { font: inherit; color: var(--chalk); background: rgba(0, 0, 0, .22); border: 2px solid rgba(243, 241, 230, .4); border-radius: 8px; padding: 7px 10px; width: 100%; min-width: 0; }
+.winner-form input::placeholder { color: var(--chalk-dim); }
+.chalkboard .chalk-btn { border: 2px solid var(--chalk-mark); border-radius: 8px; color: var(--chalk-mark); padding: 7px 14px; }
+.chalkboard .winner-off { color: var(--chalk-mark); text-decoration: underline; text-underline-offset: 3px; min-height: 32px; }
+.chalkboard .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 1000px) { .live-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .live-tiles { gap: 10px; }
+  .chalkboard .live-tile { padding: 10px 12px; }
+  .live-tile .chalk-big { font-size: 32px; }
+  .live-status summary, .chalkboard .winner-off, .chalkboard .chalk-btn { min-height: 44px; }
+  .winner-form { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 360px) { .live-tiles { grid-template-columns: minmax(0, 1fr); } }
