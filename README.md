@@ -42,6 +42,22 @@ npm run test:xlsx      # gera /tmp/sample.xlsx a partir de scripts/sample-spec.t
 npm run build
 ```
 
+## KPIs ao vivo e vencedores
+
+O quadro de KPIs do Office pergunta ao painel de 5 em 5 s (`/api/admin/kpis`) e pára com o separador escondido. O painel lê o Etsy a outro ritmo, uma só vez para todos os espectadores, e só quando alguém está a ver. Nada disto chama modelos de IA.
+
+| Fonte | Lê o Etsy a cada | Pedidos |
+| --- | --- | --- |
+| Encomendas e receita (só as alteradas; completa de 6 em 6 h) | 30 s | 1 |
+| Totais da loja | 2 min | 1 |
+| Vencedores e produtos do motor | 2 min | 1 por cada 100 anúncios |
+| Views e favoritos de todos os anúncios ativos | 30 min | 10 |
+
+- As views do Etsy são contadas uma vez por dia (especificação da API); ler mais vezes não as torna mais recentes. Visitas e conversão não existem na API: aparecem como "indisponível".
+- Um só leitor de cada vez, garantido pela linha `lock` de `shop.kpi_cache`. Num erro espera 1, 2, 4… até 30 min; num 429 pára tudo durante o `retry-after`. Abaixo de metade da quota diária abranda 4×, abaixo de 20% quase pára.
+- Vencedores: `winner_at/by/note` em `shop.inventory`. Aponta o António no quadro ou o Muse com `POST /api/sala/vencedores` `{"anuncio": <número ou link>, "vencedor": true, "nota": "…"}` (token dele). `GET` devolve a lista com a prova. O sistema nunca aponta sozinho.
+- Migração: `20261230_kpis_ao_vivo.sql`, antes do deploy. Testes: `test:kpis-vivo`, `test:kpis-vivo-ui` e `scripts/test-kpis-vivo-db.sql` (Postgres local).
+
 ## Office e Sala da equipa (AntonioLabHQ)
 
 Aba **Office** do painel: o escritório da equipa (3D no computador, 2D no telemóvel ou em máquinas fracas) e a **sala da equipa** com três canais: geral, aprovações e alterações ao painel. O chat é o canal; a fonte de verdade das aprovações continua a ser o registo do Muse.

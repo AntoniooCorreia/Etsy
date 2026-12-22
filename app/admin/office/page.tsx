@@ -3,7 +3,7 @@ import { Patrick_Hand } from 'next/font/google'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getOverview } from '@/lib/dash'
-import { getBoard } from '@/lib/kpis-data'
+import { getLive } from '@/lib/kpis-live'
 import { geminiConfigured } from '@/lib/gemini'
 import { listTasks, productionStatus } from '@/lib/gemini-producao'
 import { apiUsage, currentUsage } from '@/lib/usage'
@@ -35,7 +35,7 @@ import { LiveRefresh } from '../live'
 import { AntigravityForm } from './antigravity'
 import { Avatar } from './avatars'
 import { Message, when } from './messages'
-import { KpiBoard } from './kpi-board'
+import { KpiLive } from './kpi-live'
 import { OfficeScene } from './scene'
 import { callGemini, postAsAntonio, toggleAgent, togglePause } from './actions'
 import { ProductionSwitch, TASK_STATE } from './gemini/parts'
@@ -75,7 +75,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
   const settings = await roomSettings()
   const now = new Date()
   const jobsSince = new Date(now.getTime() - JOBS_DAYS * 864e5)
-  const [[rows, presErr], [messages, msgErr], [callLists, callsErr], [overview], [gemini], events, [tasks, tasksErr], [board, boardErr], [usage], [api]] = await Promise.all([
+  const [[rows, presErr], [messages, msgErr], [callLists, callsErr], [overview], [gemini], events, [tasks, tasksErr], [kpis, kpisErr], [usage], [api]] = await Promise.all([
     safe(listPresence(), []),
     safe(listMessages({ channel: all ? undefined : channel, before, limit: PAGE + 1 }), [] as TeamMessage[]),
     safe(Promise.all(AGENTS.map((a) => pendingCalls(a))), AGENTS.map(() => [] as TeamMessage[])),
@@ -83,7 +83,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
     safe(productionStatus(), null),
     Promise.all(AGENTS.map((a) => safe(listPresenceEvents(a, jobsSince), []))),
     safe(listTasks(), []),
-    safe(getBoard(), null),
+    safe(getLive().then((r) => r.live), null),
     safe(currentUsage(), null),
     safe(apiUsage(now), null),
   ])
@@ -117,12 +117,12 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
     kpis: overview
       ? {
           // os mesmos números do quadro de giz; shop.sales só se o quadro não carregar
-          sales30: board?.last30.orders ?? overview.kpis.sales_30,
-          revenue30: board?.last30.revenue ?? overview.kpis.revenue_30,
+          sales30: kpis?.board.last30.orders ?? overview.kpis.sales_30,
+          revenue30: kpis?.board.last30.revenue ?? overview.kpis.revenue_30,
           active: overview.shop.active,
-          views7: overview.shop.views_7d,
-          favs7: overview.shop.favs_7d,
-          syncedAt: overview.shop.synced_at,
+          views7: kpis?.traffic?.week?.views ?? overview.shop.views_7d,
+          favs7: kpis?.traffic?.week?.favorers ?? overview.shop.favs_7d,
+          syncedAt: kpis?.sources.find((s) => s.key === 'listings')?.readAt ?? overview.shop.synced_at,
         }
       : null,
     usage: usage && usageBoard(usage, api, now),
@@ -153,7 +153,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
 
       <OfficeScene data={data} />
 
-      {board ? <KpiBoard board={board} fontClass={chalk.className} /> : <p className="bad-text">Não consegui ler os KPIs da loja: {boardErr}</p>}
+      {kpis ? <KpiLive initial={kpis} fontClass={chalk.className} /> : <p className="bad-text">Não consegui ler os KPIs da loja: {kpisErr}</p>}
       <UsageCard board={data.usage} />
 
       <div className="office-grid">

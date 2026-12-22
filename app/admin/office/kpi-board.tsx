@@ -13,8 +13,8 @@ const at = (iso: string | null) =>
 const pct = (n: number | null) => (n === null ? 'sem base para %' : `${n > 0 ? '▲ +' : n < 0 ? '▼ ' : '= '}${n}%`)
 const none = <em className="chalk-none">indisponível</em>
 
-/** Quadro de giz com os KPIs da loja. Cada bloco abre o detalhe por baixo, dentro do quadro. */
-export function KpiBoard({ board: b, fontClass = '' }: { board: Board; fontClass?: string }) {
+/** Quadro de giz com os KPIs da loja. Cada bloco abre o detalhe por baixo, dentro do quadro. `head` e `children` são a parte ao vivo. */
+export function KpiBoard({ board: b, fontClass = '', head, children }: { board: Board; fontClass?: string; head?: React.ReactNode; children?: React.ReactNode }) {
   const [view, setView] = useState<View | null>(null)
   const [product, setProduct] = useState<string | null>(null)
   const detail = useRef<HTMLDivElement>(null)
@@ -33,7 +33,7 @@ export function KpiBoard({ board: b, fontClass = '' }: { board: Board; fontClass
   // na cópia diária, os dados acabam na hora da cópia, não hoje
   const until = etsy ? 'hoje incluído' : `mas só com dados até ${at(b.readAt)}`
   const statsAt = b.products.map((p) => p.statsAt).filter((x): x is string => !!x).sort()[0] ?? null
-  const statsSource = `Views e favoritos: cópia diária do Etsy, ${at(statsAt)}`
+  const statsSource = `Views e favoritos: Etsy, lidos ${at(statsAt)}`
   const toggle = (v: View, from: HTMLElement) => { opener.current = from; setView(view === v ? null : v); setProduct(null) }
   const card = (v: View, extra = '') => ({ type: 'button' as const, className: `chalk-card ${extra} ${view === v ? 'on' : ''}`, 'aria-expanded': view === v, 'aria-controls': 'chalk-detail', onClick: (e: React.MouseEvent<HTMLElement>) => toggle(v, e.currentTarget) })
   const top = b.products.slice(0, 5)
@@ -45,11 +45,15 @@ export function KpiBoard({ board: b, fontClass = '' }: { board: Board; fontClass
       <header>
         <h2>Quadro de KPIs</h2>
         <span>Dias em UTC, como nas estatísticas do Etsy. Carrega num bloco para ver o detalhe.</span>
+        {head}
       </header>
       {!etsy && <p className="chalk-warn">Não consegui ler as encomendas do Etsy agora{b.error ? ` (${b.error})` : ''}. Os valores abaixo são o preço de tabela da última cópia, sem descontos, e podem ficar acima da receita real.</p>}
 
       {b.mismatches > 0 && <p className="chalk-warn">Em {b.mismatches} encomenda(s), preço menos desconto não dá o subtotal do Etsy. Confirma a receita no Etsy antes de a usar.</p>}
 
+      {children}
+
+      {children && <h3>Mês, 30 dias e evolução</h3>}
       <div className="chalk-grid">
         <button {...card('receita')}><MonthCard title="Receita deste mês" k="revenue" b={b} source={source} until={until} /></button>
         <button {...card('vendas')}><MonthCard title={etsy ? 'Vendas deste mês (encomendas)' : 'Artigos vendidos este mês'} k="orders" b={b} source={source} until={until} /></button>
@@ -256,8 +260,8 @@ function Product({ p, source, back }: { p: MotorProduct; source: string; back: (
         <thead><tr><th>Métrica</th><th>Valor</th><th>Janela</th><th>Fonte e data</th></tr></thead>
         <tbody>
           <tr><td>Vendas (artigos)</td><td data-label="Valor">{p.sales}</td><td data-label="Janela">desde {dayMonth(Date.parse(p.published))}</td><td data-label="Fonte">{source.replace('Fonte: ', '')}</td></tr>
-          <tr><td>Views</td><td data-label="Valor">{p.views ?? none}</td><td data-label="Janela">total desde a publicação</td><td data-label="Fonte">{p.statsAt ? `Etsy, cópia de ${at(p.statsAt)}` : 'ainda não lido do Etsy'}</td></tr>
-          <tr><td>Favoritos</td><td data-label="Valor">{p.favorers ?? none}</td><td data-label="Janela">total atual</td><td data-label="Fonte">{p.statsAt ? `Etsy, cópia de ${at(p.statsAt)}` : 'ainda não lido do Etsy'}</td></tr>
+          <tr><td>Views</td><td data-label="Valor">{p.views ?? none}</td><td data-label="Janela">total desde a publicação</td><td data-label="Fonte">{p.statsAt ? `Etsy, lido ${at(p.statsAt)}` : 'ainda não lido do Etsy'}</td></tr>
+          <tr><td>Favoritos</td><td data-label="Valor">{p.favorers ?? none}</td><td data-label="Janela">total atual</td><td data-label="Fonte">{p.statsAt ? `Etsy, lido ${at(p.statsAt)}` : 'ainda não lido do Etsy'}</td></tr>
         </tbody>
       </table></div>
       <p>
