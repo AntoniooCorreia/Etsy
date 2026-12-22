@@ -3,11 +3,12 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { AGENTS, type Agent } from '@/lib/team-shared'
 import { PERIOD_SHORT } from '@/lib/usage-shared'
-import { CORRIDOR_END, DESKS, FLOOR, KPI_WALL, ROOMS, USAGE_WALL, type RoomId, type Vec } from '../layout-map'
+import { CORRIDOR_END, DESKS, FLOOR, GEMINI_STUDIO, KPI_WALL, ROOMS, USAGE_WALL, type RoomId, type Vec } from '../layout-map'
 import { fmtEur, fmtNum } from '../helpers'
 import type { OfficeData } from '../types'
 import { carpet, concrete, fabric, plaster, screenUI, tiles, woodFloor, woodPanel } from './textures'
 import { placeFor } from './places'
+import { geminiChair, geminiRoom } from './gemini-office'
 
 /**
  * Edifício e mobiliário do Office. Tudo o que não mexe é juntado no fim num punhado de malhas
@@ -17,6 +18,8 @@ import { placeFor } from './places'
 
 const WALL_H = 1.05
 const WALL_T = 0.12
+/** Parede do fundo do ateliê do Gemini: mais alta, para segurar o painel ripado, os quadros e as prateleiras. */
+const GEMINI_BACK_H = 1.95
 
 type Mats = ReturnType<typeof makeMaterials>
 
@@ -44,7 +47,7 @@ function makeMaterials() {
     floor: {
       muse: std({ map: walnut.map, normalMap: walnut.normal, roughness: 0.55 }),
       claude: std({ map: oak.map, normalMap: oak.normal, roughness: 0.6 }),
-      gemini: std({ map: labT.map, normalMap: labT.normal, roughness: 0.35 }),
+      gemini: std({ map: oak.map, normalMap: oak.normal, roughness: 0.65, color: ROOMS.gemini.floor }),
       atrio: std({ map: conc.map, normalMap: conc.normal, roughness: 0.45 }),
       reunioes: std({ map: carp.map, normalMap: carp.normal, roughness: 0.95 }),
       lounge: std({ map: terr.map, normalMap: terr.normal, roughness: 0.4 }),
@@ -70,10 +73,6 @@ function makeMaterials() {
     leaf: std({ color: '#4f7f4f', roughness: 0.6, side: THREE.DoubleSide }),
     leafDark: std({ color: '#3e6b44', roughness: 0.6, side: THREE.DoubleSide }),
     glass: new THREE.MeshPhysicalMaterial({ color: '#dfeef0', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.22, envMapIntensity: 1.2, depthWrite: false }),
-    flask: new THREE.MeshPhysicalMaterial({ color: '#e9f3ff', roughness: 0.05, transparent: true, opacity: 0.45, depthWrite: false }),
-    liquidA: std({ color: '#8fa3ff', roughness: 0.2, emissive: '#2e3d9e', emissiveIntensity: 0.3 }),
-    liquidB: std({ color: '#7fd1c7', roughness: 0.2, emissive: '#1f6b63', emissiveIntensity: 0.3 }),
-    liquidC: std({ color: '#f2c14e', roughness: 0.2, emissive: '#8a5f00', emissiveIntensity: 0.3 }),
     sofa: std({ map: fabTeal.map, normalMap: fabTeal.normal, roughness: 0.95 }),
     chairFab: std({ map: fabGrey.map, normalMap: fabGrey.normal, roughness: 0.95 }),
     chairWarm: std({ map: fabWarm.map, normalMap: fabWarm.normal, roughness: 0.95 }),
@@ -83,7 +82,6 @@ function makeMaterials() {
     lampShade: std({ color: '#f2efe8', roughness: 0.6, emissive: '#ffd9a0', emissiveIntensity: 0 }),
     bulb: new THREE.MeshBasicMaterial({ color: '#fff1d6' }),
     redLed: std({ color: '#d24c3c', emissive: '#d24c3c', emissiveIntensity: 0.8 }),
-    whiteboard: std({ color: '#fbfbf9', roughness: 0.2 }),
     aluminium: std({ color: '#c9ccd1', roughness: 0.3, metalness: 0.85 }),
   }
 }
@@ -242,7 +240,7 @@ function floors(g: THREE.Group, mats: Mats) {
 
 function walls(g: THREE.Group, mats: Mats) {
   const DOOR = 1.6
-  const seg = (x0: number, z0: number, x1: number, z1: number, glass: boolean) => {
+  const seg = (x0: number, z0: number, x1: number, z1: number, glass: boolean, height = WALL_H) => {
     const horiz = Math.abs(z0 - z1) < 1e-6
     const len = horiz ? Math.abs(x1 - x0) : Math.abs(z1 - z0)
     if (len < 0.05) return
@@ -257,8 +255,8 @@ function walls(g: THREE.Group, mats: Mats) {
       box(g, horiz ? w : 0.05, 0.03, horiz ? 0.05 : d, mats.aluminium, cx, WALL_H - 0.015, cz)
       return
     }
-    box(g, w, WALL_H, d, mats.wall, cx, WALL_H / 2, cz)
-    box(g, w + (horiz ? 0 : 0.02), 0.035, d + (horiz ? 0.02 : 0), mats.trim, cx, WALL_H + 0.0175, cz)
+    box(g, w, height, d, mats.wall, cx, height / 2, cz)
+    box(g, w + (horiz ? 0 : 0.02), 0.035, d + (horiz ? 0.02 : 0), mats.trim, cx, height + 0.0175, cz)
     box(g, w + (horiz ? 0 : 0.03), 0.09, d + (horiz ? 0.03 : 0), mats.base, cx, 0.045, cz)
   }
   const done = new Set<string>()
@@ -283,16 +281,17 @@ function walls(g: THREE.Group, mats: Mats) {
         seg(r.door.x + DOOR / 2, z0, x1, z1, glass)
         // ombreiras da porta
         for (const s of [-1, 1]) box(g, 0.06, WALL_H + 0.02, WALL_T + 0.04, mats.trim, r.door.x + (s * DOOR) / 2, (WALL_H + 0.02) / 2, z0)
-      } else seg(x0, z0, x1, z1, glass)
+      } else seg(x0, z0, x1, z1, glass, id === 'gemini' && horiz ? GEMINI_BACK_H : WALL_H)
     }
   }
 }
 
-function desk(g: THREE.Group, mats: Mats, agent: Agent) {
+/** Secretária do Muse e do Claude; a do Gemini vem com o ateliê dele (gemini-office.ts). */
+function desk(g: THREE.Group, mats: Mats, agent: Exclude<Agent, 'gemini'>) {
   const { screen } = DESKS[agent]
   const x = screen.x
   const z = screen.z + 0.4
-  const top = agent === 'muse' ? mats.walnut : agent === 'claude' ? mats.oakDesk : mats.whiteTop
+  const top = agent === 'muse' ? mats.walnut : mats.oakDesk
   box(g, 2.2, 0.045, 1.0, top, x, 0.75, z, 0.015)
   // pés em L metálicos e barra de cabos
   for (const s of [-1, 1]) {
@@ -328,24 +327,6 @@ function desk(g: THREE.Group, mats: Mats, agent: Agent) {
     box(g, 0.42, 0.012, 0.28, mats.paper, x - 0.45, 0.78, z + 0.25)
     box(g, 0.34, 0.01, 0.24, mats.blackPlastic, x + 0.65, 0.778, z + 0.2, 0.01)
     bookshelf(g, mats, x + 3.2, -7.65, 0, 5)
-  }
-  if (agent === 'gemini') {
-    // bancada de laboratório com frascos e quadro branco
-    const bx = x + 3.3
-    box(g, 1.6, 0.05, 0.7, mats.whiteTop, bx, 0.9, z - 0.2, 0.01)
-    for (const s of [-1, 1]) for (const dz of [-0.28, 0.28]) box(g, 0.04, 0.88, 0.04, mats.metal, bx + s * 0.75, 0.44, z - 0.2 + dz)
-    const liquids = [mats.liquidA, mats.liquidB, mats.liquidC]
-    for (let i = 0; i < 3; i++) {
-      const fx = bx - 0.45 + i * 0.35
-      const flask = new THREE.Mesh(new THREE.LatheGeometry([new THREE.Vector2(0.0, 0), new THREE.Vector2(0.1, 0.0), new THREE.Vector2(0.11, 0.04), new THREE.Vector2(0.06, 0.18), new THREE.Vector2(0.03, 0.24), new THREE.Vector2(0.03, 0.3)], 20), mats.flask)
-      flask.position.set(fx, 0.925, z - 0.2)
-      g.add(flask)
-      const liq = new THREE.Mesh(new THREE.LatheGeometry([new THREE.Vector2(0.0, 0), new THREE.Vector2(0.095, 0.0), new THREE.Vector2(0.1, 0.04), new THREE.Vector2(0.075, 0.1), new THREE.Vector2(0.0, 0.1)], 20), liquids[i])
-      liq.position.set(fx, 0.93, z - 0.2)
-      g.add(liq)
-    }
-    box(g, 2.0, 1.0, 0.04, mats.whiteboard, x + 0.2, 1.6, -7.9)
-    box(g, 2.06, 1.06, 0.03, mats.aluminium, x + 0.2, 1.6, -7.93)
   }
   // monitor: braço, moldura fina e ecrã (material à parte, para acender)
   cyl(g, 0.09, 0.1, 0.015, mats.metal, x, 0.78, z - 0.35, 16)
@@ -417,12 +398,11 @@ function officeDecor(g: THREE.Group, mats: Mats) {
   plant(g, mats, -11.3, -7.3, 1.2, 21)
   plant(g, mats, -4.7, -7.3, 0.9, 22)
   plant(g, mats, 3.3, -2.0, 0.9, 23)
-  plant(g, mats, 11.4, -2.0, 1.1, 24)
   bookshelf(g, mats, -10.6, -7.65, 0, 25)
   // sofá pequeno no gabinete do Muse (gestão)
   box(g, 1.4, 0.4, 0.7, mats.chairFab, -10.6, 0.2, -2.0, 0.06)
   box(g, 1.4, 0.4, 0.18, mats.chairFab, -10.6, 0.55, -1.72, 0.06)
-  for (const [x, z] of [[-8, -4.5], [0, -4.5], [8, -4.5]]) lamp(g, mats, x, z, 2.1)
+  for (const [x, z] of [[-8, -4.5], [0, -4.5]]) lamp(g, mats, x, z, 2.1)
 }
 
 /** Sala Usage: mesa alta com bancos virados para o quadro, armário de servidores e plantas. */
@@ -618,7 +598,11 @@ export function buildWorld() {
   const statics = new THREE.Group()
   floors(statics, mats)
   walls(statics, mats)
-  for (const a of AGENTS) desk(statics, mats, a)
+  desk(statics, mats, 'muse')
+  desk(statics, mats, 'claude')
+  const gemini = geminiRoom(mats.lampShade)
+  statics.add(gemini.group)
+  mats.tex.push(...gemini.textures)
   meetingRoom(statics, mats)
   lounge(statics, mats)
   atrio(statics, mats)
@@ -643,8 +627,9 @@ export function buildWorld() {
     const tex = screenUI(uiKind[a])
     mats.tex.push(tex)
     const sm = new THREE.MeshStandardMaterial({ color: '#0d0f12', roughness: 0.25, metalness: 0.1, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0 })
-    const s = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.54), sm)
-    s.position.set(DESKS[a].screen.x, 1.2, DESKS[a].screen.z + 0.4 - 0.3)
+    const s = new THREE.Mesh(a === 'gemini' ? new THREE.PlaneGeometry(1.38, 0.54) : new THREE.PlaneGeometry(0.96, 0.54), sm)
+    // o ultrawide do Gemini está pousado na secretária dele, não no braço das outras
+    s.position.set(DESKS[a].screen.x, 1.2, a === 'gemini' ? GEMINI_STUDIO.deskMain.z - 0.24 : DESKS[a].screen.z + 0.4 - 0.3)
     world.add(s)
     screens[a] = sm
   }
@@ -654,7 +639,7 @@ export function buildWorld() {
   for (const a of AGENTS) {
     for (const st of ['a_trabalhar', 'em_reuniao'] as const) {
       const p = placeFor(a, st)
-      const obj = p.kind === 'desk' ? officeChair(mats, a === 'muse' ? mats.chairFab : a === 'claude' ? mats.chairWarm : mats.chairFab) : meetingChair(mats)
+      const obj = p.kind === 'desk' ? (a === 'gemini' ? geminiChair() : officeChair(mats, a === 'muse' ? mats.chairFab : mats.chairWarm)) : meetingChair(mats)
       const heading = faceAngle(p.seat, p.face)
       obj.position.set(p.seat.x, 0, p.seat.z)
       obj.rotation.y = heading

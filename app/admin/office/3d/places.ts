@@ -34,12 +34,12 @@ export function placeFor(agent: Agent, state: State): Place {
     return { key: `l-${agent}`, room: 'lounge', seat: { x: s.seat.x, z: 6.78 }, stand: { x: s.seat.x, z: 6.22 }, face: s.face, via, hipY: 0.5, kind: 'sofa' }
   }
   // a_trabalhar e a_rever: no próprio gabinete, à secretária
-  // A cadeira vazia está recuada (z −4,3); senta-se nela e depois rola para a secretária (z −4,65),
+  // As distâncias contam-se a partir do ecrã: cadeira vazia recuada a 1,7; senta-se nela e depois rola até 1,35,
   // para as mãos chegarem ao teclado. Ao levantar-se faz o contrário.
   const d = DESKS[agent]
-  const stand = { x: d.seat.x, z: -4.78 }
+  const stand = { x: d.seat.x, z: d.screen.z + 1.22 }
   return {
-    key: `d-${agent}`, room: agent, seat: { x: d.seat.x, z: -4.3 }, scoot: { x: d.seat.x, z: -4.65 }, stand, face: d.screen,
+    key: `d-${agent}`, room: agent, seat: { x: d.seat.x, z: d.screen.z + 1.7 }, scoot: { x: d.seat.x, z: d.screen.z + 1.35 }, stand, face: d.screen,
     via: [{ x: d.seat.x + 0.85, z: -2.2 }, { x: d.seat.x + 0.85, z: stand.z }], hipY: 0.55, kind: 'desk',
   }
 }
