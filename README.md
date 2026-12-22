@@ -160,7 +160,7 @@ Uma alteração (`tipo: "alteracao"`, canal `alteracoes`) leva `detalhes: {"ante
 Testes:
 - `npm run test:sala`: regras, sem base de dados.
 - `createdb salatest && psql -v ON_ERROR_STOP=1 -d salatest -f scripts/test-sala-db.sql`: a migração num Postgres LOCAL (nunca em produção).
-- `npm run test:trabalhos`: trabalhos em bullets no Office (clicar na frase, detalhe, fechar, vazio, erro e recusa sem sessão).
+- `npm run test:trabalhos`: trabalhos em bullets no Office (secções «A fazer», «Por fazer» e «Já feito», resumo, detalhe, vazio, erro e recusa sem sessão). Tarefas de ensaio na fila do Gemini levam `id_tarefa` a começar por `teste-` ou `ensaio-`: ficam na fila, mas não aparecem nos bullets.
 - `npm run test:usage`: sala Usage (estados dos números, registo manual, quadro clicável).
 - `createdb usagetest && psql -v ON_ERROR_STOP=1 -d usagetest -f scripts/test-usage-db.sql`: registos de uso, num Postgres LOCAL.
 - `npm run test:gemini`: Gemini na Sala, com a API simulada.

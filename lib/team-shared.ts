@@ -81,6 +81,21 @@ export type TeamMessage = {
   created_at: string
 }
 
+/* ---------------- chamadas (menções) por atender ---------------- */
+
+/** Pedido só para dizer "estou cá" ("@gemini marca presença na Sala."). Não é trabalho. */
+export const isPresenceRequest = (m: Pick<TeamMessage, 'body'>) =>
+  /^marcar? presença( na sala)?[.!]*$/i.test(m.body.replace(/@\w+/g, '').trim())
+
+/**
+ * Das chamadas a um agente, as que continuam por atender. Um pedido de presença fica também atendido quando
+ * o agente responde a uma chamada mais recente: repetir o pedido não deixa o antigo pendurado.
+ */
+export function openCalls(calls: TeamMessage[], answered: ReadonlySet<string>) {
+  const lastAnswered = Math.max(-Infinity, ...calls.filter((c) => answered.has(c.id)).map((c) => Date.parse(c.created_at)))
+  return calls.filter((c) => !answered.has(c.id) && !(isPresenceRequest(c) && Date.parse(c.created_at) < lastAnswered))
+}
+
 /* ---------------- estado de cada agente (Office) ---------------- */
 
 export const STATES = ['a_trabalhar', 'a_rever', 'em_reuniao', 'parado'] as const

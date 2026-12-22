@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { db, getSetting, setSetting } from './db'
 import {
   AGENTS, CHANNELS, DECISION_KINDS, KINDS, isMeetingSlot, KINDS_BY_CHANNEL, REF_TYPES, STATES,
-  externalActive, type Agent, type Author, type Channel, type Kind, type Presence, type PresenceEvent, type TeamMessage,
+  externalActive, openCalls, type Agent, type Author, type Channel, type Kind, type Presence, type PresenceEvent, type TeamMessage,
 } from './team-shared'
 
 /**
@@ -341,7 +341,7 @@ export async function pendingCalls(agent: Agent) {
     .in('reply_to', calls.map((c) => c.id))
   if (e2) throw e2
   const done = new Set((replies ?? []).map((r) => r.reply_to as string))
-  return calls.filter((c) => !done.has(c.id))
+  return openCalls(calls, done)
 }
 
 export async function countRecent(author: Author, minutes = 60) {
