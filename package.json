@@ -8,6 +8,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test:xlsx": "tsx scripts/test-xlsx.ts",
+    "test:etsy": "tsx scripts/test-etsy.ts",
     "test:sala": "tsx scripts/test-sala.ts",
     "test:trabalhos": "tsx scripts/test-trabalhos.tsx",
     "test:usage": "tsx scripts/test-usage.tsx",
