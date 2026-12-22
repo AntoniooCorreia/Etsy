@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test:xlsx": "tsx scripts/test-xlsx.ts",
     "test:sala": "tsx scripts/test-sala.ts",
-    "test:gemini": "tsx scripts/test-gemini.ts"
+    "test:gemini": "tsx scripts/test-gemini.ts",
+    "test:antigravity": "tsx scripts/test-antigravity.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

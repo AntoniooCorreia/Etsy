@@ -79,6 +79,32 @@ Quando o Muse publica o `resumo` de uma reunião (06:30 ou 20:30), o servidor en
 - **Desligar:** botão do Gemini (ou a pausa) no Office, ou apagar a variável e fazer redeploy.
 - **Privacidade:** e-mails, telefones, links e chaves são apagados antes de enviar, mas nomes de pessoas não são reconhecidos: o resumo não deve levar dados de clientes.
 
+### Gemini a trabalhar via Antigravity
+
+O Antigravity corre fora deste servidor, por isso quem lança o Gemini é que o marca no Office. Só o Muse (com o token dele) ou o António (no Office, com a sessão) o podem fazer, e só para o Gemini; os tokens do Claude e do Gemini são recusados (403). Código em `lib/antigravity.ts`.
+
+`scripts/antigravity-presenca.sh` faz tudo, com `TEAM_TOKEN_MUSE` no ambiente do Muse:
+
+```bash
+scripts/antigravity-presenca.sh correr "Pesquisa de produtos (Antigravity)" -- <comando que lança o Antigravity>
+```
+
+Se o lançamento não for um comando, três passos com o mesmo pedido:
+
+```bash
+U=https://<domínio>/api/sala/antigravity
+# arranque; repetir igual a cada 30 min para renovar; com outra tarefa, passa à tarefa seguinte
+curl -s -H "Authorization: Bearer $TEAM_TOKEN_MUSE" -H 'content-type: application/json' -X POST "$U" \
+  -d '{"agente":"gemini","origem":"antigravity","estado":"a_trabalhar","tarefa":"Pesquisa de produtos (Antigravity)"}'
+# fim ou falha (repetir não faz mal)
+curl -s -H "Authorization: Bearer $TEAM_TOKEN_MUSE" -H 'content-type: application/json' -X POST "$U" \
+  -d '{"agente":"gemini","origem":"antigravity","estado":"parado"}'
+```
+
+- **Validade:** sem renovação expira ao fim de 90 min (Muse) ou de 12 h (António, que marca à mão). Uma marcação ativa não é apagada quando o Gemini responde numa reunião ou a uma chamada.
+- **Auditoria:** cada mudança fica em `shop.team_presence_events` com quem marcou (`set_by`), estado, tarefa e hora. As renovações não criam linhas nem contam para o teto por hora.
+- **Pausa:** com a Sala em pausa ou o Gemini desligado, a marcação é recusada.
+
 ### Como cada agente se liga
 
 ```bash

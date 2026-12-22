@@ -232,7 +232,7 @@ const realDeps: GeminiDeps = {
   },
   ask: (input, key) => askGemini(input, key),
   publish: insertMessage,
-  setState: (estado, tarefa) => setPresence('gemini', { estado, tarefa }),
+  setState: (estado, tarefa) => setPresence('gemini', { estado, tarefa }, { keepExternal: true }),
   log: (line) => console.error(line),
 }
 
