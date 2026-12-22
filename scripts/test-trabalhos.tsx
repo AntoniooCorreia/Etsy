@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
 import { NextRequest } from 'next/server'
-import { AGENTS, QUEUE_TASK, shownPresence, type Agent, type Presence, type PresenceEvent, type TeamMessage } from '../lib/team-shared'
-import { MAX_RECENT, buildJobs, type AgentJobs } from '../app/admin/office/jobs'
+import { AGENTS, QUEUE_TASK, openCalls, shownPresence, type Agent, type Presence, type PresenceEvent, type TeamMessage } from '../lib/team-shared'
+import { MAX_RECENT, buildJobs, type AgentJobs, type QueueItem } from '../app/admin/office/jobs'
 import type { OfficeData } from '../app/admin/office/types'
 
 const dom = new JSDOM('<!doctype html><body><div id="app"></div></body>', { url: 'http://localhost/admin/office' })
@@ -34,7 +34,13 @@ const call = (body: string): TeamMessage => ({
   trigger: 'humano', sync_slot: null, meeting: null, reply_to: null, depth: 0, client_id: null, created_at: at('09:40'),
 })
 const jobsOf = (p: Presence | undefined, events: PresenceEvent[], calls: TeamMessage[] = [], agent: Agent = 'claude') =>
-  buildJobs({ shown: shownPresence(agent, p, NOW), presence: p, events, calls })
+  buildJobs({ shown: shownPresence(agent, p, NOW), presence: p, events, calls, now: NOW })
+const task = (o: Partial<QueueItem>): QueueItem => ({
+  id: 'q1', key: 'texto-loja', type: 'texto', title: 'Texto da loja', state: 'needs_review', label: 'À espera do Muse', reason: null, added_by: 'claude',
+  approval_ref: 'registo 1', created_at: at('08:00'), finished_at: null, reviewed_at: null, ...o,
+})
+const queueJobs = (queue: QueueItem[], p?: Presence) =>
+  buildJobs({ shown: shownPresence('gemini', p, NOW), presence: p, events: [], calls: [], queue, now: NOW })
 const value = (j: { rows: { label: string; value: string }[] }, label: string) => j.rows.find((r) => r.label === label)?.value
 
 /* ---------- arrumar os trabalhos ---------- */
@@ -42,7 +48,7 @@ const value = (j: { rows: { label: string; value: string }[] }, label: string) =
 t('tarefa em curso primeiro, com início; as anteriores com início e fim', () => {
   // a base de dados devolve da mais recente para a mais antiga
   const jobs = jobsOf(row('claude', 'a_rever', 'B'), [ev('08:00', 'a_trabalhar', 'A'), ev('09:00', 'a_trabalhar', 'B'), ev('09:30', 'a_rever', 'B')].reverse())
-  assert.deepEqual(jobs.map((j) => [j.kind, j.title]), [['agora', 'B'], ['recente', 'A']])
+  assert.deepEqual(jobs.map((j) => [j.section, j.title]), [['a_fazer', 'B'], ['feito', 'A']])
   assert.match(value(jobs[0], 'Quando')!, /09:00 até agora/)
   assert.match(value(jobs[1], 'Quando')!, /08:00 até .*09:00/)
 })
@@ -56,7 +62,8 @@ t('tarefa retomada aparece uma vez, com os dois períodos', () => {
 t('sem fim registado não se inventa um fim, e uma marcação expirada não aparece como atual', () => {
   const p: Presence = { ...row('gemini', 'a_trabalhar', 'X'), origin: 'antigravity', set_by: 'muse', expires_at: at('09:50') }
   const [j] = jobsOf(p, [ev('08:00', 'a_trabalhar', 'X', 'gemini')], [], 'gemini')
-  assert.equal(j.kind, 'recente')
+  assert.equal(j.section, 'por_fazer')
+  assert.match(j.summary, /Falta confirmar/)
   assert.match(value(j, 'Quando')!, /sem fim registado/)
 })
 
@@ -66,14 +73,52 @@ t('parado, tarefas de segundos e fila automática não contam como trabalhos do 
 
 t('histórico limitado; chamadas e fila do Gemini com o seu detalhe', () => {
   const many = Array.from({ length: 20 }, (_, i) => ev(`0${Math.floor(i / 10)}:${10 + (i % 10)}`, 'a_trabalhar', `T${i}`))
-  assert.equal(jobsOf(undefined, many).length, MAX_RECENT)
+  assert.equal(jobsOf(undefined, many).filter((j) => j.section === 'feito').length, MAX_RECENT)
   const [c] = jobsOf(undefined, [], [call('@claude vê isto')])
-  assert.deepEqual([c.kind, c.text], ['chamada', '@claude vê isto'])
-  const [q] = buildJobs({
-    shown: shownPresence('gemini', undefined, NOW), presence: undefined, events: [], calls: [],
-    queue: [{ id: 'q1', title: 'Texto', label: 'À espera do Muse', open: true, reason: null, approval_ref: 'registo 1', created_at: at('08:00'), finished_at: null }],
+  assert.deepEqual([c.section, c.title, c.text], ['por_fazer', 'Responder a António', '@claude vê isto'])
+  assert.match(c.summary, /Geral.*vê isto/)
+  const [q] = queueJobs([task({})])
+  assert.deepEqual([q.section, q.href, value(q, 'Registo'), value(q, 'Estado')], ['por_fazer', '/admin/office/gemini?t=q1', 'registo 1', 'À espera do Muse'])
+})
+
+t('cada estado da fila cai na secção certa, sempre com resumo', () => {
+  const states = ['running', 'queued', 'needs_review', 'failed', 'blocked', 'done', 'rejected'] as const
+  const jobs = queueJobs(states.map((state) => task({ id: state, state, reason: 'motivo' })))
+  assert.deepEqual(Object.fromEntries(jobs.map((j) => [j.id.slice(5), j.section])), {
+    running: 'a_fazer', queued: 'por_fazer', needs_review: 'por_fazer', failed: 'por_fazer', blocked: 'por_fazer', done: 'feito', rejected: 'feito',
   })
-  assert.deepEqual([q.kind, q.status, q.href, value(q, 'Registo')], ['fila', 'À espera do Muse', '/admin/office/gemini?t=q1', 'registo 1'])
+  for (const j of jobs) assert.match(j.summary, /^Texto pedido por Claude\. .+\.$/)
+})
+
+t('a tarefa que corre na fila aparece uma só vez', () => {
+  const jobs = queueJobs([task({ state: 'running' })], row('gemini', 'a_trabalhar', `${QUEUE_TASK}Texto da loja`))
+  assert.deepEqual(jobs.map((j) => j.title), ['Texto da loja'])
+})
+
+t('ensaios não aparecem, seja qual for o estado; trabalho com nomes parecidos fica', () => {
+  const real = 'Primeira tarefa real: resposta curta de boas-vindas'
+  assert.deepEqual(queueJobs([
+    task({ key: 'primeira-real-2026-12-22', title: real, state: 'queued' }), task({ id: 'q2', title: real, state: 'done' }),
+    task({ id: 'q3', key: 'teste-capa' }), task({ id: 'q4', title: 'Teste: capa' }),
+  ], row('gemini', 'a_trabalhar', `${QUEUE_TASK}${real}`)), [])
+  assert.deepEqual(jobsOf(undefined, [ev('08:00', 'a_trabalhar', real), ev('09:00', 'parado', null)]), [])
+  const kept = ['Testar token novo do Claude na Sala', 'Teste de cores para a capa', 'Primeira tarefa do dia']
+  assert.equal(queueJobs(kept.map((title, i) => task({ id: `k${i}`, key: `testemunhos-${i}`, title }))).length, 3)
+})
+
+t('chamadas antigas e pedidos de presença não aparecem; um pedido real recente fica', () => {
+  const old = { ...call('@claude vê isto'), created_at: '2026-12-21T09:59:00.000Z' }
+  assert.deepEqual(jobsOf(undefined, [], [old, call('@claude marca presença na Sala.')]), [])
+  assert.equal(jobsOf(undefined, [], [call('@claude melhora a presença da loja no Pinterest')]).length, 1)
+})
+
+t('repetir o pedido de presença atende o anterior; uma pergunta anterior continua por atender', () => {
+  const c = (id: string, hhmm: string, body: string) => ({ ...call(body), id, created_at: at(hhmm) })
+  const failed = c('a', '08:00', '@gemini marca presença na Sala.')
+  const question = c('b', '08:10', '@gemini qual é o plano?')
+  const answered = c('c', '08:20', '@gemini marca presença na Sala.')
+  assert.deepEqual(openCalls([failed, question, answered], new Set(['c'])).map((m) => m.id), ['b'])
+  assert.deepEqual(openCalls([failed], new Set()).map((m) => m.id), ['a'])
 })
 
 /* ---------- interface ---------- */
@@ -110,13 +155,26 @@ t('clicar na frase abre os bullets da pessoa certa; alternar, trocar e fechar', 
 
   await click(person('claude').querySelector('.bubble'))
   assert.match(panel()!.querySelector('h2')!.textContent!, /Claude/)
-  assert.deepEqual([...panel()!.querySelectorAll('.job-title')].map((e) => e.textContent), ['Tarefa do claude', 'Chamada de António', 'Antiga'])
+  assert.deepEqual([...panel()!.querySelectorAll('.job-title')].map((e) => e.textContent), ['Tarefa do claude', 'Responder a António', 'Antiga'])
+  assert.ok([...panel()!.querySelectorAll('.job-summary')].every((e) => e.textContent!.length > 15))
+  assert.equal(panel()!.querySelectorAll('.job-summary').length, 3)
+
+  // só as três secções; "Já feito" começa minimizado, abre e volta a fechar
+  assert.deepEqual([...panel()!.querySelectorAll('h3')].map((e) => e.textContent), ['A fazer', 'Por fazer', 'Já feito'])
+  const doneBox = () => panel()!.querySelector('details.jobs-section') as unknown as HTMLDetailsElement
+  assert.match(doneBox().textContent!, /^Já feito.*Antiga/)
+  assert.equal(doneBox().open, false)
+  await click(doneBox().querySelector('summary'))
+  assert.equal(doneBox().open, true)
+  await click(doneBox().querySelector('summary'))
+  assert.equal(doneBox().open, false)
+  await click(doneBox().querySelector('summary'))
   assert.equal(person('claude').getAttribute('aria-expanded'), 'true')
   assert.equal(person('claude').getAttribute('aria-controls'), panel()!.id)
   assert.equal(window.document.activeElement as unknown, panel())
 
   // cada bullet tem o seu detalhe, fechado até se clicar
-  const items = [...panel()!.querySelectorAll('details')]
+  const items = [...panel()!.querySelectorAll('.job details')] as unknown as HTMLDetailsElement[]
   assert.equal(items.length, 3)
   for (const d of items) {
     assert.equal(d.open, false)
@@ -133,15 +191,16 @@ t('clicar na frase abre os bullets da pessoa certa; alternar, trocar e fechar', 
 
   // a atualização de 20 em 20 s não fecha o que está aberto
   await render(data({ ...jobs }))
-  assert.equal(panel()!.querySelectorAll('details')[2].open, true)
+  assert.equal((panel()!.querySelectorAll('.job details')[2] as unknown as HTMLDetailsElement).open, true)
+  assert.equal(doneBox().open, true)
 
   // outra pessoa: vazio e erro
   await click(person('muse'))
-  assert.match(panel()!.textContent!, /Muse.*Sem trabalhos registados/)
+  assert.match(panel()!.textContent!, /Muse.*Nada em curso.*Nada à espera.*Nada fechado/)
   assert.equal(person('claude').getAttribute('aria-expanded'), 'false')
   await click(person('gemini'))
   assert.match(panel()!.textContent!, /não consegui ler o histórico/)
-  assert.doesNotMatch(panel()!.textContent!, /Sem trabalhos/)
+  assert.doesNotMatch(panel()!.textContent!, /Nada em curso/)
 
   // clicar outra vez, botão de fechar e Escape
   await click(person('gemini'))

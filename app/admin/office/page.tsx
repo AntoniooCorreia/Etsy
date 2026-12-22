@@ -98,14 +98,14 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
   const presence = AGENTS.map((a) => shownPresence(a, rows.find((r) => r.agent === a), now))
   // fila do Gemini: tudo o que está em aberto e o que terminou nos últimos dias
   const queue = tasks
-    .map((t) => ({ ...t, label: TASK_STATE[t.state][0], open: t.state !== 'done' && t.state !== 'rejected' }))
-    .filter((t) => t.open || Date.parse(t.finished_at ?? t.created_at) > jobsSince.getTime())
+    .map((t) => ({ ...t, label: TASK_STATE[t.state][0] }))
+    .filter((t) => (t.state !== 'done' && t.state !== 'rejected') || Date.parse(t.finished_at ?? t.created_at) > jobsSince.getTime())
 
   const data: OfficeData = {
     presence,
     jobs: Object.fromEntries(
       AGENTS.map((a, i) => [a, {
-        items: buildJobs({ shown: presence[i], presence: rows.find((r) => r.agent === a), events: events[i][0], calls: callLists[i], queue: a === 'gemini' ? queue : [] }),
+        items: buildJobs({ shown: presence[i], presence: rows.find((r) => r.agent === a), events: events[i][0], calls: callLists[i], queue: a === 'gemini' ? queue : [], now }),
         failed: [presErr && 'o estado atual', events[i][1] && 'o histórico', callsErr && 'as chamadas', a === 'gemini' && tasksErr && 'a fila do Gemini'].filter((x) => typeof x === 'string'),
       }]),
     ) as OfficeData['jobs'],
