@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getOverview } from '@/lib/dash'
+import { getBoard } from '@/lib/kpis-data'
 import { callsToday, geminiConfigured } from '@/lib/gemini'
 import {
   AGENTS,
@@ -28,6 +29,7 @@ import { Submit } from '../submit'
 import { LiveRefresh } from '../live'
 import { Avatar } from './avatars'
 import { Message, when } from './messages'
+import { KpiBoard } from './kpi-board'
 import { OfficeScene } from './scene'
 import { callGemini, postAsAntonio, toggleAgent, togglePause } from './actions'
 import type { OfficeData } from './types'
@@ -59,12 +61,13 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
   const viewKey = all ? 'todos' : channel
 
   const settings = await roomSettings()
-  const [[rows, presErr], [messages, msgErr], [callLists], [overview], [geminiCalls]] = await Promise.all([
+  const [[rows, presErr], [messages, msgErr], [callLists], [overview], [geminiCalls], [board, boardErr]] = await Promise.all([
     safe(listPresence(), []),
     safe(listMessages({ channel: all ? undefined : channel, before, limit: PAGE + 1 }), [] as TeamMessage[]),
     safe(Promise.all(AGENTS.map((a) => pendingCalls(a))), AGENTS.map(() => [] as TeamMessage[])),
     safe(getOverview(), null),
     safe<number | null>(callsToday(), null),
+    safe(getBoard(), null),
   ])
   const now = new Date()
   // pediu-se uma a mais só para saber se há mensagens mais antigas
@@ -84,8 +87,9 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
     enabled: settings.agents,
     kpis: overview
       ? {
-          sales30: overview.kpis.sales_30,
-          revenue30: overview.kpis.revenue_30,
+          // os mesmos números do quadro de giz; shop.sales só se o quadro não carregar
+          sales30: board?.last30.orders ?? overview.kpis.sales_30,
+          revenue30: board?.last30.revenue ?? overview.kpis.revenue_30,
           active: overview.shop.active,
           views7: overview.shop.views_7d,
           favs7: overview.shop.favs_7d,
@@ -118,6 +122,8 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
       {presErr && <p className="bad-text">Não consegui ler os estados: {presErr}</p>}
 
       <OfficeScene data={data} />
+
+      {board ? <KpiBoard board={board} /> : <p className="bad-text">Não consegui ler os KPIs da loja: {boardErr}</p>}
 
       <div className="office-grid">
         <section className="card room-chat">
