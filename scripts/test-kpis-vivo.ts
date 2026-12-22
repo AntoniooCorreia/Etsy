@@ -17,6 +17,8 @@ const receipt = (id: number, at: string, price: number, listing = 1, status = 'C
   receipt_id: id, status, is_paid: true, created_timestamp: Date.parse(at) / 1000, total_price: money(price), discount_amt: money(0), subtotal: money(price), transactions: [{ listing_id: listing, quantity: 1 }],
 })
 
+const entry = (seq: number, at: string, amount: number, balance: number, o = {}) => ({ entry_id: seq, ledger_id: 5, sequence_number: seq, amount, balance, currency: 'EUR', created_timestamp: Date.parse(at) / 1000, ledger_type: 'x', ...o })
+
 /** Etsy e base de dados de mentira, com relógio próprio. O claim imita o UPDATE condicional do Postgres. */
 function world() {
   const rows = new Map<string, Row & { value?: unknown }>(['lock', ...SOURCE_KEYS].map((key) => [key, { key: key as Row['key'], changed_at: null, read_at: null, tried_at: null, next_at: iso(T0), failures: 0, error: null }]))
@@ -24,6 +26,7 @@ function world() {
     now: T0, calls: [] as string[], fail: null as null | ((path: string) => unknown), quota: null as null | { limit: number; remaining: number },
     receipts: [receipt(1, '2026-11-25T10:00:00Z', 6), receipt(2, '2026-12-20T10:00:00Z', 9)] as ReturnType<typeof receipt>[],
     listings: Array.from({ length: 991 }, (_, i) => ({ listing_id: i + 1, state: 'active', views: 10, num_favorers: 1 })),
+    entries: [entry(1, '2026-12-20T09:00:00Z', 900, 900), entry(2, '2026-12-21T09:00:00Z', -100, 800)],
     rows,
     row: (k: string) => rows.get(k)!,
     deps: {} as Deps,
@@ -50,6 +53,11 @@ function world() {
         const hit = w.receipts.filter((r) => r.created_timestamp >= Number(q.get('min_created') ?? 0))
         return { count: hit.length, results: hit.slice(off, off + lim) }
       }
+      if (path.includes('/ledger-entries')) {
+        assert.ok(Number(q.get('max_created')) - Number(q.get('min_created')) <= 31 * 86_400, 'intervalo grande demais')
+        const hit = w.entries.filter((e) => e.created_timestamp >= Number(q.get('min_created')) && e.created_timestamp <= Number(q.get('max_created')))
+        return { count: hit.length, results: hit.slice(off, off + lim) }
+      }
       if (path.includes('/batch')) return { results: w.listings.filter((l) => q.get('listing_ids')!.split(',').includes(String(l.listing_id))) }
       if (path.includes('/listings')) return { count: w.listings.length, results: w.listings.slice(off, off + lim) }
       return { num_favorers: 50, transaction_sold_count: 4463, listing_active_count: 991 }
@@ -68,11 +76,11 @@ async function main() {
     const r = await Promise.all(Array.from({ length: 50 }, () => tick(w.deps)))
     assert.equal(r.filter(Boolean).length, 1)
     assert.deepEqual(r.find(Boolean), [...SOURCE_KEYS])
-    assert.equal(w.calls.length, 1 + 1 + 2 + 10)
+    assert.equal(w.calls.length, 1 + 1 + 2 + 1 + 10)
     assert.equal(isDue(await w.deps.meta(), w.now), false)
   })
 
-  await t('24 h com alguém sempre a ver: menos de 6 000 pedidos e no máximo 15 num minuto', async () => {
+  await t('24 h com alguém sempre a ver: menos de 6 000 pedidos e no máximo 16 num minuto', async () => {
     const w = world()
     const perMinute: number[] = []
     for (let s = 0; s < 86_400; s += 5) {
@@ -85,7 +93,7 @@ async function main() {
     const planned = SOURCE_KEYS.reduce((sum, k) => sum + (86_400 / SOURCES[k].every) * SOURCES[k].requests, 0)
     console.log(`   ${w.calls.length} pedidos num dia (planeado ${planned}), média ${(w.calls.length / 1440).toFixed(1)}/min, pico ${Math.max(...perMinute)}/min`)
     assert.ok(w.calls.length < 6000 && w.calls.length <= planned * 1.02)
-    assert.ok(Math.max(...perMinute) <= 15)
+    assert.ok(Math.max(...perMinute) <= 16)
   })
 
   await t('encomendas: depois da primeira leitura só pede as alteradas; cancelada sai, nova entra', async () => {
@@ -106,6 +114,49 @@ async function main() {
     assert.deepEqual(v().orders.map((o) => o.id), [1, 3])
     assert.notEqual(w.row('orders').changed_at, changed)
     assert.doesNotMatch(JSON.stringify(v()), /buyer|name|email|address/i)
+  })
+
+  await t('saldo: o do movimento mais recente, venham as páginas por que ordem vierem; depois só lê os novos', async () => {
+    const w = world()
+    // 250 movimentos em 25 dias, do mais recente para o mais antigo
+    w.entries = Array.from({ length: 250 }, (_, i) => entry(250 - i, iso(T0 - i * 8_640_000), 10, (250 - i) * 10))
+    await tick(w.deps)
+    const v = () => w.row('ledger').value as Values['ledger']
+    assert.deepEqual(v(), { cents: 2500, currency: 'EUR', entryAt: iso(T0) })
+    assert.equal(w.calls.filter((c) => c.includes('ledger')).length, 3)
+    w.now += 300_000
+    w.calls = []
+    w.entries.push(entry(251, iso(w.now), -2600, -100))
+    await tick(w.deps)
+    assert.equal(w.calls.filter((c) => c.includes('ledger')).length, 1)
+    assert.equal(v().cents, -100)
+    assert.doesNotMatch(JSON.stringify(v()), /entry_id|reference|description/)
+  })
+
+  await t('saldo: recua até ao último movimento; sem movimentos, sem moeda ou com dois livros dá erro e nunca zero', async () => {
+    const w = world()
+    w.entries = [entry(9, '2026-10-01T09:00:00Z', 100, 4321)]
+    await tick(w.deps)
+    assert.equal((w.row('ledger').value as Values['ledger']).cents, 4321)
+    const bad: [ReturnType<typeof entry>[], RegExp][] = [
+      [[], /não devolveu movimentos/],
+      [[entry(1, '2026-12-20T09:00:00Z', 1, 1), entry(2, '2026-12-20T09:00:00Z', 1, 1, { ledger_id: 6 })], /mais de um livro/],
+      [[entry(1, '2026-12-20T09:00:00Z', 1, 1, { currency: '' })], /sem saldo ou moeda/],
+    ]
+    for (const [entries, error] of bad) {
+      const x = world()
+      x.entries = entries
+      await tick(x.deps)
+      assert.match(x.row('ledger').error!, error)
+      assert.equal(x.row('ledger').value ?? null, null)
+      assert.equal(x.row('orders').error, null)
+    }
+    // o último movimento conhecido desapareceu: fica o valor anterior, com erro
+    w.entries = []
+    w.now += 300_000
+    await tick(w.deps)
+    assert.match(w.row('ledger').error!, /não devolveu movimentos/)
+    assert.equal((w.row('ledger').value as Values['ledger']).cents, 4321)
   })
 
   await t('erro do Etsy: guarda o valor anterior, regista o erro e espera cada vez mais', async () => {
@@ -192,7 +243,7 @@ async function main() {
     const rows: Row[] = SOURCE_KEYS.map((key) => ({ key, changed_at: 'a', read_at: '2026-12-22T10:59:40+00:00', tried_at: null, next_at: iso(T0), failures: 0, error: null }))
     const order = (id: number, at: string, listing: number, qty = 1) => ({ id, at, revenue: 9, items: [{ listing_id: listing, qty }] })
     return assemble({
-      now: new Date(T0), rows, shop: null, motor: [], inv: new Map(), copyAt: '2026-12-22T06:27:39+00:00', quota: null,
+      now: new Date(T0), rows, shop: null, balance: null, motor: [], inv: new Map(), copyAt: '2026-12-22T06:27:39+00:00', quota: null,
       data: { source: 'etsy', readAt: '2026-12-22T10:59:40Z', from: '2025-12-01T00:00:00Z', orders: [order(1, '2026-10-01T10:00:00.000Z', 11), order(2, '2026-12-01T10:00:00.000Z', 11, 2), order(3, '2026-12-22T09:00:00.000Z', 11)] },
       tracked: { per: { 11: [44, 4] } }, listings: { per: { 11: [42, 4], 12: [7, 0] }, base: { day: '2026-12-15', per: { 11: [30, 3] } } },
       winners: [inv(12, { sales: 0 }), inv(11), inv(13, { state: 'gone', views: null, sales: null })], ...over,
@@ -219,6 +270,7 @@ async function main() {
     const base = build()
     const later: Row[] = SOURCE_KEYS.map((key) => ({ key, changed_at: 'a', read_at: '2026-12-22T11:00:40+00:00', tried_at: null, next_at: iso(T0), failures: 0, error: null }))
     assert.equal(build({ now: new Date(T0 + 60_000), rows: later }).v, base.v)
+    assert.notEqual(build({ balance: { cents: 1, currency: 'EUR', entryAt: iso(T0) } }).v, base.v)
     assert.notEqual(build({ tracked: { per: { 11: [45, 4] } } }).v, base.v)
   })
 
@@ -277,7 +329,7 @@ async function main() {
     assert.deepEqual(files.filter((f) => /claude|gemini|pipeline|autopilot|pruner|telegram/.test(f)), [])
     assert.deepEqual([...packages].filter((p) => /anthropic|openai|google|gemini|\bai\b|langchain/i.test(p)), [])
     for (const f of seen) assert.doesNotMatch(readFileSync(f, 'utf8'), /api\.anthropic\.com|generativelanguage|api\.openai\.com/, f)
-    for (const f of ['lib/kpis-worker.ts', 'lib/kpis-live.ts']) assert.doesNotMatch(readFileSync(f, 'utf8'), /method:|sendListing|publishListing|syncTaxonomies/, f)
+    for (const f of ['lib/kpis-worker.ts', 'lib/kpis-live.ts']) assert.doesNotMatch(readFileSync(f, 'utf8'), /method:|payouts?\b|bank|sendListing|publishListing|syncTaxonomies/, f)
   })
 
   console.log(`${n} testes ok`)

@@ -10,6 +10,8 @@ import { useLive, type Link as Conn } from './use-live'
 import { changeWinner, type WinnerForm } from './winners-action'
 
 const eur = (n: number) => `${n.toFixed(2).replace('.', ',')} €`
+const money = (cents: number, currency: string) => { const n = `${cents < 0 ? '−' : ''}${(Math.abs(cents) / 100).toFixed(2).replace('.', ',')}`; return `${n} ${currency === 'EUR' ? '€' : currency}` }
+const moment = (iso: string) => new Date(iso).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Lisbon' })
 const int = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
 const signed = (n: number) => `${n < 0 ? '−' : '+'}${int(Math.abs(n))}`
 const day = (iso: string) => dayMonth(Date.parse(iso))
@@ -23,6 +25,7 @@ export function KpiLive({ initial, fontClass }: { initial: Live; fontClass?: str
   return (
     <KpiBoard board={live.board} fontClass={fontClass} head={<Status live={live} link={link} now={now} />}>
       <Tiles live={live} src={src} now={now} />
+      <Bank live={live} src={src('ledger')} now={now} />
       <Winners live={live} src={src('tracked')} now={now} refresh={refresh} />
     </KpiBoard>
   )
@@ -94,6 +97,25 @@ function Tiles({ live, src, now }: { live: Live; src: (k: SourceKey) => SourceSt
         <Tile title="Conversão" value={null}>Precisa das visitas, que a API do Etsy não dá</Tile>
       </div>
       {traffic && <p className="dim">Views e favoritos: soma dos {int(traffic.active)} anúncios ativos, desde que cada um existe.</p>}
+    </section>
+  )
+}
+
+/** O que há no Etsy Payments. Só mostra o que a API dá: nada aqui inicia ou altera transferências. */
+function Bank({ live, src, now }: { live: Live; src: SourceStatus; now: number }) {
+  const b = live.balance
+  const missing = <>Fonte: nenhuma. A API v3 do Etsy não tem este campo</>
+  return (
+    <section aria-label="Dinheiro para transferir para o banco" className="live-bank">
+      <h3>Para transferir para o banco</h3>
+      <div className="live-tiles">
+        <Tile title="Saldo total no Etsy Payments" value={b && money(b.cents, b.currency)} foot={<>Fonte: API do Etsy, livro de movimentos (ledger-entries) · <Fresh s={src} now={now} /></>}>
+          {b ? <>Derivado: é o saldo que o Etsy regista no último movimento, de {moment(b.entryAt)}. {b.cents < 0 ? 'Negativo: deves este valor ao Etsy' : 'Pode incluir dinheiro ainda retido, por isso não é o valor disponível'}</> : 'ainda sem leitura do livro de movimentos'}
+        </Tile>
+        <Tile title="Disponível para transferir" value={null} foot={missing}>A API só dá o saldo total, sem separar o que já podes transferir. Vê-se no Shop Manager, como «Current»</Tile>
+        <Tile title="Pendente, ainda não disponível" value={null} foot={missing}>A API não diz quanto do total ainda está retido. Vê-se no Shop Manager, como «Pending»</Tile>
+        <Tile title="Próxima transferência" value={null} foot={missing}>A API não dá o montante nem a data prevista</Tile>
+      </div>
     </section>
   )
 }

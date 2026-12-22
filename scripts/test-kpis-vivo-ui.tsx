@@ -18,7 +18,7 @@ const live = (o: Partial<Live> = {}): Live => ({
   v: 'a', now: new Date(Date.now()).toISOString(), today: { orders: 1, items: 1, revenue: 9, discount: 0, label: '2026-12-22' },
   board: buildBoard({ now: new Date(T0), data: { source: 'etsy', readAt: new Date(T0).toISOString(), from: '2025-12-01T00:00:00Z', orders: [{ id: 1, at: '2026-12-22T09:00:00.000Z', revenue: 9, items: [{ listing_id: 11, qty: 1 }] }] }, names: new Map([[11, 'Fundo de Natal']]), products: [] }),
   shop: { favorers: 512, sold: 4463, active: 991 }, traffic: { views: 190768, favorers: 7907, active: 991, week: { since: '2026-12-15', views: 214, favorers: -3 } },
-  winners: [], salesCopyAt: '2026-12-22T06:27:39Z', quota: { limit: 10000, remaining: 9100 },
+  balance: { cents: 12345, currency: 'EUR', entryAt: '2026-12-22T10:12:00Z' }, winners: [], salesCopyAt: '2026-12-22T06:27:39Z', quota: { limit: 10000, remaining: 9100 },
   sources: SOURCE_KEYS.map((key) => ({ key, readAt: new Date(Date.now()).toISOString(), nextAt: new Date(Date.now() + 30_000).toISOString(), error: null, every: SOURCES[key].every })), ...o,
 })
 
@@ -57,10 +57,17 @@ async function main() {
   assert.match(text(), /Ainda ninguém apontou vencedores/)
   console.log('ok visitas e conversão indisponíveis, nunca zero; sem vencedores inventados')
 
-  const more = live({ v: 'b', today: { orders: 2, items: 2, revenue: 18, discount: 0, label: '' }, winners: [{ listing_id: 11, name: 'Fundo de Natal', active: true, views: 44, views7: null, favorers: 4, sales30: 3, orders30: 2, salesAll: 6, statsAt: new Date().toISOString(), by: 'muse', markedAt: '2026-12-22T09:00:00Z', note: 'vende todos os anos' }] })
+  const bank = () => window.document.querySelector('.live-bank')!.textContent!
+  assert.match(bank(), /Disponível para transferirindisponível.*Pendente, ainda não disponívelindisponível.*Próxima transferênciaindisponível/)
+  assert.match(bank(), /Saldo total no Etsy Payments123,45 €Derivado: .*22\/12, 10:12.*não é o valor disponível.*ledger-entries.*lido há/)
+  assert.equal(window.document.querySelectorAll('.live-bank :is(button, a, form, input)').length, 0)
+  console.log('ok saldo: total com fonte e hora; disponível, pendente e próxima transferência indisponíveis; nenhuma ação')
+
+  const more = live({ v: 'b', balance: null, today: { orders: 2, items: 2, revenue: 18, discount: 0, label: '' }, winners: [{ listing_id: 11, name: 'Fundo de Natal', active: true, views: 44, views7: null, favorers: 4, sales30: 3, orders30: 2, salesAll: 6, statsAt: new Date().toISOString(), by: 'muse', markedAt: '2026-12-22T09:00:00Z', note: 'vende todos os anos' }] })
   answer = () => ({ status: 200, body: more })
   await wait(5)
   assert.match(text(), /Encomendas hoje2/)
+  assert.match(bank(), /Saldo total no Etsy Paymentsindisponível/)
   const row = window.document.querySelector('.winners tbody tr')!.textContent!
   assert.match(row, /Fundo de Natal.*Apontado por Muse a 22 dez: vende todos os anos.*3 \(2 enc\.\)6 *44indisponível4/)
   answer = () => ({ status: 200, body: { same: true, v: 'b', now: new Date().toISOString(), sources: live().sources, quota: null } })
@@ -94,11 +101,12 @@ async function main() {
   assert.match(status(), /Atualizado há/)
   console.log('ok falha: avisa, mantém os números, espera cada vez mais e recupera')
 
-  const old = live().sources.map((s) => (s.key === 'orders' ? { ...s, readAt: new Date(Date.now() - 600_000).toISOString() } : s.key === 'shop' ? { ...s, error: 'o Etsy pediu para abrandar (limite de pedidos)', nextAt: new Date(Date.now() + 600_000).toISOString() } : s))
+  const old = live().sources.map((s) => (s.key === 'orders' ? { ...s, readAt: new Date(Date.now() - 600_000).toISOString() } : s.key === 'ledger' ? { ...s, error: 'o Etsy recusou o acesso (403)' } : s.key === 'shop' ? { ...s, error: 'o Etsy pediu para abrandar (limite de pedidos)', nextAt: new Date(Date.now() + 600_000).toISOString() } : s))
   answer = () => ({ status: 200, body: { same: true, v: 'b', now: new Date().toISOString(), sources: old, quota: null } })
   await wait(5)
   assert.match(text(), /desatualizado: lido há 10 min/)
   assert.match(text(), /erro: o Etsy pediu para abrandar.*Nova tentativa daqui a 10 min/)
+  assert.match(bank(), /erro: o Etsy recusou o acesso \(403\)\. Valor de há/)
   console.log('ok fonte atrasada diz desatualizado; fonte com erro diz porquê e quando volta a tentar')
 
   answer = () => ({ status: 401, body: {} })
@@ -112,7 +120,7 @@ async function main() {
   console.log('ok sessão terminada: pára de perguntar e avisa')
 
   await act(async () => root.unmount())
-  console.log('7 testes ok')
+  console.log('8 testes ok')
   process.exit(0)
 }
 main().catch((e) => { console.error(e); process.exit(1) })
