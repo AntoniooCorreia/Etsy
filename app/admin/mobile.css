@@ -1,0 +1,82 @@
+/* ---------- Painel no telemóvel ----------
+   Só regras para ecrãs pequenos; no computador nada muda.
+   O ".app" à frente dá-lhes prioridade sobre o office.css, que é carregado depois. */
+.menu-toggle { display: none; }
+.menu { display: contents; }
+.more { display: none; }
+.bar:focus { outline: none; }
+
+@media (max-width: 900px) {
+  html { scroll-padding-top: 72px; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+
+  /* barra fixa no topo com menu */
+  .app .sidebar { position: sticky !important; top: 0; z-index: 30; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0; padding: 8px 12px; max-height: 100vh; max-height: 100dvh; overflow-y: auto; }
+  .app .sidebar .brand { padding: 0; min-height: 44px; }
+  .app .menu-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 84px; min-height: 44px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 10px; background: transparent; color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .app .menu { display: none; flex: 0 0 100%; padding: 8px 0 6px; }
+  .app .sidebar.open .menu { display: block; }
+  .app .nav a { min-height: 44px; font-size: 16px; }
+  .app .nav .count, .app .nav-label, .app .sidebar .brand small { font-size: 12px; }
+  .app .sidebar .me { margin-top: 10px; }
+  .app .sidebar .me button { min-height: 44px; font-size: 14px; }
+}
+
+/* as colunas deixam de crescer com o conteúdo (era o que empurrava a página para o lado) */
+@media (max-width: 1000px) {
+  .app :is(.grid-2, .grid-eq, .detail, .office-grid) { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 760px) {
+  /* alvos de toque de 44px e letra de 16px nos campos (abaixo disso o iPhone faz zoom sozinho) */
+  .app .btn, .app .btn.sm, .app .tabs a, .app .seg button { min-height: 44px; }
+  .app .btn.sm, .app .seg button { font-size: 14px; padding-inline: 14px; }
+  .app .tabs a { display: inline-flex; align-items: center; }
+  .app :is(select, textarea, input:not([type='checkbox'], [type='radio'], [type='hidden'])) { min-height: 44px; font-size: 16px; }
+  .app :is(.panel > header, .crumbs, .older, .gem-switch small) a { display: inline-flex; align-items: center; min-height: 44px; }
+
+  /* texto pequeno legível */
+  .app :is(.table td small, .bars-max, .field > span, .room-label b, .walker-name, .kind, .chan, .msg-ref, .msg-head small, .team-list small, .meet-list small, .job-status) { font-size: 12px; }
+  .app .bars-axis span { font-size: 11.5px; }
+  .app .panel > header { flex-wrap: wrap; gap: 2px 12px; }
+
+  /* gráficos: 90 barras cabem no ecrã e o valor da barra tocada aparece no canto, sem sair do ecrã */
+  .app .bars-plot, .app .bars-axis { gap: 1px; }
+  .app .bar { position: static; }
+  .app .bar:focus::after { content: attr(data-tip); position: absolute; background: var(--p-ink); color: #fff; font-size: 12px; font-weight: 600; border-radius: 7px; white-space: nowrap; z-index: 6; pointer-events: none; }
+  .app .bar:focus i { background: var(--p-teal-2); opacity: 1; }
+  .app .bar:is(:hover, :focus)::after { inset: -4px 0 auto auto; transform: none; padding: 2px 7px; }
+  .app .bars-axis span:last-child { display: flex; justify-content: flex-end; }
+
+  /* tabelas que passam a cartões: título em cima e cada número com o seu nome (data-label) */
+  .app .table.cards { display: block; min-width: 0; }
+  .app .table.cards thead { display: none; }
+  .app .table.cards tbody { display: block; }
+  .app .table.cards tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 14px 18px; border-bottom: 1px solid var(--p-line); }
+  .app .table.cards tr:last-child { border-bottom: 0; }
+  .app .table.cards td { padding: 0; border: 0; text-align: left; white-space: normal; min-width: 0 !important; max-width: none; overflow-wrap: anywhere; }
+  .app .table.cards td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--p-muted); }
+  .app .table.cards td.full { grid-column: 1 / -1; }
+  .app .table.cards td.t { font-size: 15px; }
+  .app .table.cards td.t > a { display: flex; align-items: center; min-height: 44px; }
+  .app .table.cards td:is(.thumb, .pos) { display: none; }
+  .app .table.cards td.wide-list > div { display: inline-block; margin-right: 14px; }
+  /* listas longas: 10 de cada vez, com botão para ver o resto */
+  .app .first-10:not(:has(.more input:checked)) tbody tr:nth-child(n + 11) { display: none; }
+  .app .more { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-top: 1px solid var(--p-line); font-size: 14px; font-weight: 650; color: var(--p-teal); }
+
+  /* Office e Sala */
+  .app .office3d, .app .office-loading { height: 380px; }
+  .app .room-label { right: 0; font-size: 11px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app .r-atrio .room-label { height: 15px; } /* a segunda linha ficava tapada pelo quadro */
+  .app .kpi2d { width: 26%; }
+  .app .kpi2d small { font-size: 11px; line-height: 1.2; }
+  .app .kpi2d b { font-size: 14px; line-height: 1.2; }
+  .app .msgs:not(.meet-msgs) { max-height: 60vh; }
+  .app .composer .row { padding: 0; border: 0; }
+  .app .composer .row select { flex: 1 1 40%; min-width: 0; }
+  .app .composer .row input { flex: 1 1 100%; }
+  .app .composer .row.end .btn { width: 100%; }
+  .app .team-side form.row { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 0; border: 0; }
+  .app .team-side form.row input { width: 100%; border: 1px solid var(--p-line); border-radius: 10px; padding: 8px 10px; }
+}

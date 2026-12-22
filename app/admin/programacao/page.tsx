@@ -106,36 +106,36 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
               </header>
               {rows.length > 0 && (
                 <div className="table-wrap">
-                  <table className="table">
+                  <table className="table cards">
                     <thead>
                       <tr><th>#</th><th>Produto</th><th>Preço</th><th>Niche</th><th>Procura</th><th>Esperado</th><th>Estado</th></tr>
                     </thead>
                     <tbody>
                       {rows.map((i) => (
                         <tr key={i.id} className={gone(i) ? 'row-gone' : ''}>
-                          <td className="n">{i.position}</td>
-                          <td className="t compact">
+                          <td className="n pos">{i.position}</td>
+                          <td className="t compact full">
                             {i.listing ? <Link href={`/admin/anuncios/${i.listing.id}`}>{i.name}</Link> : <b>{i.name}</b>}
                             <small>{i.format ?? 'formato por definir'}{i.listing ? ` · ${i.status === 'replaced' ? 'trocado por' : 'feito'}: ${i.listing.short_name || i.listing.title.split(',')[0]}` : ''}</small>
                             {i.note && <small>Nota: {i.note}</small>}
                             {i.evidence && <small>{i.evidence}</small>}
                           </td>
-                          <td className="n">{price(i)}</td>
-                          <td><NicheBar v={i.niche_score} /></td>
-                          <td className="n">
+                          <td className="n" data-label="Preço">{price(i)}</td>
+                          <td data-label="Niche"><NicheBar v={i.niche_score} /></td>
+                          <td className="n full wide-list" data-label="Procura">
                             {i.searches_month == null && i.niche_sales_month == null && i.competitors == null ? <span className="muted">—</span> : null}
                             {i.searches_month != null && <div>{num(i.searches_month)} <small style={{ display: 'inline' }}>pesq./mês</small></div>}
                             {i.niche_sales_month != null && <div>{num(i.niche_sales_month)} <small style={{ display: 'inline' }}>vendas/mês</small></div>}
                             {i.competitors != null && <div>{num(i.competitors)} <small style={{ display: 'inline' }}>concorrentes</small></div>}
                           </td>
-                          <td className="t compact" style={{ minWidth: 180 }}>
+                          <td className="t compact full" data-label="Esperado" style={{ minWidth: 180 }}>
                             {i.score != null && <b>Pontuação {i.score}/100</b>}
                             {(i.expected_views_30d != null || i.expected_sales_30d != null) && (
                               <small>30 dias: {num(i.expected_views_30d)} views · {i.expected_sales_30d ?? '—'} vendas</small>
                             )}
                             {i.listing?.expectation ? <small>{i.listing.expectation}</small> : i.score == null && i.expected_views_30d == null ? <small>—</small> : null}
                           </td>
-                          <td><State i={i} today={today} /></td>
+                          <td className="full"><State i={i} today={today} /></td>
                         </tr>
                       ))}
                     </tbody>
