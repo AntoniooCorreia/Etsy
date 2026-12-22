@@ -11,6 +11,7 @@ import { panelId, triggerLabel } from './jobs'
 import { JobsPanel } from './jobs-panel'
 import { DESKS, FLOOR, GEMINI_ART, GEMINI_FLOOR_LAMP, GEMINI_PLANTS, GEMINI_RUGS, GEMINI_STUDIO, KPI_WALL, ROOMS, USAGE_HREF, USAGE_WALL, daylight, pathBetween, targetFor, type BoxZone, type RoomId, type Vec } from './layout-map'
 import type { OfficeData } from './types'
+import { REST_MS, restOf, restSlot } from './rest'
 import { useTeamLive, type TeamLink } from './use-team-live'
 
 /** A cena 3D só é descarregada quando é mesmo usada (o three.js não entra no resto do painel). */
@@ -46,8 +47,24 @@ const LINK_TEXT: Record<TeamLink, [string, string]> = {
 }
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Lisbon' })
 
+/** Turno de descanso: parte da hora do servidor (igual na primeira pintura) e depois segue o relógio do browser. */
+function useRestSlot(now: string) {
+  const [slot, setSlot] = useState(() => restSlot(Date.parse(now)))
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
+      setSlot(restSlot(Date.now()))
+      timer = setTimeout(tick, REST_MS - (Date.now() % REST_MS) + 50)
+    }
+    tick()
+    return () => clearTimeout(timer)
+  }, [])
+  return slot
+}
+
 export function OfficeScene({ data: page }: { data: OfficeData }) {
   const { data, link, at } = useTeamLive(page)
+  const slot = useRestSlot(page.now)
   const [mode, setMode] = useState<Mode | null>(null)
   const [quality, setQuality] = useState<Quality>('auto')
   useEffect(() => {
@@ -82,8 +99,8 @@ export function OfficeScene({ data: page }: { data: OfficeData }) {
       <div className="office-bar">
         <div className="legend">
           {data.presence.map((p) => (
-            <span key={p.agent} className={`chip s-${p.signal === 'vivo' ? p.state : 'off'}`}>
-              <i /> {AUTHOR_LABEL[p.agent]} · {p.signal === 'vivo' ? STATE_LABEL[p.state] : p.signal === 'nunca' ? 'sem estado' : 'sem sinal'}
+            <span key={p.agent} className={`chip s-${p.state}`}>
+              <i /> {AUTHOR_LABEL[p.agent]} · {p.signal === 'vivo' ? STATE_LABEL[p.state] : 'A descansar'}
             </span>
           ))}
           <span className={`live-pill l-${link}`} title={LINK_TEXT[link][1]}>
@@ -105,9 +122,9 @@ export function OfficeScene({ data: page }: { data: OfficeData }) {
         </div>
       </div>
       <div className="office-stage">
-        {mode === null ? <div className="office-loading" /> : mode === '3d' ? <Office3D data={data} quality={quality} open={open} onPick={toggle} /> : <Office2D data={data} open={open} onPick={toggle} />}
-        {mode !== null && <StatusList data={data} open={open} onPick={toggle} />}
-        {shown && <JobsPanel agent={shown.agent} bubble={bubbleText(shown, data)} jobs={data.jobs[shown.agent]} onClose={close} />}
+        {mode === null ? <div className="office-loading" /> : mode === '3d' ? <Office3D data={data} slot={slot} quality={quality} open={open} onPick={toggle} /> : <Office2D data={data} slot={slot} open={open} onPick={toggle} />}
+        {mode !== null && <StatusList data={data} slot={slot} open={open} onPick={toggle} />}
+        {shown && <JobsPanel agent={shown.agent} bubble={bubbleText(shown, data, slot)} jobs={data.jobs[shown.agent]} onClose={close} />}
       </div>
     </section>
   )
@@ -122,7 +139,7 @@ const box2d = (b: BoxZone) => ({ ...px({ x: b.x - b.w / 2, z: b.z - b.d / 2 }), 
 const SPEED = 4 // unidades por segundo
 
 /** Faz o avatar andar ponto a ponto pelo caminho (corredor e portas) até ao destino. */
-function useWalk(target: Vec): { pos: Vec; ms: number; walking: boolean } {
+function useWalk(target: Vec, speed = SPEED): { pos: Vec; ms: number; walking: boolean } {
   const [pos, setPos] = useState<Vec>(target)
   const [ms, setMs] = useState(0)
   const [walking, setWalking] = useState(false)
@@ -137,7 +154,7 @@ function useWalk(target: Vec): { pos: Vec; ms: number; walking: boolean } {
     for (const p of path) {
       const from = cur.current
       const d = Math.hypot(p.x - from.x, p.z - from.z)
-      const dur = Math.max(150, (d / SPEED) * 1000)
+      const dur = Math.max(150, (d / speed) * 1000)
       timers.push(
         setTimeout(() => {
           if (cancelled) return
@@ -157,23 +174,37 @@ function useWalk(target: Vec): { pos: Vec; ms: number; walking: boolean } {
   return { pos, ms, walking }
 }
 
-type Picking = { open: Agent | null; onPick: (a: Agent, from: HTMLElement) => void }
+const STROLL_SPEED = 1.2
+const STROLL_STOP_MS = 2000
 
-function Walker({ p, data, open, onPick }: { p: ShownPresence; data: OfficeData } & Picking) {
-  const t = targetFor(p.agent, p.state)
-  const { pos, ms, walking } = useWalk(t.pos)
-  const live = p.signal === 'vivo' && data.tokens[p.agent]
+type Picking = { slot: number; open: Agent | null; onPick: (a: Agent, from: HTMLElement) => void }
+
+function Walker({ p, data, slot, open, onPick }: { p: ShownPresence; data: OfficeData } & Picking) {
+  const resting = p.signal === 'descanso'
+  const rest = restOf(p.agent, slot)
+  const strolling = resting && rest === 'passeio'
+  const [leg, setLeg] = useState(0)
+  const t = targetFor(p.agent, p.state, rest, leg)
+  const { pos, ms, walking } = useWalk(t.pos, strolling ? STROLL_SPEED : SPEED)
+  // passeio: pára um pouco em cada paragem e segue; fica quieto com "menos movimento"
+  useEffect(() => {
+    if (!strolling || walking || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const timer = setTimeout(() => setLeg((n) => n + 1), STROLL_STOP_MS)
+    return () => clearTimeout(timer)
+  }, [strolling, walking, leg])
+  const live = resting || data.tokens[p.agent]
+  const text = bubbleText(p, data, slot)
   return (
     <button
       type="button"
-      aria-label={triggerLabel(p.agent, bubbleText(p, data))}
+      aria-label={triggerLabel(p.agent, text)}
       aria-expanded={open === p.agent}
       aria-controls={open === p.agent ? panelId : undefined}
       onClick={(e) => onPick(p.agent, e.currentTarget)}
-      className={`walker ${walking ? 'walking' : 'seated'} ${p.state === 'a_trabalhar' || p.state === 'a_rever' ? 'typing' : ''}`}
+      className={`walker ${walking ? 'walking' : t.seated ? 'seated' : 'standing'} ${resting ? `rest-${rest}` : ''} ${p.state === 'a_trabalhar' || p.state === 'a_rever' ? 'typing' : ''}`}
       style={{ ...px(pos), transition: `left ${ms}ms linear, top ${ms}ms linear` }}
     >
-      <span className={`bubble ${live ? '' : 'off'}`}>{bubbleText(p, data)}</span>
+      <span className={`bubble ${live ? '' : 'off'}`}>{text}</span>
       <Avatar agent={p.agent} size={48} dim={!live} />
       <span className="walker-name">{AUTHOR_LABEL[p.agent]}</span>
     </button>
@@ -202,7 +233,7 @@ function GeminiStudio2D() {
   )
 }
 
-function Office2D({ data, open, onPick }: { data: OfficeData } & Picking) {
+function Office2D({ data, slot, open, onPick }: { data: OfficeData } & Picking) {
   const light = daylight(new Date(data.now))
   const on = (a: Agent) => {
     const p = data.presence.find((x) => x.agent === a)
@@ -259,7 +290,7 @@ function Office2D({ data, open, onPick }: { data: OfficeData } & Picking) {
         <span className="go">Abrir</span>
       </Link>
       {data.presence.map((p) => (
-        <Walker key={p.agent} p={p} data={data} open={open} onPick={onPick} />
+        <Walker key={p.agent} p={p} data={data} slot={slot} open={open} onPick={onPick} />
       ))}
       <div className="night-veil" />
     </div>
@@ -267,13 +298,13 @@ function Office2D({ data, open, onPick }: { data: OfficeData } & Picking) {
 }
 
 /** As mesmas frases em lista, no telemóvel: lá as frases por cima das pessoas não cabem ou ficam fora do ecrã. */
-function StatusList({ data, open, onPick }: { data: OfficeData } & Picking) {
+function StatusList({ data, slot, open, onPick }: { data: OfficeData } & Picking) {
   return (
     <ul className="status2d">
       {data.presence.map((p) => (
         <li key={p.agent}>
           <button type="button" aria-expanded={open === p.agent} aria-controls={open === p.agent ? panelId : undefined} onClick={(e) => onPick(p.agent, e.currentTarget)}>
-            <b>{AUTHOR_LABEL[p.agent]}</b> {bubbleText(p, data)}
+            <b>{AUTHOR_LABEL[p.agent]}</b> {bubbleText(p, data, slot)}
           </button>
         </li>
       ))}
