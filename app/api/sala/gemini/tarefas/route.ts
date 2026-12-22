@@ -1,5 +1,5 @@
 import { NextResponse, after } from 'next/server'
-import { mayCallByToken } from '@/lib/gemini'
+import { mayAddTaskByToken } from '@/lib/gemini'
 import { addTask, listTasks, runQueue } from '@/lib/gemini-producao'
 import { agentFromRequest } from '@/lib/team'
 
@@ -20,15 +20,15 @@ export async function GET(req: Request) {
   }
 }
 
-/** Mete na fila uma tarefa já aprovada pelo Muse. Só com o token dele. Repetir o mesmo pedido devolve a mesma tarefa. */
+/** Mete na fila uma tarefa autorizada, com o token do Muse ou do Claude. O resultado espera sempre pelo Muse. Repetir o mesmo pedido devolve a mesma tarefa. */
 export async function POST(req: Request) {
   const agent = agentFromRequest(req)
   if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
-  if (!mayCallByToken(agent)) return NextResponse.json({ error: 'Só o Muse ou o António metem tarefas.' }, { status: 403 })
+  if (!mayAddTaskByToken(agent)) return NextResponse.json({ error: 'Só o Muse, o António ou o Claude metem tarefas.' }, { status: 403 })
   const json = await req.json().catch(() => null)
   if (!json) return NextResponse.json({ error: 'Corpo JSON inválido.' }, { status: 400 })
   try {
-    const r = await addTask(json, 'muse')
+    const r = await addTask(json, agent)
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status })
     if (!r.repetida) after(() => runQueue())
     return NextResponse.json({ id: r.id, id_tarefa: r.key, estado: r.state, repetida: r.repetida }, { status: r.repetida ? 200 : 201 })

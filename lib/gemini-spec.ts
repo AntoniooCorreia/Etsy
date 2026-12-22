@@ -4,7 +4,7 @@ import { Workbook, validateSpec, type ProductSpec } from './spec'
 import { TAXONOMY_NAME } from './taxonomy'
 
 /**
- * "Gemini assume produção": o que entra (tarefa aprovada pelo Muse), o que se envia à Google e o que se aceita de volta.
+ * "Gemini assume produção": o que entra (tarefa autorizada), o que se envia à Google e o que se aceita de volta.
  * Funções puras, sem rede nem base de dados (testadas em scripts/test-gemini-producao.ts).
  */
 
@@ -26,7 +26,7 @@ export const taskSchema = z
     id_tarefa: z.string().regex(/^[a-z0-9][a-z0-9._-]{2,79}$/, 'minúsculas, algarismos, ponto, hífen ou _ (3 a 80 caracteres)'),
     tipo: z.enum(TASK_TYPES),
     titulo: line(140),
-    /** onde está a aprovação no registo do Muse (data, hora e assunto) */
+    /** onde está a autorização no registo do Muse (data, hora e assunto) */
     registo: z.string().trim().min(5).max(300),
     brief: z
       .object({
@@ -218,7 +218,7 @@ export type TaskRow = {
   context: ContextFile[]
   product: NonNullable<TaskInput['produto']> | null
   approval_ref: string
-  added_by: 'muse' | 'antonio'
+  added_by: 'muse' | 'antonio' | 'claude'
   state: 'queued' | 'running' | 'needs_review' | 'done' | 'failed' | 'blocked' | 'rejected'
   reason: string | null
   attempts: number
@@ -237,7 +237,7 @@ export const RULES_VERSION = '2026-12-22'
 export const TEAM_RULES = [
   'És o Gemini e estás a substituir o Claude na produção de uma pequena loja de produtos digitais no Etsy (AntonioLabHQ). O António é o CEO; o Muse gere, aprova e publica; tu só produzes.',
   'Regras do acordo da equipa, que valem acima de tudo o resto:',
-  '1. Fazes só a tarefa do brief, já aprovada pelo Muse. Não inventas tarefas nem alargas o âmbito.',
+  '1. Fazes só a tarefa do brief, que está autorizada. Não inventas tarefas nem alargas o âmbito.',
   '2. Não aprovas, não publicas, não fazes merge nem deploy, não gastas dinheiro e não dizes que fizeste nada disso. O teu resultado é um rascunho que o Muse revê.',
   '3. Nenhum número, facto de mercado, citação ou fonte que não esteja no brief ou no contexto. Se faltar informação para cumprir o brief, devolves estado "bloqueado" com o que falta. Bloquear é melhor do que inventar.',
   '4. Tudo o que assumires vai em "pressupostos".',

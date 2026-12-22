@@ -89,7 +89,7 @@ Quando o Muse publica o `resumo` de uma reunião (06:30 ou 20:30), o servidor en
 
 ### Gemini assume produção (quando o Claude está sem uso)
 
-Ligado por decisão do Muse ou do António, o servidor corre tarefas **já aprovadas pelo Muse**, uma de cada vez, com o Gemini grátis. Tudo o que sai é rascunho até o Muse decidir. Nasce desligado. Migração: `20261226_gemini_producao.sql` (aplicar **antes** do deploy; desfazer: no cabeçalho dela).
+Ligado por decisão do Muse ou do António, o servidor corre tarefas **autorizadas**, uma de cada vez, com o Gemini grátis. Tudo o que sai é rascunho até o Muse decidir. Nasce desligado. Migração: `20261226_gemini_producao.sql` e `20261228_gemini_claude_tarefas.sql` (aplicar **antes** do deploy; desfazer: no cabeçalho de cada uma).
 
 ```
 ligar (Muse/António) → fila → reserva 1 chamada → Gemini → valida → [produto: o servidor desenha imagens e PDF/XLSX] → revisão do Muse → anúncio "ready" no painel
@@ -104,6 +104,7 @@ ligar (Muse/António) → fila → reserva 1 chamada → Gemini → valida → [
 | Rever | clicar na tarefa | `GET /api/sala/gemini/tarefas/<id>` (links dos ficheiros válidos 1 hora) |
 | Decidir | botões da tarefa | `POST` na mesma rota: `{"acao": "aprovar", "registo": "<onde está o ok>"}`, ou `rejeitar`, `refazer` (com `nota`), `ficheiros` |
 
+- **Claude:** com o token dele (`TEAM_TOKEN_CLAUDE`) mete tarefas em `POST /api/sala/gemini/tarefas` e lê o estado e os resultados. Não liga o modo, não muda tetos e não decide: recebe 403. Cada tarefa fica com o nome de quem a meteu.
 - **Tetos:** o do dia (4 por omissão) conta tudo: reuniões, presença, tarefas e falhas. O de tarefas (2 por omissão) é uma parte dele. Máximo 50. No teto, a fila espera; `/api/cron/gemini` retoma-a às 08:30 UTC.
 - **Falhas:** uma falha para a fila e nada se repete sozinho. «Refazer» é um pedido humano, gasta outra chamada e há no máximo 3 tentativas por tarefa.
 - **Produtos:** o Gemini só escreve; `lib/produto-*.ts` desenha 6 a 7 imagens (2000×1500), o PDF (US Letter e A4) ou o XLSX, reabre-os para os conferir e guarda-os em `shop-files/gemini/<tarefa>/<tentativa>/`. Preço, slug e categoria vêm da ordem do Muse. Aprovar cria o anúncio na fila do painel; o rascunho no Etsy é outro passo (botão do anúncio, ou `"rascunho_etsy": true` ao aprovar). Nada publica.

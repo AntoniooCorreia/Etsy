@@ -38,13 +38,13 @@ async function main() {
   // 1. autorização
   for (const [who, token, want] of [['sem token', null, 401], ['token errado', 'x'.repeat(40), 401], ['Claude', CLAUDE, 403], ['Gemini', GEMINI, 403]] as const) {
     assert.equal((await api('producao', token, { ativo: true })).status, want, who)
-    assert.equal((await api('tarefas', token, pdfTask)).status, want, who)
+    if (who !== 'Claude') assert.equal((await api('tarefas', token, pdfTask)).status, want, who)
     assert.equal((await api('tarefas/6f1c1c55-8f3e-4a4e-9a0d-0c3a0e1d2b10', token, { acao: 'aprovar', registo: 'inventado' })).status, want, who)
   }
   assert.equal((await fetch(`${SITE}/api/cron/gemini`)).status, 401)
   assert.equal((await fetch(`${SITE}/api/admin/gemini/ficheiro?c=x`)).status, 401)
   assert.equal((await fetch(`${SITE}/admin/office/gemini`, { redirect: 'manual' })).status, 307)
-  ok('sem token, token errado, Claude, Gemini e visitante: ninguém liga, mete tarefas ou decide')
+  ok('sem token, token errado, Claude, Gemini e visitante: ninguém liga nem decide, e só o Claude pode meter tarefas')
 
   // 2. fila com o modo desligado
   assert.equal((await api('producao', MUSE)).json.estado, 'desligado')
@@ -107,10 +107,15 @@ async function main() {
 
   // 4. teto de tarefas atingido
   const { produto: _p, ...textTask } = pdfTask
-  const third = await api('tarefas', MUSE, { ...textTask, id_tarefa: 'teste-terceira', tipo: 'texto', titulo: 'Terceira tarefa' })
+  const third = await api('tarefas', CLAUDE, { ...textTask, id_tarefa: 'teste-terceira', tipo: 'texto', titulo: 'Terceira tarefa' })
   await new Promise((r) => setTimeout(r, 2500))
   const capped = (await api('producao', MUSE)).json
   ok('teto: a 3.ª tarefa fica na fila e o estado diz porquê', capped.estado === 'teto_atingido' && capped.hoje === 2 && (await api(`tarefas/${third.json.id}`, MUSE)).json.tarefa.state === 'queued')
+
+  const mode = sql('select count(*) from shop.gemini_mode')
+  for (const [p, body] of [['producao', { ativo: true }], ['producao', { ativo: false }], ['producao', { teto_dia: 12, teto_tarefas: 8 }], ...['aprovar', 'rejeitar', 'refazer', 'ficheiros'].flatMap((acao) => [added.json.id, third.json.id].map((id) => [`tarefas/${id}`, { acao, registo: 'inventado', nota: 'x' }]))] as [string, unknown][])
+    assert.equal((await api(p, CLAUDE, body)).status, 403, `${p} ${JSON.stringify(body)}`)
+  ok('Claude: mete a tarefa em seu nome, mas não liga, não desliga, não muda o teto e não decide nada (403)', third.status === 201 && sql(`select added_by from shop.gemini_tasks where key = 'teste-terceira'`) === 'claude' && sql('select count(*) from shop.gemini_mode') === mode && sql('select count(*) from shop.gemini_outputs where decision is not null') === '0')
 
   // 5. falha da Google: uma chamada, código da lista fixa, para tudo
   fs.writeFileSync(`${OUT}/gemini-falha`, '')
@@ -134,6 +139,8 @@ async function main() {
   const broken = await page.$$eval('.gem-imgs img', (l: HTMLImageElement[]) => l.filter((i) => !i.complete || i.naturalWidth !== 2000).length)
   ok('Office: rascunho com as 6 imagens, textos e decisão', (await page.locator('.gem-imgs img').count()) === 6 && broken === 0)
   await shot('office-gemini-rever')
+  await page.goto(`${SITE}/admin/office/gemini?t=${third.json.id}`, { waitUntil: 'networkidle' })
+  ok('Office: diz que foi o Claude a meter a tarefa', (await page.getByText('metida por Claude').count()) === 1)
   await page.goto(`${SITE}/admin/office`, { waitUntil: 'networkidle' })
   await page.locator('.gem-switch').scrollIntoViewIfNeeded()
   ok('Office: cartão com o interruptor', (await page.locator('.gem-switch').count()) === 1)
