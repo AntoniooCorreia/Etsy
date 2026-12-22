@@ -73,10 +73,34 @@ Quando o Muse publica o `resumo` de uma reunião (06:30 ou 20:30), o servidor en
 
 - **Chave:** `GEMINI_API_KEY`, só na Vercel, ambiente **Production**. Sem ela (ou sem a migração `20261223_gemini_calls.sql`) o Gemini não é chamado e o resto da Sala funciona igual.
 - **Custo:** o projeto Google da chave **não pode ter faturação ativada**. O código não consegue ver se tem; essa garantia é da conta Google. Sem faturação, passar o limite grátis dá erro 429, não custo.
-- **Teto:** 4 chamadas por dia (Lisboa) e 1 por reunião, contadas em `shop.gemini_calls` antes de chamar, falhadas incluídas. Timeout de 15 s, sem repetições.
+- **Teto:** 4 chamadas por dia (Lisboa) por omissão, configurável em Office → Gemini em produção, e 1 por reunião, contadas em `shop.gemini_calls` antes de chamar, falhadas incluídas. Timeout de 15 s, sem repetições.
 - **Chamar fora das reuniões:** botão **Chamar Gemini** no Office (sessão do António), ou `POST /api/sala/gemini` com o token do Muse, que atende o último pedido «@gemini marca presença» do António no Geral. É 1 chamada de presença, gasta o mesmo teto e não envia nada da Sala.
 - **Falha:** não publica nada; fica o código do erro em `shop.gemini_calls` e no estado do Gemini.
 - **Desligar:** botão do Gemini (ou a pausa) no Office, ou apagar a variável e fazer redeploy.
+
+### Gemini assume produção (quando o Claude está sem uso)
+
+Ligado por decisão do Muse ou do António, o servidor corre tarefas **já aprovadas pelo Muse**, uma de cada vez, com o Gemini grátis. Tudo o que sai é rascunho até o Muse decidir. Nasce desligado. Migração: `20261226_gemini_producao.sql` (aplicar **antes** do deploy; desfazer: no cabeçalho dela).
+
+```
+ligar (Muse/António) → fila → reserva 1 chamada → Gemini → valida → [produto: o servidor desenha imagens e PDF/XLSX] → revisão do Muse → anúncio "ready" no painel
+```
+
+| O quê | António | Muse (token `TEAM_TOKEN_MUSE`) |
+|---|---|---|
+| Ver estado, contador e quem ligou | Office, cartão «Gemini assume produção» | `GET /api/sala/gemini/producao` |
+| Ligar, desligar, correr agora | o mesmo cartão | `POST` na mesma rota: `{"ativo": true}` |
+| Mudar o teto | Office → Gemini em produção | `{"teto_dia": 12, "teto_tarefas": 8}` |
+| Meter uma tarefa aprovada | «Nova tarefa» | `POST /api/sala/gemini/tarefas` (formato em `taskSchema`, `lib/gemini-spec.ts`; exemplos em `scripts/sample-gemini.ts`) |
+| Rever | clicar na tarefa | `GET /api/sala/gemini/tarefas/<id>` (links dos ficheiros válidos 1 hora) |
+| Decidir | botões da tarefa | `POST` na mesma rota: `{"acao": "aprovar", "registo": "<onde está o ok>"}`, ou `rejeitar`, `refazer` (com `nota`), `ficheiros` |
+
+- **Tetos:** o do dia (4 por omissão) conta tudo: reuniões, presença, tarefas e falhas. O de tarefas (2 por omissão) é uma parte dele. Máximo 50. No teto, a fila espera; `/api/cron/gemini` retoma-a às 08:30 UTC.
+- **Falhas:** uma falha para a fila e nada se repete sozinho. «Refazer» é um pedido humano, gasta outra chamada e há no máximo 3 tentativas por tarefa.
+- **Produtos:** o Gemini só escreve; `lib/produto-*.ts` desenha 6 a 7 imagens (2000×1500), o PDF (US Letter e A4) ou o XLSX, reabre-os para os conferir e guarda-os em `shop-files/gemini/<tarefa>/<tentativa>/`. Preço, slug e categoria vêm da ordem do Muse. Aprovar cria o anúncio na fila do painel; o rascunho no Etsy é outro passo (botão do anúncio, ou `"rascunho_etsy": true` ao aprovar). Nada publica.
+- **Código:** é texto para rever. Nada é aplicado, testado nem enviado para o Git.
+- **O que sai para a Google:** brief, regras da equipa (`TEAM_RULES`) e o contexto escolhido (até 10 ficheiros, 150 000 caracteres). Chaves, e-mails, telefones e IBAN são recusados. No nível grátis a Google pode usar o que recebe: nunca dados de clientes.
+- **Desligar:** o interruptor. A pausa da Sala e o botão do Gemini também param a fila.
 - **Privacidade:** e-mails, telefones, links e chaves são apagados antes de enviar, mas nomes de pessoas não são reconhecidos: o resumo não deve levar dados de clientes.
 
 ### Gemini a trabalhar via Antigravity
@@ -127,4 +151,7 @@ Testes:
 - `npm run test:sala`: regras, sem base de dados.
 - `createdb salatest && psql -v ON_ERROR_STOP=1 -d salatest -f scripts/test-sala-db.sql`: a migração num Postgres LOCAL (nunca em produção).
 - `npm run test:gemini`: Gemini na Sala, com a API simulada.
+- `npm run test:gemini-producao`: fila, validação e ficheiros dos produtos, com a API simulada.
+- `createdb gemprod && psql -v ON_ERROR_STOP=1 -d gemprod -f scripts/test-gemini-producao-db.sql`: fila, tetos, permissões e aprovação, num Postgres LOCAL.
+- `E2E_DB=gemprod scripts/e2e-gemini-producao.sh`: ponta a ponta com o servidor verdadeiro e Gemini, Etsy e Supabase simulados.
 - `createdb geminitest && psql -v ON_ERROR_STOP=1 -d geminitest -f scripts/test-gemini-db.sql`: teto diário e duplicados, num Postgres LOCAL.

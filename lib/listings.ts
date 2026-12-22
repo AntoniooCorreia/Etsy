@@ -1,4 +1,4 @@
-import { db } from './db'
+import { FILES_BUCKET, db } from './db'
 
 export type ListingStatus = 'ready' | 'sending' | 'draft' | 'publish' | 'active' | 'failed' | 'archived'
 
@@ -90,13 +90,28 @@ export async function updateListing(id: string, patch: Partial<Listing>) {
 
 /* ---------- Google Drive (ficheiros partilhados por link, só leitura) ---------- */
 
-export const driveThumb = (id: string, w = 900) => `https://drive.google.com/thumbnail?id=${id}&sz=w${w}`
-export const driveDownload = (id: string) => `https://drive.google.com/uc?export=download&id=${id}`
+/**
+ * Ficheiros feitos pelo próprio servidor (modo "Gemini assume produção") ficam no storage privado do projeto:
+ * a referência é "storage:<caminho>" no mesmo sítio onde os outros anúncios têm o id do Drive.
+ */
+const STORED = 'storage:'
+export const storedRef = (path: string) => `${STORED}${path}`
+export const storedPath = (id: string | undefined | null) => (id?.startsWith(STORED) ? id.slice(STORED.length) : null)
+const storedUrl = (path: string) => `/api/admin/gemini/ficheiro?c=${encodeURIComponent(path)}`
+
+export const driveThumb = (id: string, w = 900) => storedPath(id) !== null ? storedUrl(storedPath(id)!) : `https://drive.google.com/thumbnail?id=${id}&sz=w${w}`
+export const driveDownload = (id: string) => storedPath(id) !== null ? storedUrl(storedPath(id)!) : `https://drive.google.com/uc?export=download&id=${id}`
 export const sheetsCopy = (id: string) => `https://docs.google.com/spreadsheets/d/${id}/copy`
 export const driveFolder = (id: string) => `https://drive.google.com/drive/folders/${id}`
 
-/** Descarrega um ficheiro partilhado ("qualquer pessoa com o link"). */
+/** Descarrega um ficheiro do storage do projeto, ou um do Drive partilhado com "qualquer pessoa com o link". */
 export async function fetchDriveFile(id: string): Promise<{ bytes: ArrayBuffer; type: string }> {
+  const path = storedPath(id)
+  if (path !== null) {
+    const { data, error } = await db().storage.from(FILES_BUCKET).download(path)
+    if (error || !data) throw new Error(`Storage ${path}: ${error?.message ?? 'não encontrado'}`)
+    return { bytes: await data.arrayBuffer(), type: data.type }
+  }
   const res = await fetch(driveDownload(id), { redirect: 'follow', cache: 'no-store' })
   if (!res.ok) throw new Error(`Drive ${id}: HTTP ${res.status}`)
   const type = res.headers.get('content-type') ?? 'application/octet-stream'
@@ -109,6 +124,12 @@ export async function fetchDriveFile(id: string): Promise<{ bytes: ArrayBuffer; 
 /** Nome curto para mostrar (painel e PDF de entrega). */
 export const displayName = (l: Pick<Listing, 'short_name' | 'title'>) => l.short_name || l.title.split(',')[0].trim()
 
+
+/** Ficheiros que vão diretos para o Etsy (sem PDF de links): só quando todas as entregas estão no storage. */
+export function directFiles(l: Pick<Listing, 'deliverables'>): { path: string; name: string }[] {
+  const paths = (l.deliverables ?? []).map((d) => storedPath(d.drive_id))
+  return paths.length && paths.every((p) => p !== null) ? paths.map((p) => ({ path: p!, name: p!.split('/').pop()! })) : []
+}
 
 /** Entregas do PDF: as do anúncio (qualquer formato) ou, nos antigos, Google Sheets + Excel. */
 export function deliveryOf(l: Listing) {

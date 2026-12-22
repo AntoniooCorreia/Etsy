@@ -112,7 +112,7 @@ export async function toggleAgent(f: FormData) {
   back(s(f, 'canal') || 'geral', `${agent} ${on ? 'ligado' : 'desligado'} na sala.`)
 }
 
-/** "Chamar Gemini": o António pede presença no Geral e o Gemini responde uma vez (1 das 4 chamadas do dia). */
+/** "Chamar Gemini": o António pede presença no Geral e o Gemini responde uma vez (1 das chamadas do dia). */
 export async function callGemini(f: FormData) {
   if (!(await verifiedAdmin())) redirect('/login')
   // o mesmo formulário enviado duas vezes não gasta duas chamadas: o id é único na base de dados

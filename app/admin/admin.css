@@ -33,7 +33,7 @@
 .sidebar .me button { background: transparent; border: 1px solid rgba(255, 255, 255, .2); color: #e9efee; border-radius: 8px; padding: 7px 10px; cursor: pointer; font-weight: 600; width: 100%; }
 .sidebar .me button:hover { background: rgba(255, 255, 255, .08); }
 
-.content { padding: 30px 36px 60px; max-width: 1200px; width: 100%; }
+.content { padding: 30px 36px 60px; max-width: 1200px; width: 100%; min-width: 0; }
 @media (max-width: 700px) { .content { padding: 20px 16px 40px; } }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
 .page-head h1 { font-size: 28px; margin: 0; letter-spacing: -.02em; }
@@ -84,7 +84,7 @@
 .btn.primary { background: var(--p-teal); border-color: var(--p-teal); color: #fff; }
 .btn.primary:hover { background: var(--p-teal-2); filter: none; }
 .btn.accent { background: var(--p-yellow); border-color: var(--p-yellow); color: var(--p-teal-2); }
-.btn.danger { color: var(--p-red); }
+.btn.danger { color: var(--p-red); background: #fff; }
 .btn.block { width: 100%; padding: 12px 16px; }
 .btn[disabled] { opacity: .5; cursor: not-allowed; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }

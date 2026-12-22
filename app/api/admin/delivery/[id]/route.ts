@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { buildDeliveryPdf } from '@/lib/delivery-pdf'
-import { deliveryOf, displayName, fetchDriveFile, getListing } from '@/lib/listings'
+import { deliveryOf, directFiles, displayName, fetchDriveFile, getListing, storedRef } from '@/lib/listings'
 
 export const runtime = 'nodejs'
 
@@ -11,6 +11,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!l) return NextResponse.json({ error: 'Não encontrado' }, { status: 404 })
 
   let pdf: ArrayBuffer | Uint8Array
+  const direct = directFiles(l)[0]
+  if (direct) return new NextResponse((await fetchDriveFile(storedRef(direct.path))).bytes, { headers: { 'Content-Disposition': `attachment; filename="${direct.name}"` } })
   const delivery = deliveryOf(l)
   if (l.delivery_drive_id) {
     pdf = (await fetchDriveFile(l.delivery_drive_id)).bytes

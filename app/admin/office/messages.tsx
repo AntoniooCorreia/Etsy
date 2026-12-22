@@ -19,7 +19,7 @@ export function Message({ m, parent, showChannel = false }: { m: TeamMessage; pa
           <small>
             {when(m.created_at)}
             {m.meeting ? ` · reunião ${m.meeting.slice(11)}` : m.trigger === 'sync' && m.sync_slot ? ` · sync ${m.sync_slot.slice(11)}` : ''}
-            {m.trigger === 'chamado' ? ' · respondeu a uma chamada' : ''}
+            {m.trigger === 'chamado' ? ' · respondeu a uma chamada' : m.trigger === 'automatico' ? ' · automática' : ''}
           </small>
         </div>
         {m.trigger === 'chamado' && parent && (

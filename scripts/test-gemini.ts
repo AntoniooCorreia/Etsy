@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict'
 import {
   ANSWER_LABEL, GEMINI_ENDPOINT, GEMINI_MODEL, GeminiError, MAX_ANSWER, MAX_QUESTION, MAX_QUESTIONS, MAX_SUMMARY,
-  PRESENCE, PRESENCE_CALL, apiReason, askGemini, buildInput, isPresenceCall, mayCallByToken, presenceBlocked, runGeminiPresence, cleanAnswer, parseAnswer, questionsToGemini, redact, runGeminiMeeting, triggersGemini,
-  type GeminiDeps,
+  PRESENCE, PRESENCE_CALL, apiReason, askGemini, buildInput, isPresenceCall, mayCallByToken, presenceBlocked, runGeminiPresence, cleanAnswer, parseText, questionsToGemini, redact, runGeminiMeeting, triggersGemini,
+  type GeminiDeps, type Metrics,
 } from '../lib/gemini'
 import { DEFAULT_SETTINGS, SHORT_TASKS, type TeamMessage } from '../lib/team'
 
@@ -49,7 +49,7 @@ function room(o: { fetchFn?: typeof fetch; key?: string; messages?: TeamMessage[
   const { fetchFn = fakeFetch(() => new Response(reply('Boa ideia.'))).fn, key = KEY, messages = [summary], timeoutMs, ...over } = o
   const log = {
     published: [] as Omit<TeamMessage, 'id' | 'created_at'>[], states: [] as string[], logs: [] as string[],
-    finished: [] as (string | null)[], reserved: [] as string[], order: [] as string[],
+    finished: [] as (string | null)[], metrics: [] as (Metrics | null)[], reserved: [] as string[], order: [] as string[],
   }
   const deps: GeminiDeps = {
     key: () => key,
@@ -65,7 +65,10 @@ function room(o: { fetchFn?: typeof fetch; key?: string; messages?: TeamMessage[
       log.reserved.push(m)
       return { ok: true, id: `r${log.reserved.length}` }
     },
-    finish: async (_id, code) => void log.finished.push(code),
+    finish: async (_id, code, m) => {
+      log.finished.push(code)
+      log.metrics.push(m)
+    },
     ask: (input, k) => {
       log.order.push('chamada')
       return askGemini(input, k, fetchFn, timeoutMs)
@@ -95,6 +98,19 @@ t('sucesso: publica como gemini na reunião certa e atualiza o estado', async ()
   assert.deepEqual(log.finished, [null])
   assert.deepEqual(log.order, ['reserva', 'chamada'])
   assert.deepEqual(log.states, ['em_reuniao: A preparar a resposta da reunião das 06:30', 'parado: Respondeu na reunião das 06:30'])
+})
+
+t('registo: modelo, tempo e tokens de cada chamada, com ou sem sucesso', async () => {
+  const usage = { total_input_tokens: 120, total_output_tokens: 30, total_thought_tokens: 5 }
+  const ok = room({ fetchFn: fakeFetch(() => new Response(JSON.stringify({ ...JSON.parse(reply('ok')), usage }))).fn })
+  await runGeminiMeeting(summary, ok.deps)
+  const { latency_ms, ...m } = ok.log.metrics[0]!
+  assert.deepEqual(m, { model: GEMINI_MODEL, input_tokens: 120, output_tokens: 30, thought_tokens: 5 })
+  assert.ok(latency_ms >= 0)
+  const bad = room({ fetchFn: fakeFetch(() => new Response('', { status: 503 })).fn })
+  await runGeminiMeeting(summary, bad.deps)
+  assert.equal(bad.log.metrics[0]!.model, GEMINI_MODEL)
+  assert.equal(bad.log.metrics[0]!.input_tokens, undefined)
 })
 
 t('payload: só resumo + perguntas; modelo, endereço e chave fixos no servidor', async () => {
@@ -202,9 +218,11 @@ t('timeout: aborta mesmo o pedido, ou o corpo da resposta', async () => {
 t('resposta inválida: não JSON, vazia, cortada, bloqueada, enorme', async () => {
   const f = fakeFetch(() => new Response('<html>'))
   await fails('resposta_invalida', { fetchFn: f.fn }, f.calls)
-  for (const raw of ['null', '{}', reply('  '), reply('a meio', 'incomplete'), reply('x', 'failed'), '{"status":"completed","steps":[]}', reply('x'.repeat(300_000))]) {
-    assert.throws(() => parseAnswer(raw), (e) => e instanceof GeminiError && e.code === 'resposta_invalida', raw.slice(0, 40))
+  for (const raw of ['null', '{}', reply('  '), reply('x', 'failed'), '{"status":"completed","steps":[]}', reply('x'.repeat(300_000))]) {
+    assert.throws(() => parseText(raw), (e) => e instanceof GeminiError && e.code === 'resposta_invalida', raw.slice(0, 40))
   }
+  const cut = fakeFetch(() => new Response(reply('a meio', 'incomplete')))
+  await fails('resposta_cortada', { fetchFn: cut.fn }, cut.calls)
 })
 
 t('resposta é texto não confiável: sem menções, sem controlo, com limite', async () => {
@@ -314,7 +332,7 @@ t('presença: conta para o mesmo teto de 4; atingido, não chama', async () => {
   const f = fakeFetch(() => new Response(reply('x')))
   const { deps, log } = room({ fetchFn: f.fn, ...night })
   log.reserved.push('a', 'b', 'c', 'd')
-  assert.deepEqual(await runGeminiPresence(call(), deps), { outcome: 'sem_reserva', detail: 'o teto de 4 chamadas por dia já foi atingido' })
+  assert.deepEqual(await runGeminiPresence(call(), deps), { outcome: 'sem_reserva', detail: 'o teto de chamadas do dia já foi atingido' })
   assert.equal(f.calls.length, 0)
 })
 
@@ -330,9 +348,9 @@ t('autorização: por token só o Muse; só pedidos de presença do António; pa
   for (const s of [off, paused]) assert.equal((await runGeminiPresence(call(), room({ fetchFn: f.fn, ...night, settings: async () => s }).deps)).outcome, 'recusada')
   assert.equal((await runGeminiPresence(call(), room({ fetchFn: f.fn, key: '' }).deps)).outcome, 'desligado')
   assert.equal(f.calls.length, 0)
-  const base = { key: () => KEY, settings: async () => DEFAULT_SETTINGS, usedToday: async () => 3 }
+  const base = { key: () => KEY, settings: async () => DEFAULT_SETTINGS, usedToday: async () => 3, cap: async () => 4 }
   assert.equal(await presenceBlocked(base), null)
-  for (const o of [{ key: () => '' }, { settings: async () => paused }, { settings: async () => off }, { usedToday: async () => 4 }]) assert.ok(await presenceBlocked({ ...base, ...o }))
+  for (const o of [{ key: () => '' }, { settings: async () => paused }, { settings: async () => off }, { usedToday: async () => 4 }, { cap: async () => 3 }]) assert.ok(await presenceBlocked({ ...base, ...o }))
 })
 
 // AbortSignal.timeout não segura o processo: sem isto, o Node saía a meio dos testes de timeout, com código 0
