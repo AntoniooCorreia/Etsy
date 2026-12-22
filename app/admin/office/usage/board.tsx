@@ -1,32 +1,142 @@
-import Link from 'next/link'
-import { PERIOD_SHORT, type UsageBoard } from '@/lib/usage-shared'
-import './usage.css'
+'use client'
 
-/** Cartão do Office com o resumo; todo ele abre a sala Usage. */
-export function UsageCard({ board }: { board: UsageBoard | null }) {
+import Link from 'next/link'
+import {
+  PERIOD_SHORT,
+  PROVIDER_LABEL,
+  USAGE_PROVIDERS,
+  apiUsageSplit,
+  cellsFor,
+  formatAgeSeconds,
+  formatCountdownSeconds,
+  formatLisbonClock,
+  nextLisbonMidnight,
+  usageSplit,
+  type UsageLiveSnapshot,
+} from '@/lib/usage-shared'
+import { useUsageLive, type UsageLink } from './use-usage-live'
+
+const LINK_LABEL: Record<UsageLink, string> = {
+  ligado: 'Ao vivo (sem IA)',
+  pausa: 'Em pausa (separador escondido)',
+  falha: 'Sem ligação ao servidor — a tentar de novo',
+  sem_sessao: 'Sessão terminada — entra outra vez para retomar',
+}
+
+/** Cartão do Office com usado/restante separados, polling leve sem IA e relógio/idades ao segundo. */
+export function UsageCard({ initial }: { initial: UsageLiveSnapshot }) {
+  const { snapshot, link, nowMs } = useUsageLive(initial)
+  const nowDate = new Date(nowMs)
+  const serverReadTs = Date.parse(snapshot.serverNow)
+  const serverClock = Number.isNaN(serverReadTs) ? '—' : formatLisbonClock(serverReadTs)
+  const serverAge = formatAgeSeconds(snapshot.serverNow, nowMs)
+  const localClock = formatLisbonClock(nowMs)
+  const apiMidnight = nextLisbonMidnight(nowMs)
+  const apiCountdown = formatCountdownSeconds(apiMidnight, nowMs)
+
   return (
     <Link href="/admin/office/usage" className="usage-card">
-      <span className="usage-card-head"><b>Usage</b><span>Abrir a sala →</span></span>
-      {!board ? (
-        <span className="bad-text">Não consegui ler os registos de uso.</span>
-      ) : (
-        <span className="usage-card-rows">
-          {board.rows.map((r) => (
-            <span key={r.key} className="usage-card-row">
-              <b>{r.label}</b>
-              {r.cells.map((c) => (
-                <span key={c.period} className={c.empty ? 'none' : c.stale ? 'stale' : ''}>
-                  <small>{PERIOD_SHORT[c.period]}</small> {c.text}{c.stale && <em> desatualizado</em>}
-                </span>
-              ))}
-            </span>
-          ))}
-          <span className="usage-card-row">
-            <b>API do Gemini (app)</b>
-            {board.api ? <span><small>Hoje</small> {board.api.day} de {board.api.dayCap} chamadas</span> : <span className="none">não consegui ler o contador</span>}
-          </span>
+      <span className="usage-card-head">
+        <b>Usage</b>
+        <span className="usage-card-open">Abrir a sala →</span>
+      </span>
+      <span className="usage-live-line" data-link={link}>
+        <i className={`usage-live-dot ${link === 'ligado' ? 'on' : link === 'pausa' ? 'paused' : 'bad'}`} aria-hidden />
+        <span>
+          <strong>{LINK_LABEL[link]}</strong>
+          {' · '}Última leitura do servidor: <b className="usage-tabular">{serverClock}</b> (<span className="usage-tabular">{serverAge}</span>)
+          {' · '}Agora: <b className="usage-tabular">{localClock}</b>
         </span>
-      )}
+      </span>
+      <span className="usage-card-honest">
+        Só a API do Gemini (app) é automática; Muse, Claude e Antigravity são registos manuais e só mudam com registo novo.
+      </span>
+
+      <span className="usage-card-rows">
+        {snapshot.recordsError && !snapshot.records ? (
+          <span className="bad-text">Não consegui ler os registos manuais de uso.</span>
+        ) : (
+          USAGE_PROVIDERS.map((p) => {
+            const cells = cellsFor(snapshot.records ?? [], p, nowDate)
+            return (
+              <span key={p} className="usage-card-row">
+                <span className="usage-card-who">
+                  <b>{PROVIDER_LABEL[p]}</b>
+                  <span className="usage-tag manual">Manual</span>
+                </span>
+                {cells.map((c) => {
+                  const split = usageSplit(c)
+                  const isEmpty = c.state === 'sem_registo'
+                  const isStale = c.state === 'manual' && !!c.stale
+                  const countdown = c.state === 'manual' && c.record.resets_at ? formatCountdownSeconds(c.record.resets_at, nowMs) : null
+                  return (
+                    <span key={c.period} className={`usage-card-cell ${isEmpty ? 'none' : isStale ? 'stale' : ''}`}>
+                      <span className="usage-card-period">
+                        <small>{PERIOD_SHORT[c.period]}</small>
+                        {isStale && <em>desatualizado</em>}
+                      </span>
+                      <span className="usage-card-pair">
+                        <span>
+                          <small>Usado:</small>{' '}
+                          <b className="usage-tabular">{split.used.text}</b>
+                          {split.used.derived && <i className="usage-deriv"> (derivado)</i>}
+                        </span>
+                        <span>
+                          <small>Restante:</small>{' '}
+                          <b className="usage-tabular">{split.remaining.text}</b>
+                          {split.remaining.derived && <i className="usage-deriv"> (derivado)</i>}
+                        </span>
+                      </span>
+                      {split.rawNote && <span className="usage-card-meta">{split.rawNote}</span>}
+                      {c.state === 'manual' && (
+                        <span className="usage-card-meta usage-tabular">
+                          visto {formatAgeSeconds(c.record.observed_at, nowMs)}
+                          {countdown ? ` · ${countdown.text}` : ''}
+                        </span>
+                      )}
+                    </span>
+                  )
+                })}
+              </span>
+            )
+          })
+        )}
+
+        <span className="usage-card-row">
+          <span className="usage-card-who">
+            <b>API do Gemini (app)</b>
+            <span className="usage-tag auto">Automático</span>
+          </span>
+          {snapshot.api ? (
+            (['5h', 'diario', 'semanal'] as const).map((period) => {
+              const split = apiUsageSplit(snapshot.api!, period)
+              return (
+                <span key={period} className="usage-card-cell">
+                  <span className="usage-card-period">
+                    <small>{PERIOD_SHORT[period]}</small>
+                  </span>
+                  <span className="usage-card-pair">
+                    <span>
+                      <small>Usado:</small> <b className="usage-tabular">{split.used.text}</b>
+                    </span>
+                    <span>
+                      <small>Restante:</small>{' '}
+                      <b className="usage-tabular">{split.remaining.text}</b>
+                      {split.remaining.derived && <i className="usage-deriv"> (derivado)</i>}
+                    </span>
+                  </span>
+                  <span className="usage-card-meta usage-tabular">
+                    lido {formatAgeSeconds(snapshot.api!.readAt, nowMs)}
+                    {period === 'diario' ? ` · ${apiCountdown.text}` : ''}
+                  </span>
+                </span>
+              )
+            })
+          ) : (
+            <span className="usage-card-cell none">Não consegui ler o contador da app.</span>
+          )}
+        </span>
+      </span>
     </Link>
   )
 }
