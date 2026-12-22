@@ -25,7 +25,7 @@ export function KpiLive({ initial, fontClass }: { initial: Live; fontClass?: str
   return (
     <KpiBoard board={live.board} fontClass={fontClass} head={<Status live={live} link={link} now={now} />}>
       <Tiles live={live} src={src} now={now} />
-      <Bank live={live} src={src('ledger')} now={now} />
+      <Bank live={live} src={src('ledger')} orders={src('orders')} now={now} />
       <Winners live={live} src={src('tracked')} now={now} refresh={refresh} />
     </KpiBoard>
   )
@@ -102,21 +102,70 @@ function Tiles({ live, src, now }: { live: Live; src: (k: SourceKey) => SourceSt
 }
 
 /** O que há no Etsy Payments. Só mostra o que a API dá: nada aqui inicia ou altera transferências. */
-function Bank({ live, src, now }: { live: Live; src: SourceStatus; now: number }) {
+function Bank({ live, src, orders, now }: { live: Live; src: SourceStatus; orders: SourceStatus; now: number }) {
   const b = live.balance
   const missing = <>Fonte: nenhuma. A API v3 do Etsy não tem este campo</>
   return (
     <section aria-label="Dinheiro para transferir para o banco" className="live-bank">
       <h3>Para transferir para o banco</h3>
       <div className="live-tiles">
-        <Tile title="Saldo total no Etsy Payments" value={b && money(b.cents, b.currency)} foot={<>Fonte: API do Etsy, livro de movimentos (ledger-entries) · <Fresh s={src} now={now} /></>}>
-          {b ? <>Derivado: é o saldo que o Etsy regista no último movimento, de {moment(b.entryAt)}. {b.cents < 0 ? 'Negativo: deves este valor ao Etsy' : 'Pode incluir dinheiro ainda retido, por isso não é o valor disponível'}</> : 'ainda sem leitura do livro de movimentos'}
-        </Tile>
+        <div className="chalk-card live-tile bank-total">
+          <span className="chalk-title">Saldo total no Etsy Payments</span>
+          <b className={b ? 'chalk-big' : 'live-none'}>{b ? money(b.cents, b.currency) : none}</b>
+          <span className="chalk-line">
+            {b ? <>Derivado: é o saldo que o Etsy regista no último movimento, de {moment(b.entryAt)}. {b.cents < 0 ? 'Negativo: deves este valor ao Etsy' : 'Pode incluir dinheiro ainda retido, por isso não é o valor disponível'}</> : 'ainda sem leitura do livro de movimentos'}
+          </span>
+          <Account live={live} ledger={src} orders={orders} now={now} />
+        </div>
         <Tile title="Disponível para transferir" value={null} foot={missing}>A API só dá o saldo total, sem separar o que já podes transferir. Vê-se no Shop Manager, como «Current»</Tile>
         <Tile title="Pendente, ainda não disponível" value={null} foot={missing}>A API não diz quanto do total ainda está retido. Vê-se no Shop Manager, como «Pending»</Tile>
         <Tile title="Próxima transferência" value={null} foot={missing}>A API não dá o montante nem a data prevista</Tile>
       </div>
     </section>
+  )
+}
+
+/** A conta a giz: abertura + créditos − débitos = saldo, e onde está a diferença entre a receita e o saldo. */
+function Account({ live, ledger, orders, now }: { live: Live; ledger: SourceStatus; orders: SourceStatus; now: number }) {
+  const r = live.reconciliation
+  const cur = live.balance?.currency ?? 'EUR'
+  const plain = (c: number) => money(c, cur)
+  const plus = (c: number) => `${c > 0 ? '+' : ''}${plain(c)}`
+  const stale = [ledger, orders].some((s) => freshness(s, now) !== 'fresco')
+  const good = (s: SourceStatus) => (s.readAt ? moment(s.readAt) : 'nunca')
+  const source = (
+    <span className="chalk-foot">
+      <span>Fonte: API do Etsy — ledger-entries e receipts</span>
+      {r && ledger.readAt && <span>Período: {day(r.from)} a {day(ledger.readAt)} de {r.from.slice(0, 4)}, dias em UTC. {int(r.moves)} movimentos e {int(r.orders)} encomendas</span>}
+      <span>Última atualização boa: livro {good(ledger)}; encomendas {good(orders)}</span>
+      <span>Livro: <Fresh s={ledger} now={now} /> · Encomendas: <Fresh s={orders} now={now} /></span>
+    </span>
+  )
+  if (!r) return <><p className={live.reconciliationError ? 'live-bad' : 'dim'}>{live.reconciliationError ? `Contas indisponíveis: ${live.reconciliationError}` : 'As contas da receita ao saldo aparecem depois da próxima leitura do livro e das encomendas.'}</p>{source}</>
+  return (
+    <div className="chalk-account">
+      {stale && <p className="chalk-warn live-bad">Contas com dados antigos: livro de {good(ledger)}, encomendas de {good(orders)}. O motivo está em baixo.</p>}
+      <div className="chalk-sums">
+        <table>
+          <caption>Da receita ao saldo</caption>
+          <tbody>
+            <tr><th scope="row">Saldo de abertura<small>{r.openedAt ? `depois do movimento de ${moment(r.openedAt)}` : 'antes do primeiro movimento'}</small></th><td>{plain(r.opening)}</td></tr>
+            {r.lines.map((l) => <tr key={l.key}><th scope="row">{l.label}{l.note && <small>{l.note}</small>}</th><td>{plus(l.cents)}</td></tr>)}
+            <tr className="total"><th scope="row">Saldo final</th><td>{plain(r.closing)}</td></tr>
+          </tbody>
+        </table>
+        <table>
+          <caption>Onde está a diferença</caption>
+          <tbody>
+            <tr><th scope="row">Receita menos saldo final<small>{plain(r.revenue)} − {r.closing < 0 ? `(${plain(r.closing)})` : plain(r.closing)}</small></th><td>{plain(r.gap)}</td></tr>
+            {r.parts.map((l) => <tr key={l.key}><th scope="row">{l.label}{l.note && <small>{l.note}</small>}</th><td>{plain(l.cents)}</td></tr>)}
+            <tr className="total"><th scope="row">Total explicado</th><td>{plain(r.parts.reduce((s, l) => s + l.cents, 0))}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="chalk-proof">Abertura + créditos − débitos: {plain(r.opening)} + {plain(r.credits)} − {plain(r.debits)} = <strong>{plain(r.closing)}</strong></p>
+      {source}
+    </div>
   )
 }
 

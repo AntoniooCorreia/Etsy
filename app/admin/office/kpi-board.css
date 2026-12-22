@@ -78,7 +78,16 @@
 .chalkboard td small { display: block; font-size: 14.5px; color: var(--chalk-dim); }
 .live-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .live-none { font-weight: 400; font-size: 24px; line-height: 1.9; }
-.live-bank .live-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.live-bank .live-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.live-bank .bank-total { grid-column: 1 / -1; }
+.chalk-account { border-top: 2px dashed rgba(243, 241, 230, .4); margin-top: 8px; padding-top: 10px; }
+.chalk-sums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 40px; align-items: start; }
+.chalk-sums caption { text-align: left; font-size: 19px; padding-bottom: 4px; }
+.chalkboard .chalk-sums th { color: var(--chalk); }
+.chalk-sums th small { display: block; font-size: 14.5px; color: var(--chalk-dim); }
+.chalkboard .chalk-sums td { text-align: right; white-space: nowrap; padding-right: 0; }
+.chalkboard .chalk-sums .total > * { border-top: 2px solid var(--chalk); border-bottom: 4px double var(--chalk); font-size: 20px; color: var(--chalk-mark); }
+.chalk-proof strong { font-weight: 400; color: var(--chalk-mark); }
 .live-winners { margin: 20px 0; }
 .winners td:not(:first-child, :last-child) { white-space: nowrap; }
 .winners td:first-child { overflow-wrap: anywhere; }
@@ -91,6 +100,7 @@
 .chalkboard .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 1000px) { .live-tiles, .live-bank .live-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) {
+  .chalk-sums { grid-template-columns: minmax(0, 1fr); }
   .live-tiles { gap: 10px; }
   .chalkboard .live-tile { padding: 10px 12px; }
   .live-tile .chalk-big { font-size: 32px; }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { isCronRequest } from '@/lib/auth'
 import { runAutopilot } from '@/lib/autopilot'
+import { refreshLive } from '@/lib/kpis-live'
 import { checkSales, runPruner } from '@/lib/pruner'
 
 export const runtime = 'nodejs'
@@ -24,7 +25,12 @@ export async function GET(req: Request) {
   if (new URL(req.url).searchParams.get('check') === '1') return NextResponse.json(await safe(checkSales))
   // ?sync=1 → só lê o Etsy (anúncios, vendas, views) para o painel; não envia rascunhos, não publica, não corta
   // (com o modo da limpeza em 'off'). É o que o cron diário do Vercel chama.
-  if (new URL(req.url).searchParams.get('sync') === '1') return NextResponse.json(await safe(() => runPruner()))
+  // Também põe em dia as encomendas e o livro do Etsy Payments, para a reconciliação não depender de alguém abrir o quadro.
+  if (new URL(req.url).searchParams.get('sync') === '1') {
+    const sync = await safe(() => runPruner())
+    const contas = await safe(() => refreshLive(['orders', 'ledger']))
+    return NextResponse.json({ ...sync, contas })
+  }
   // ?cutall=1 → mesmo que o botão "Cortar todos agora"
   if (new URL(req.url).searchParams.get('cutall') === '1') return NextResponse.json(await safe(() => runPruner({ cutAll: true })))
   const autopilot = await safe(runAutopilot)

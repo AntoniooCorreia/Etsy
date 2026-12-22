@@ -26,7 +26,7 @@ function world() {
     now: T0, calls: [] as string[], fail: null as null | ((path: string) => unknown), quota: null as null | { limit: number; remaining: number },
     receipts: [receipt(1, '2026-11-25T10:00:00Z', 6), receipt(2, '2026-12-20T10:00:00Z', 9)] as ReturnType<typeof receipt>[],
     listings: Array.from({ length: 991 }, (_, i) => ({ listing_id: i + 1, state: 'active', views: 10, num_favorers: 1 })),
-    entries: [entry(1, '2026-12-20T09:00:00Z', 900, 900), entry(2, '2026-12-21T09:00:00Z', -100, 800)],
+    entries: [entry(0, '2026-11-29T09:00:00Z', 0, 0), entry(1, '2026-12-20T09:00:00Z', 900, 900), entry(2, '2026-12-21T09:00:00Z', -100, 800)],
     rows,
     row: (k: string) => rows.get(k)!,
     deps: {} as Deps,
@@ -122,7 +122,8 @@ async function main() {
     w.entries = Array.from({ length: 250 }, (_, i) => entry(250 - i, iso(T0 - i * 8_640_000), 10, (250 - i) * 10))
     await tick(w.deps)
     const v = () => w.row('ledger').value as Values['ledger']
-    assert.deepEqual(v(), { cents: 2500, currency: 'EUR', entryAt: iso(T0) })
+    assert.deepEqual([v().cents, v().currency, v().entryAt], [2500, 'EUR', iso(T0)])
+    assert.equal(v().book!.closing, 2500)
     assert.equal(w.calls.filter((c) => c.includes('ledger')).length, 3)
     w.now += 300_000
     w.calls = []
@@ -141,6 +142,7 @@ async function main() {
     const bad: [ReturnType<typeof entry>[], RegExp][] = [
       [[], /não devolveu movimentos/],
       [[entry(1, '2026-12-20T09:00:00Z', 1, 1), entry(2, '2026-12-20T09:00:00Z', 1, 1, { ledger_id: 6 })], /mais de um livro/],
+      [[entry(1, '2026-11-20T09:00:00Z', 1, 1), entry(2, '2026-12-20T09:00:00Z', 1, 5)], /não encadeiam/],
       [[entry(1, '2026-12-20T09:00:00Z', 1, 1, { currency: '' })], /sem saldo ou moeda/],
     ]
     for (const [entries, error] of bad) {
@@ -243,7 +245,7 @@ async function main() {
     const rows: Row[] = SOURCE_KEYS.map((key) => ({ key, changed_at: 'a', read_at: '2026-12-22T10:59:40+00:00', tried_at: null, next_at: iso(T0), failures: 0, error: null }))
     const order = (id: number, at: string, listing: number, qty = 1) => ({ id, at, revenue: 9, items: [{ listing_id: listing, qty }] })
     return assemble({
-      now: new Date(T0), rows, shop: null, balance: null, motor: [], inv: new Map(), copyAt: '2026-12-22T06:27:39+00:00', quota: null,
+      now: new Date(T0), rows, shop: null, ledger: null, stored: null, motor: [], inv: new Map(), copyAt: '2026-12-22T06:27:39+00:00', quota: null,
       data: { source: 'etsy', readAt: '2026-12-22T10:59:40Z', from: '2025-12-01T00:00:00Z', orders: [order(1, '2026-10-01T10:00:00.000Z', 11), order(2, '2026-12-01T10:00:00.000Z', 11, 2), order(3, '2026-12-22T09:00:00.000Z', 11)] },
       tracked: { per: { 11: [44, 4] } }, listings: { per: { 11: [42, 4], 12: [7, 0] }, base: { day: '2026-12-15', per: { 11: [30, 3] } } },
       winners: [inv(12, { sales: 0 }), inv(11), inv(13, { state: 'gone', views: null, sales: null })], ...over,
@@ -270,7 +272,7 @@ async function main() {
     const base = build()
     const later: Row[] = SOURCE_KEYS.map((key) => ({ key, changed_at: 'a', read_at: '2026-12-22T11:00:40+00:00', tried_at: null, next_at: iso(T0), failures: 0, error: null }))
     assert.equal(build({ now: new Date(T0 + 60_000), rows: later }).v, base.v)
-    assert.notEqual(build({ balance: { cents: 1, currency: 'EUR', entryAt: iso(T0) } }).v, base.v)
+    assert.notEqual(build({ ledger: { cents: 1, currency: 'EUR', entryAt: iso(T0) } }).v, base.v)
     assert.notEqual(build({ tracked: { per: { 11: [45, 4] } } }).v, base.v)
   })
 

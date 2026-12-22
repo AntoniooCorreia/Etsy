@@ -3,6 +3,7 @@ import { db } from './db'
 import { etsyFetch, etsyQuota, etsyShopId } from './etsy'
 import { buildBoard, totals, windows, type Metric, type MotorProduct, type Order, type Orders } from './kpis'
 import { SHARE_MS, SOURCES, SOURCE_KEYS, sortWinners, type Live, type Quota, type SourceKey, type Traffic, type Winner } from './kpis-live-shared'
+import { reconcile, type Reconciliation } from './reconciliation'
 import { isDue, ordersFrom, tick, type Deps, type Row, type Stats, type Values } from './kpis-worker'
 
 /**
@@ -103,17 +104,23 @@ const deps: Deps = {
   weekBase,
 }
 
+const accountLog = (r: Reconciliation | null, error: string | null) =>
+  r ? `reconciliação desde ${r.from.slice(0, 10)}: abertura ${r.opening}; ${r.lines.map((l) => `${l.key} ${l.cents}`).join('; ')}; final ${r.closing}; créditos ${r.credits}; débitos ${r.debits}; diferença ${r.gap} (cêntimos, ${r.moves} movimentos, ${r.orders} encomendas)` : `sem reconciliação: ${error ?? 'falta uma leitura'}`
+
 /** Põe o Etsy em dia. Chama-se depois de responder (after), para ninguém esperar pelo Etsy. */
 export async function refreshLive(only?: readonly SourceKey[]) {
   const done = await tick(deps, only)
   if (!done?.length) return done
   const q = etsyQuota()
   // só totais, nada de clientes: permite confirmar em produção pelos registos do Vercel
-  const o = done.includes('orders') ? await readValue('orders', (await readMeta()).find((r) => r.key === 'orders')?.changed_at ?? null) : null
-  const b = done.includes('ledger') ? await readValue('ledger', (await readMeta()).find((r) => r.key === 'ledger')?.changed_at ?? null) : null
+  const meta = await readMeta()
+  const at = (k: SourceKey) => meta.find((r) => r.key === k)
+  const o = done.includes('orders') || done.includes('ledger') ? await readValue('orders', at('orders')?.changed_at ?? null) : null
+  const b = done.includes('ledger') ? await readValue('ledger', at('ledger')?.changed_at ?? null) : null
+  const a = b && account(b, o, at('ledger')?.read_at)
   const w = windows(new Date())
   const [m, d] = o ? [totals(o.orders, w.thisMonth), totals(o.orders, w.last30)] : []
-  console.info(`kpis ao vivo: lido ${done.join(', ')}${m && d ? `; mês ${m.revenue} € em ${m.orders}; 30 dias ${d.revenue} € em ${d.orders}` : ''}${b ? `; saldo total Etsy Payments ${(b.cents / 100).toFixed(2)} ${b.currency}, último movimento ${b.entryAt}` : ''}; quota Etsy ${q ? `${q.remaining} de ${q.limit}` : 'desconhecida'}`)
+  console.info(`kpis ao vivo: lido ${done.join(', ')}${m && d ? `; mês ${m.revenue} € em ${m.orders}; 30 dias ${d.revenue} € em ${d.orders}` : ''}${b ? `; saldo total Etsy Payments ${(b.cents / 100).toFixed(2)} ${b.currency}, último movimento ${b.entryAt}` : ''}${a ? `; ${accountLog(a.reconciliation, a.reconciliationError)}` : ''}; quota Etsy ${q ? `${q.remaining} de ${q.limit}` : 'desconhecida'}`)
   return done
 }
 
@@ -180,13 +187,24 @@ function soldIn(orders: Order[], id: number, from: string) {
   return { orders: hits.length, items: hits.reduce((s, o) => s + o.items.filter((i) => i.listing_id === id).reduce((n, i) => n + i.qty, 0), 0) }
 }
 
+/** Da receita ao saldo. Só com encomendas do Etsy: a cópia diária tem preços de tabela e não serve para contas ao cêntimo. */
+export function account(ledger: Values['ledger'] | null, orders: Values['orders'] | null, readAt: string | null | undefined): Pick<Live, 'reconciliation' | 'reconciliationError'> {
+  // valores guardados por uma versão anterior: espera pela próxima leitura
+  if (!ledger?.book || !orders?.v || !readAt) return { reconciliation: null, reconciliationError: null }
+  try {
+    return { reconciliation: reconcile(ledger.book, orders.orders, new Date(readAt).toISOString()), reconciliationError: null }
+  } catch (e) {
+    return { reconciliation: null, reconciliationError: (e as Error).message }
+  }
+}
+
 type Reading = { views: number | null; favorers: number | null; at: string | null; active: boolean }
 
 export function assemble(input: {
-  now: Date; rows: Row[]; data: Orders; shop: Values['shop'] | null; tracked: Values['tracked'] | null; listings: Values['listings'] | null; balance: Values['ledger'] | null
+  now: Date; rows: Row[]; data: Orders; shop: Values['shop'] | null; tracked: Values['tracked'] | null; listings: Values['listings'] | null; ledger: Values['ledger'] | null; stored: Values['orders'] | null
   motor: Motor[]; inv: Map<number, Inv>; winners: Inv[]; copyAt: string | null; quota: Quota | null
 }): Live {
-  const { now, rows, data, listings, inv } = input
+  const { now, rows, data, listings, inv, ledger } = input
   const row = (k: SourceKey) => rows.find((r) => r.key === k)
   /** A leitura mais recente que houver deste anúncio: de 2 em 2 min, da loja toda ou a cópia diária. */
   const reading = (id: number, daily: Inv | undefined): Reading | null => {
@@ -233,7 +251,7 @@ export function assemble(input: {
   const numbers = {
     board,
     today: day && { orders: day.orders, items: day.items, revenue: day.revenue, discount: day.discount, label: midnight.slice(0, 10) },
-    shop: input.shop, traffic: listings && weekTraffic(listings), balance: input.balance, winners, salesCopyAt: input.copyAt,
+    shop: input.shop, traffic: listings && weekTraffic(listings), balance: ledger && { cents: ledger.cents, currency: ledger.currency, entryAt: ledger.entryAt }, ...account(ledger, input.stored, row('ledger')?.read_at), winners, salesCopyAt: input.copyAt,
   }
   // a versão ignora as horas das leituras e o fim das janelas ("agora"), que mudam sempre
   const stable = JSON.stringify(numbers, (k, v) => (k === 'to' || k === 'readAt' || k === 'statsAt' ? undefined : v))
@@ -254,11 +272,11 @@ const load = shared(SHARE_MS, async (): Promise<{ live: Live; due: boolean }> =>
   const [rows, winners, copyAt, quota] = await Promise.all([readMeta(), winnerRows(), copyDate(''), readQuota()])
   if (!rows.length) throw new Error('falta a tabela dos KPIs ao vivo')
   const at = (k: SourceKey) => rows.find((r) => r.key === k)?.changed_at ?? null
-  const [data, shop, tracked, listings, balance] = await Promise.all([storedOrders(rows, now.getTime()), readValue('shop', at('shop')), readValue('tracked', at('tracked')), readValue('listings', at('listings')), readValue('ledger', at('ledger'))])
+  const [data, shop, tracked, listings, ledger, stored] = await Promise.all([storedOrders(rows, now.getTime()), readValue('shop', at('shop')), readValue('tracked', at('tracked')), readValue('listings', at('listings')), readValue('ledger', at('ledger')), readValue('orders', at('orders'))])
   const recent = new Date(now.getTime() - 62 * DAY).toISOString()
   const sold = [...new Set(data.orders.filter((o) => o.at > recent).flatMap((o) => o.items.map((i) => i.listing_id)).filter((x): x is number => !!x))].sort((a, b) => a - b)
   const { motor, inv } = await catalog(sold.join(), sold)
-  return { live: assemble({ now, rows, data, shop, tracked, listings, balance, motor, inv, winners, copyAt, quota }), due: isDue(rows, now.getTime()) }
+  return { live: assemble({ now, rows, data, shop, tracked, listings, ledger, stored, motor, inv, winners, copyAt, quota }), due: isDue(rows, now.getTime()) }
 })
 
 /** O quadro completo. `due` diz se há alguma fonte à espera de leitura. Pedidos a menos de 4 s partilham o resultado. */

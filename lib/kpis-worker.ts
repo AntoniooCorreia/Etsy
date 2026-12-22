@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { toOrder, type Order, type Receipt } from './kpis'
+import { chained, mergeMoves, monthStart, summarize, type Ledger, type Move } from './reconciliation'
 import { SOURCE_KEYS, backoff, nextDelay, type Balance, type Quota, type SourceKey } from './kpis-live-shared'
 
 /**
@@ -19,10 +20,12 @@ export type Row = {
 /** Views e favoritos por anúncio. Views a null: o anúncio não está ativo e o Etsy só as conta nos ativos. */
 export type Stats = Record<string, [views: number | null, favorers: number]>
 export type Values = {
-  orders: { from: string; fullAt: string; orders: Order[] }
+  /** v 2: cada encomenda traz também impostos e portes */
+  orders: { v?: number; from: string; fullAt: string; orders: Order[] }
   shop: { favorers: number; sold: number; active: number }
   tracked: { per: Stats }
-  ledger: Balance
+  /** opcionais só nos valores guardados por versões antigas, que se leem outra vez por inteiro */
+  ledger: Balance & { book?: Ledger; moves?: Move[] }
   listings: { per: Stats; base: { day: string; per: Stats } | null }
 }
 export type Deps = {
@@ -45,6 +48,7 @@ export type Deps = {
 
 const MONTHS = 13
 const FULL_EVERY = 6 * 3600_000
+const ORDERS_V = 2
 const LEASE = 90_000
 /** 30 dias, em segundos */
 const LEDGER_WINDOW = 30 * 86_400
@@ -73,7 +77,7 @@ const READ: { [K in SourceKey]: (d: Deps, row: Row) => Promise<Values[K]> } = {
     const from = ordersFrom(now)
     const prev = await d.value('orders', row.changed_at)
     const path = `/application/shops/${await d.shopId()}/receipts?`
-    const full = !prev || !row.read_at || prev.from !== from || now - Date.parse(prev.fullAt) > FULL_EVERY
+    const full = !prev || prev.v !== ORDERS_V || !row.read_at || prev.from !== from || now - Date.parse(prev.fullAt) > FULL_EVERY
     const byId = new Map<number, Order>(full ? [] : prev.orders.map((o) => [o.id, o]))
     // 10 min de sobreposição: uma encomenda alterada durante a leitura anterior não se perde
     const filter = full ? `min_created=${Date.parse(from) / 1000}` : `min_last_modified=${Math.floor(Date.parse(row.read_at!) / 1000) - 600}`
@@ -84,7 +88,7 @@ const READ: { [K in SourceKey]: (d: Deps, row: Row) => Promise<Values[K]> } = {
       else byId.delete(r.receipt_id)
     })
     if (!byId.size && prev?.orders.length) throw new Error('O Etsy devolveu zero encomendas: fica a leitura anterior')
-    return { from, fullAt: full ? iso(now) : prev.fullAt, orders: [...byId.values()].sort((a, b) => a.id - b.id) }
+    return { v: ORDERS_V, from, fullAt: full ? iso(now) : prev.fullAt, orders: [...byId.values()].sort((a, b) => a.id - b.id) }
   },
   async shop(d) {
     const s = (await d.get(`/application/shops/${await d.shopId()}`)) as { num_favorers: number; transaction_sold_count: number; listing_active_count: number }
@@ -103,28 +107,45 @@ const READ: { [K in SourceKey]: (d: Deps, row: Row) => Promise<Values[K]> } = {
   async ledger(d, row) {
     const prev = await d.value('ledger', row.changed_at)
     const path = `/application/shops/${await d.shopId()}/payment-account/ledger-entries?`
-    // 1 h de sobreposição: o último movimento conhecido tem de voltar a aparecer
-    const floor = prev ? Math.floor(Date.parse(prev.entryAt) / 1000) - 3600 : 0
-    const entries: Entry[] = []
-    // de 30 em 30 dias para trás (o Etsy limita o intervalo), até encontrar o movimento mais recente
-    for (let i = 0, to = Math.floor(d.now() / 1000); i < 6 && !entries.length && to > floor; i++) {
-      const from = Math.max(to - LEDGER_WINDOW, floor)
-      await pages<Entry>(d, `${path}min_created=${from}&max_created=${to}`, (e) => { entries.push(e) })
-      to = from
+    const now = Math.floor(d.now() / 1000)
+    const month = monthStart(d.now())
+    let currency = ''
+    const read = async (from: number, to: number): Promise<Move[]> => {
+      const got: Entry[] = []
+      await pages<Entry>(d, `${path}min_created=${from}&max_created=${to}`, (e) => { got.push(e) })
+      if (new Set(got.map((e) => e.ledger_id)).size > 1) throw new Error('Há mais de um livro de movimentos: não sei qual é o saldo')
+      if (new Set(got.map((e) => e.currency)).size > 1) throw new Error('Movimentos do Etsy em mais de uma moeda')
+      for (const e of got) if (![e.sequence_number, e.amount, e.balance, e.created_timestamp].every(Number.isInteger) || !e.currency) throw new Error('Movimento do Etsy sem saldo ou moeda')
+      currency = got[0]?.currency ?? currency
+      return got.map((e) => [e.sequence_number, e.created_timestamp, e.ledger_type ?? 'sem tipo', e.amount, e.balance])
     }
-    if (!entries.length) throw new Error('O Etsy não devolveu movimentos da conta de pagamentos')
-    if (new Set(entries.map((e) => e.ledger_id)).size > 1) throw new Error('Há mais de um livro de movimentos: não sei qual é o saldo')
-    // sequence_number é a ordem oficial; a ordem das páginas não está garantida
-    entries.sort((a, b) => a.sequence_number - b.sequence_number)
-    const last = entries.at(-1)!
-    if (![last.balance, last.created_timestamp].every(Number.isInteger) || !last.currency) throw new Error('Movimento do Etsy sem saldo ou moeda')
-    if (!prev) {
-      // só tipos e contas certas, para confirmar em produção que balance é o saldo corrente
-      const ok = entries.filter((e, i) => i > 0 && entries[i - 1].balance + e.amount === e.balance).length
-      const types = [...new Set(entries.map((e) => e.ledger_type ?? '?'))].map((t) => `${t} ${entries.filter((e) => (e.ledger_type ?? '?') === t).length}`)
-      console.info(`kpis ao vivo: primeira leitura do livro: ${entries.length} movimentos, saldo encadeado em ${ok} de ${entries.length - 1}; ${types.join(', ')}`)
+
+    let moves: Move[] = []
+    if (prev?.moves?.length) {
+      // só os novos, com 1 h de sobreposição: o último movimento conhecido tem de voltar a aparecer
+      const last = prev.moves[prev.moves.length - 1]
+      const from = last[1] - 3600
+      if (now - from <= LEDGER_WINDOW) {
+        const fresh = await read(from, now)
+        if (!fresh.some((m) => m[0] === last[0])) throw new Error('O Etsy não devolveu movimentos já conhecidos da conta de pagamentos')
+        moves = mergeMoves(prev.moves, fresh)
+        if (!chained(moves)) moves = [] // falta algum pelo meio: lê o mês todo outra vez
+      }
     }
-    return { cents: last.balance, currency: last.currency, entryAt: iso(last.created_timestamp * 1000) }
+    if (!moves.length) {
+      // de 30 em 30 dias para trás (o Etsy limita o intervalo), até apanhar o último movimento antes do mês
+      for (let i = 0, to = now; i < 6 && !moves.some((m) => m[1] * 1000 < month); i++) {
+        moves = mergeMoves(await read(to - LEDGER_WINDOW, to), moves)
+        to -= LEDGER_WINDOW
+      }
+      if (!moves.length) throw new Error('O Etsy não devolveu movimentos da conta de pagamentos')
+    }
+    // guarda o mês e o movimento imediatamente antes dele, que dá o saldo de abertura
+    const first = moves.findIndex((m) => m[1] * 1000 >= month)
+    const book = summarize(moves, month)
+    moves = first < 0 ? moves.slice(-1) : moves.slice(Math.max(0, first - 1))
+    const last = moves[moves.length - 1]
+    return { cents: last[4], currency: currency || prev!.currency, entryAt: iso(last[1] * 1000), book, moves }
   },
   async listings(d) {
     const per: Stats = {}
