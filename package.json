@@ -19,7 +19,8 @@
     "test:reconciliacao": "tsx scripts/test-reconciliacao.ts",
     "test:quadro": "tsx scripts/test-quadro.tsx",
     "test:antigravity": "tsx scripts/test-antigravity.ts",
-    "test:gemini-producao": "tsx scripts/test-gemini-producao.ts"
+    "test:gemini-producao": "tsx scripts/test-gemini-producao.ts",
+    "test:entrega-capas": "tsx scripts/test-entrega-capas.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

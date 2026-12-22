@@ -12,12 +12,23 @@ import math
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 W, H = 2000, 1500
+# O Etsy também recorta a capa em quadrado (x 250–1750): o conteúdo da capa é desenhado numa tela
+# maior e reduzido, para textos, cartões e dispositivos caberem todos dentro desse quadrado.
+COVER_SCALE = 0.78
+EDGE = 60  # margem mínima à direita dos cartões, nas coordenadas da capa
 FD = "/usr/share/fonts/opentype/inter/"
 BLACK, XB, BOLD, SEMI, MED, REG = (FD + f"Inter-{w}.otf" for w in ("Black", "ExtraBold", "Bold", "SemiBold", "Medium", "Regular"))
 
 
 def f(path, size):
     return ImageFont.truetype(path, size)
+
+
+def fitf(d, path, size, text, width, least=14):
+    """Fonte no tamanho pedido, ou no maior que faça `text` caber em `width`."""
+    while size > least and d.textlength(text, font=f(path, size)) > width:
+        size -= 1
+    return f(path, size)
 
 
 def rgb(h, a=None):
@@ -178,18 +189,20 @@ def sheet(canvas, img, cx, cy, h, angle=0):
     canvas.alpha_composite(layer, (int(cx - layer.width / 2), int(cy - layer.height / 2)))
 
 
-def chip(canvas, x, y, label, value, P, A, dark=False, w=None):
-    """Cartão flutuante com um número real."""
+def chip(canvas, x, y, label, value, P, A, dark=False, w=None, right=None, maxw=460):
+    """Cartão flutuante com um número real. Nunca passa de `right`: encolhe a letra e recua."""
     d = ImageDraw.Draw(canvas)
-    fv, fl = f(BLACK, 58), f(SEMI, 22)
+    fv, fl = fitf(d, BLACK, 58, value, maxw - 80), fitf(d, SEMI, 22, label.upper(), maxw - 80)
     w = w or int(max(d.textlength(value, font=fv), d.textlength(label.upper(), font=fl)) + 80)
     h = 140
+    if right is not None:
+        x = int(min(x, right - w))
     shadow(canvas, (x, y, x + w, y + h), radius=24, blur=28, alpha=110, offset=(0, 16))
     bg = rgb(P) if dark else (255, 255, 255)
     d.rounded_rectangle([x, y, x + w, y + h], 24, fill=bg)
     d.rounded_rectangle([x, y + 24, x + 10, y + h - 24], 5, fill=rgb(A))
     d.text((x + 38, y + 24), label.upper(), font=fl, fill=mixc(bg, (120, 126, 138) if not dark else (255, 255, 255), 0.85))
-    d.text((x + 36, y + 54), value, font=fv, fill=rgb(A) if dark else rgb(P))
+    d.text((x + 36, y + 54 + (58 - fv.size) // 2), value, font=fv, fill=rgb(A) if dark else rgb(P))
     return w
 
 
@@ -201,13 +214,25 @@ def pill(d, x, y, text, bg, fg, size=26, padx=26, pady=14, font_path=BOLD):
     return x + tw + padx * 2
 
 
+def pills(d, x, y, items, bg, fg, size, padx, pady, gap, width, font_path=BOLD):
+    """Fila de selos: reduz a letra e o espaço até a fila caber em `width`."""
+    total = lambda z: sum(d.textlength(t, font=f(font_path, z)) + 2 * padx * z / size for t in items) + gap * (len(items) - 1)
+    z = size
+    while z > 14 and total(z) > width:
+        z -= 1
+    for t in items:
+        x = pill(d, x, y + (size - z) // 2, t, bg, fg, size=z, padx=int(padx * z / size), pady=pady, font_path=font_path) + gap
+
+
 def check(d, x, y, A, P, s=38):
     d.ellipse([x, y, x + s, y + s], fill=rgb(A))
     d.line([(x + s * 0.27, y + s * 0.52), (x + s * 0.44, y + s * 0.69), (x + s * 0.74, y + s * 0.33)], fill=rgb(P), width=max(4, s // 8))
 
 
-def headline(d, x, y, lines, accent_word, A, size=112, color=(255, 255, 255), lh=1.04):
+def headline(d, x, y, lines, accent_word, A, size=112, color=(255, 255, 255), lh=1.04, width=None):
     """Escreve o título linha a linha; a palavra em destaque vai na cor de acento."""
+    if width:
+        size = min(fitf(d, BLACK, size, line, width).size for line in lines)
     ft = f(BLACK, size)
     for line in lines:
         cx = x
@@ -223,40 +248,46 @@ def headline(d, x, y, lines, accent_word, A, size=112, color=(255, 255, 255), lh
 def cover(out, s, pages):
     P, A = s["P"], s["A"]
     c = gradient_bg(P, glow=dict(color=A, spots=[(1500, 520, 420, 70), (300, 1300, 380, 40)])).convert("RGBA")
+    # desenha à escala 1 numa tela maior e reduz no fim: tudo fica dentro do recorte quadrado
+    c = c.resize((round(W / COVER_SCALE), round(H / COVER_SCALE)), Image.LANCZOS)
+    ox, oy = (c.width - (W + 80)) // 2, (c.height - H) // 2
     d = ImageDraw.Draw(c)
-    x = 100
-    pill(d, x, 96, s["kicker"].upper(), rgb(A), rgb(P), size=26)
-    y = headline(d, x, 186, s["headline"], s["accent"], A, size=s.get("hsize", 112))
+    x = ox + 100
+    # largura do texto até às folhas, ou até ao portátil (título) e ao telemóvel (linhas e pontos)
+    wide, narrow = (730, 730) if s.get("paper") else (790, 690)
+    kick = s["kicker"].upper()
+    pill(d, x, oy + 96, kick, rgb(A), rgb(P), size=fitf(d, BOLD, 26, kick, wide - 52).size)
+    y = headline(d, x, oy + 186, s["headline"], s["accent"], A, size=s.get("hsize", 112), width=wide)
     y += 48
+    fs = f(MED, min(fitf(d, MED, 36, t, narrow).size for t in s["sub"]))
+    fb = f(SEMI, min(fitf(d, SEMI, 34, t, narrow - 60).size for t in s["bullets"]))
     for line in s["sub"]:
-        d.text((x, y), line, font=f(MED, 36), fill=mixc(rgb(P), (255, 255, 255), 0.8))
+        d.text((x, y), line, font=fs, fill=mixc(rgb(P), (255, 255, 255), 0.8))
         y += 50
     y += 34
     for b in s["bullets"]:
         check(d, x, y + 4, A, P)
-        d.text((x + 60, y), b, font=f(SEMI, 34), fill=(255, 255, 255))
+        d.text((x + 60, y + (34 - fb.size) // 2), b, font=fb, fill=(255, 255, 255))
         y += 64
     if s.get("paper"):
         # folhas impressas empilhadas (produtos PDF / imprimíveis)
         a, b, cpage = s["cover_pages"]
-        sheet(c, pages[a], 1250, 760, 900, angle=8)
-        sheet(c, pages[b], 1690, 700, 900, angle=-6)
-        sheet(c, pages[cpage], 1460, 820, 980, angle=1)
+        sheet(c, pages[a], ox + 1250, oy + 760, 900, angle=8)
+        sheet(c, pages[b], ox + 1690, oy + 700, 900, angle=-6)
+        sheet(c, pages[cpage], ox + 1460, oy + 820, 980, angle=1)
     else:
         # dispositivos
         dash = trim(pages[2])
-        lap = laptop(c, crop_frac(dash, 0, 0, 1, 0.62), 930, 250, 990)
+        lap = laptop(c, crop_frac(dash, 0, 0, 1, 0.62), ox + 930, oy + 250, 990)
         side_shot = trim(pages[s.get("phone_page", 3)])
-        device(c, crop_frac(side_shot, 0, 0, 0.42, 1), 820, 690, 330, 640, radius=46, bezel=14)
+        device(c, crop_frac(side_shot, 0, 0, 0.42, 1), ox + 820, oy + 690, 330, 640, radius=46, bezel=14)
     # cartões com números reais
-    cx = 1300
     for i, (lab, val, dark) in enumerate(s["chips"]):
-        chip(c, [1560, 1220, 1590][i], [150, 1040, 860][i], lab, val, P, A, dark=dark)
+        chip(c, ox + [1560, 1220, 1590][i], oy + [150, 1040, 860][i], lab, val, P, A, dark=dark, right=ox + W - EDGE)
     # rodapé: selos
-    yb = H - 130
-    xb = x
-    for t in s.get("badges", ("EXCEL", "GOOGLE SHEETS", "INSTANT DOWNLOAD")):
-        xb = pill(d, xb, yb, t, mixc(rgb(P), (255, 255, 255), 0.12), (255, 255, 255), size=24, padx=24, pady=14) + 16
+    pills(d, x, oy + H - 130, s.get("badges", ("EXCEL", "GOOGLE SHEETS", "INSTANT DOWNLOAD")),
+          mixc(rgb(P), (255, 255, 255), 0.12), (255, 255, 255), 24, 24, 14, 16, 1780)
+    c = c.resize((W, H), Image.LANCZOS)
     c.convert("RGB").save(out, quality=93)
 
 
@@ -265,7 +296,7 @@ def inside(out, s, pages):
     c = gradient_bg(P, dark=0.55, glow=dict(color=A, spots=[(1700, 200, 300, 50)])).convert("RGBA")
     d = ImageDraw.Draw(c)
     pill(d, 100, 80, "WHAT'S INSIDE", rgb(A), rgb(P), size=24)
-    headline(d, 100, 150, [s["inside_title"]], s["accent"], A, size=78)
+    headline(d, 100, 150, [s["inside_title"]], s["accent"], A, size=78, width=W - 200)
     cols, rows = 3, 2
     gx, gy, gw, gh, gap = 100, 300, 580, 520, 30
     for i, (pg, name, desc) in enumerate(s["tabs"][:6]):
@@ -277,7 +308,7 @@ def inside(out, s, pages):
         th = fit(crop_frac(shot, *s.get("inside_crop", (0, 0, 0.62, 0.5))), gw - 32, 300)
         c.alpha_composite(rounded(th, 16), (cx + 16, cy + 16))
         d.rounded_rectangle([cx + 26, cy + 336, cx + 26 + 8, cy + 380], 4, fill=rgb(A) if A != "FFFFFF" else rgb(P))
-        d.text((cx + 50, cy + 334), name, font=f(XB, 40), fill=rgb(P))
+        d.text((cx + 50, cy + 334), name, font=fitf(d, XB, 40, name, gw - 76), fill=rgb(P))
         lines = wrap(d, desc, f(REG, 27), gw - 76)
         for j, ln in enumerate(lines[:3]):
             d.text((cx + 50, cy + 394 + j * 36), ln, font=f(REG, 27), fill=(88, 94, 106))
@@ -311,13 +342,21 @@ def spotlight(out, s, pages, page, title, kicker, points, crop=(0, 0, 1, 0.62), 
         d = ImageDraw.Draw(c)
         tcol, kbg, kfg, body = (255, 255, 255), rgb(A), rgb(P), mixc(rgb(P), (255, 255, 255), 0.82)
     pill(d, 100, 80, kicker.upper(), kbg, kfg, size=24)
-    headline(d, 100, 150, [title], s["accent"], A if not light else s.get("A_on_light", P), size=74, color=tcol)
+    headline(d, 100, 150, [title], s["accent"], A if not light else s.get("A_on_light", P), size=74, color=tcol, width=W - 200)
     full = trim(pages[page])
     x0, y0, x1 = crop[0], crop[1], crop[2]
     ww, wh = 1260, 1110
     aspect = (ww - 4) / (wh - 58)
     y1 = min(1.0, y0 + (x1 - x0) * full.width / aspect / full.height)
-    shot = crop_frac(full, x0, y0, x1, y1)
+    if full.height > full.width and crop[3] > y1:
+        # folha retrato: o pedido (crop[3]) não cabe pela largura, por isso mostra-se inteiro, centrado,
+        # em vez de cortar o fundo da folha (onde estão os totais das faturas e orçamentos)
+        part = crop_frac(full, x0, y0, x1, min(1.0, crop[3]))
+        pad = part.height // 40
+        shot = Image.new("RGB", (round((part.height + 2 * pad) * aspect), part.height + 2 * pad), mixc(rgb(P), (255, 255, 255), 0.88))
+        shot.paste(part, ((shot.width - part.width) // 2, pad))
+    else:
+        shot = crop_frac(full, x0, y0, x1, y1)
     window(c, shot, 100, 290, ww, wh, title=s["file_title"])
     y = 330
     for i, (h_, t) in enumerate(points):
@@ -325,7 +364,7 @@ def spotlight(out, s, pages, page, title, kicker, points, crop=(0, 0, 1, 0.62), 
         d.rounded_rectangle([bx, y, bx + 64, y + 64], 18, fill=rgb(A) if not light else rgb(P))
         num = str(i + 1)
         d.text((bx + 32 - d.textlength(num, font=f(BLACK, 36)) / 2, y + 10), num, font=f(BLACK, 36), fill=rgb(P) if not light else rgb(A))
-        d.text((bx, y + 86), h_, font=f(XB, 40), fill=tcol)
+        d.text((bx, y + 86), h_, font=fitf(d, XB, 40, h_, W - 60 - bx), fill=tcol)
         for j, ln in enumerate(wrap(d, t, f(REG, 29), 470)[:4]):
             d.text((bx, y + 140 + j * 40), ln, font=f(REG, 29), fill=body)
         y += 350
@@ -352,15 +391,15 @@ def how(out, s, pages):
             d.text((x + 44, y0 + 260 + j * 42), ln, font=f(REG, 30), fill=(88, 94, 106))
     y = 880
     d.text((100, y), "WORKS WITH", font=f(BOLD, 26), fill=mixc(rgb(P), (255, 255, 255), 0.7))
-    xb = 100
-    for t in s.get("works_with", ("Microsoft Excel 2010+", "Google Sheets (free)", "Windows · Mac · iPad · Web")):
-        xb = pill(d, xb, y + 46, t, (255, 255, 255), rgb(P), size=30, padx=30, pady=18, font_path=SEMI) + 18
+    # até 40 px antes da miniatura do PDF (x=1430)
+    pills(d, 100, y + 46, s.get("works_with", ("Microsoft Excel 2010+", "Google Sheets (free)", "Windows · Mac · iPad · Web")),
+          (255, 255, 255), rgb(P), 30, 30, 18, 18, 1290, font_path=SEMI)
     y2 = 1060
     d.text((100, y2), "INCLUDED", font=f(BOLD, 26), fill=mixc(rgb(P), (255, 255, 255), 0.7))
     for j, t in enumerate(s["included"]):
         yy = y2 + 50 + j * 58
         check(d, 100, yy + 2, A, P, s=34)
-        d.text((152, yy), t, font=f(SEMI, 32), fill=(255, 255, 255))
+        d.text((152, yy), t, font=fitf(d, SEMI, 32, t, 1390 - 152), fill=(255, 255, 255))
     # mini pré-visualização do PDF de entrega à direita
     px, py, pw, ph = 1430, 900, 470, 500
     shadow(c, (px, py, px + pw, py + ph), radius=22, blur=30, alpha=130)
@@ -371,9 +410,11 @@ def how(out, s, pages):
         by = py + 160 + k * 160
         d.rounded_rectangle([px + 30, by, px + pw - 30, by + 140], 10, fill=(250, 249, 245), outline=rgb("E3B517"), width=3)
         d.rounded_rectangle([px + 30, by, px + pw - 30, by + 40], 10, fill=rgb("E3B517"))
-        d.text((px + 46, by + 8), hd, font=f(XB, 20), fill=rgb("265B66"))
-        d.rounded_rectangle([px + 50, by + 66, px + 300, by + 114], 6, fill=rgb("265B66"))
-        d.text((px + 70, by + 78), btn, font=f(BOLD, 20), fill=(245, 245, 239))
+        d.text((px + 46, by + 8), hd, font=fitf(d, XB, 20, hd, pw - 92), fill=rgb("265B66"))
+        fb = fitf(d, BOLD, 20, btn, pw - 140)
+        bw = max(250, d.textlength(btn, font=fb) + 40)  # o botão cresce com o texto, dentro da caixa
+        d.rounded_rectangle([px + 50, by + 66, px + 50 + bw, by + 114], 6, fill=rgb("265B66"))
+        d.text((px + 70, by + 78), btn, font=fb, fill=(245, 245, 239))
     c.convert("RGB").save(out, quality=93)
 
 
