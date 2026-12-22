@@ -1,12 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { Patrick_Hand } from 'next/font/google'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { dayMonth, growth, monthName, type Board, type Metric, type MotorProduct, type OrderLine } from '@/lib/kpis'
-import './kpi-board.css'
-
-const chalk = Patrick_Hand({ weight: '400', subsets: ['latin', 'latin-ext'], display: 'swap' })
 
 type View = 'receita' | 'vendas' | 'dias30' | 'meses' | 'produtos'
 type Key = 'revenue' | 'orders'
@@ -18,9 +14,19 @@ const pct = (n: number | null) => (n === null ? 'sem base para %' : `${n > 0 ? '
 const none = <em className="chalk-none">indisponível</em>
 
 /** Quadro de giz com os KPIs da loja. Cada bloco abre o detalhe por baixo, dentro do quadro. */
-export function KpiBoard({ board: b }: { board: Board }) {
+export function KpiBoard({ board: b, fontClass = '' }: { board: Board; fontClass?: string }) {
   const [view, setView] = useState<View | null>(null)
   const [product, setProduct] = useState<string | null>(null)
+  const detail = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  // o detalhe abre por baixo dos blocos: leva lá o foco e, se estiver fora do ecrã (telemóvel), a página também
+  useEffect(() => {
+    if (!view || !detail.current) return
+    detail.current.focus({ preventScroll: true })
+    const top = detail.current.getBoundingClientRect().top
+    if (top < 0 || top > window.innerHeight * 0.7) detail.current.scrollIntoView({ block: 'start' })
+  }, [view, product])
+  const close = () => { setView(null); setProduct(null); opener.current?.focus() }
   const etsy = b.source === 'etsy'
   const unit = etsy ? 'encomendas' : 'artigos'
   const source = etsy ? `Fonte: encomendas do Etsy (API), lidas ${at(b.readAt)}` : `Fonte: cópia diária shop.sales, de ${at(b.readAt)}, preço de tabela sem descontos`
@@ -28,19 +34,21 @@ export function KpiBoard({ board: b }: { board: Board }) {
   const until = etsy ? 'hoje incluído' : `mas só com dados até ${at(b.readAt)}`
   const statsAt = b.products.map((p) => p.statsAt).filter((x): x is string => !!x).sort()[0] ?? null
   const statsSource = `Views e favoritos: cópia diária do Etsy, ${at(statsAt)}`
-  const toggle = (v: View) => { setView(view === v ? null : v); setProduct(null) }
-  const card = (v: View, extra = '') => ({ type: 'button' as const, className: `chalk-card ${extra} ${view === v ? 'on' : ''}`, 'aria-expanded': view === v, 'aria-controls': 'chalk-detail', onClick: () => toggle(v) })
+  const toggle = (v: View, from: HTMLElement) => { opener.current = from; setView(view === v ? null : v); setProduct(null) }
+  const card = (v: View, extra = '') => ({ type: 'button' as const, className: `chalk-card ${extra} ${view === v ? 'on' : ''}`, 'aria-expanded': view === v, 'aria-controls': 'chalk-detail', onClick: (e: React.MouseEvent<HTMLElement>) => toggle(v, e.currentTarget) })
   const top = b.products.slice(0, 5)
   const chosen = b.products.find((p) => p.id === product)
-  const openProduct = (id: string) => { setView('produtos'); setProduct(id) }
+  const openProduct = (id: string, from: HTMLElement) => { opener.current = from; setView('produtos'); setProduct(id) }
 
   return (
-    <section className={`chalkboard ${chalk.className}`} aria-label="Quadro de KPIs">
+    <section id="quadro-kpis" tabIndex={-1} className={`chalkboard ${fontClass}`} aria-label="Quadro de KPIs" onKeyDown={(e) => { if (e.key === 'Escape' && view) close() }}>
       <header>
         <h2>Quadro de KPIs</h2>
         <span>Dias em UTC, como nas estatísticas do Etsy. Carrega num bloco para ver o detalhe.</span>
       </header>
       {!etsy && <p className="chalk-warn">Não consegui ler as encomendas do Etsy agora{b.error ? ` (${b.error})` : ''}. Os valores abaixo são o preço de tabela da última cópia, sem descontos, e podem ficar acima da receita real.</p>}
+
+      {b.mismatches > 0 && <p className="chalk-warn">Em {b.mismatches} encomenda(s), preço menos desconto não dá o subtotal do Etsy. Confirma a receita no Etsy antes de a usar.</p>}
 
       <div className="chalk-grid">
         <button {...card('receita')}><MonthCard title="Receita deste mês" k="revenue" b={b} source={source} until={until} /></button>
@@ -48,7 +56,7 @@ export function KpiBoard({ board: b }: { board: Board }) {
         <button {...card('dias30')}>
           <span className="chalk-title">Últimos 30 dias</span>
           <b className="chalk-big">{eur(b.last30.revenue)}</b>
-          <span className="chalk-line">{b.last30.orders} {unit}</span>
+          <span className="chalk-line">{b.last30.orders} {unit}{etsy ? `, já sem ${eur(b.last30.discount)} de descontos` : ''}</span>
           <span className="chalk-line">Diferença para este mês: {eur(b.last30.revenue - b.thisMonth.revenue)}</span>
           <Foot window={`${b.last30.window.label}, ${until}`} source={source} />
         </button>
@@ -61,13 +69,13 @@ export function KpiBoard({ board: b }: { board: Board }) {
           <Foot window={`${monthName(b.monthly[0].key)} – ${monthName(b.monthly.at(-1)!.key)} (tracejado = mês a decorrer)`} source={source} />
         </button>
         <div className={`chalk-card chalk-products ${view === 'produtos' ? 'on' : ''}`}>
-          <button type="button" className="chalk-title" aria-expanded={view === 'produtos'} aria-controls="chalk-detail" onClick={() => toggle('produtos')}>Top produtos do motor</button>
+          <button type="button" className="chalk-title" aria-expanded={view === 'produtos'} aria-controls="chalk-detail" onClick={(e) => toggle('produtos', e.currentTarget)}>Top produtos do motor</button>
           <table>
             <thead><tr><th>Produto</th><th>Vendas</th><th>Views</th><th>Fav.</th></tr></thead>
             <tbody>
               {top.map((p) => (
                 <tr key={p.id}>
-                  <td><button type="button" onClick={() => openProduct(p.id)}>{p.name}</button></td>
+                  <td><button type="button" onClick={(e) => openProduct(p.id, e.currentTarget)}>{p.name}</button></td>
                   <td>{p.sales}</td><td>{p.views ?? none}</td><td>{p.favorers ?? none}</td>
                 </tr>
               ))}
@@ -78,14 +86,14 @@ export function KpiBoard({ board: b }: { board: Board }) {
         </div>
       </div>
 
-      <div id="chalk-detail" className="chalk-detail" hidden={!view}>
-        {view && <button type="button" className="chalk-close" onClick={() => setView(null)}>Fechar</button>}
+      <div id="chalk-detail" ref={detail} tabIndex={-1} role="region" aria-label="Detalhe do KPI" className="chalk-detail" hidden={!view}>
+        {view && <button type="button" className="chalk-close" onClick={close}>Fechar</button>}
         {(view === 'receita' || view === 'vendas') && (
           <>
             <h3>Este mês e o anterior</h3>
             <MonthTable b={b} unit={unit} />
             <h3>{etsy ? 'Encomendas' : 'Vendas'} deste mês</h3>
-            <Lines rows={b.ordersThisMonth} />
+            <Lines rows={b.ordersThisMonth} etsy={etsy} />
             <Definition etsy={etsy} />
           </>
         )}
@@ -93,14 +101,14 @@ export function KpiBoard({ board: b }: { board: Board }) {
         {view === 'meses' && (
           <>
             <h3>Mês a mês</h3>
-            <div className="chalk-scroll"><table>
+            <div className="chalk-scroll"><table className="stack">
               <thead><tr><th>Mês</th><th>{etsy ? 'Encomendas' : 'Artigos'}</th><th>Receita</th><th>Receita vs mês anterior</th></tr></thead>
               <tbody>
                 {b.monthly.map((m, i) => (
                   <tr key={m.key}>
                     <td>{monthName(m.key)}{m.partial ? ` (até ${dayMonth(Date.parse(m.window.to) - 1)})` : ''}</td>
-                    <td>{m.orders}</td><td>{eur(m.revenue)}</td>
-                    <td>{i === 0 ? 'fora do quadro' : `${pct(growth(m.revenue, b.monthly[i - 1].revenue))}${m.partial ? ' (mês incompleto)' : ''}`}</td>
+                    <td data-label={etsy ? 'Encomendas' : 'Artigos'}>{m.orders}</td><td data-label="Receita">{eur(m.revenue)}</td>
+                    <td data-label="Vs mês anterior">{i === 0 ? 'fora do quadro' : `${pct(growth(m.revenue, b.monthly[i - 1].revenue))}${m.partial ? ' (mês incompleto)' : ''}`}</td>
                   </tr>
                 )).reverse()}
               </tbody>
@@ -114,13 +122,13 @@ export function KpiBoard({ board: b }: { board: Board }) {
             <>
               <h3>Todos os produtos do motor ({b.products.length})</h3>
               <p>Só produtos criados pelo motor e publicados. Ordem: vendas, depois views, depois favoritos.</p>
-              <div className="chalk-scroll tall"><table>
+              <div className="chalk-scroll tall"><table className="stack">
                 <thead><tr><th>Produto</th><th>Vendas</th><th>Views</th><th>Favoritos</th><th>Views e fav. lidos</th></tr></thead>
                 <tbody>
                   {b.products.map((p) => (
                     <tr key={p.id}>
                       <td><button type="button" onClick={() => setProduct(p.id)}>{p.name}</button></td>
-                      <td>{p.sales}</td><td>{p.views ?? none}</td><td>{p.favorers ?? none}</td><td>{p.statsAt ? at(p.statsAt) : 'ainda não lido'}</td>
+                      <td data-label="Vendas">{p.sales}</td><td data-label="Views">{p.views ?? none}</td><td data-label="Favoritos">{p.favorers ?? none}</td><td data-label="Lidos">{p.statsAt ? at(p.statsAt) : 'ainda não lido'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -177,13 +185,13 @@ function MonthTable({ b, unit }: { b: Board; unit: string }) {
     ['Mês anterior inteiro', b.prevMonth, true],
   ]
   return (
-    <div className="chalk-scroll"><table>
+    <div className="chalk-scroll"><table className="stack">
       <thead><tr><th>Período</th><th>Janela</th><th>{unit === 'artigos' ? 'Artigos' : 'Encomendas'}</th><th>Receita</th><th>Este mês, em comparação</th></tr></thead>
       <tbody>
         {rows.map(([label, m, compare]) => (
           <tr key={label}>
-            <td>{label}</td><td>{m.window.label}</td><td>{m.orders}</td><td>{eur(m.revenue)}</td>
-            <td>{compare ? `${unit}: ${pct(growth(b.thisMonth.orders, m.orders))} · receita: ${pct(growth(b.thisMonth.revenue, m.revenue))}` : ''}</td>
+            <td>{label}</td><td data-label="Janela">{m.window.label}</td><td data-label={unit === 'artigos' ? 'Artigos' : 'Encomendas'}>{m.orders}</td><td data-label="Receita">{eur(m.revenue)}</td>
+            <td data-label={compare ? 'Este mês' : undefined}>{compare ? `${unit}: ${pct(growth(b.thisMonth.orders, m.orders))} · receita: ${pct(growth(b.thisMonth.revenue, m.revenue))}` : ''}</td>
           </tr>
         ))}
       </tbody>
@@ -204,24 +212,25 @@ function Days30({ b, unit, etsy }: { b: Board; unit: string; etsy: boolean }) {
           <tr><td>= Últimos 30 dias ({b.last30.window.label})</td><td>{b.last30.orders} {unit}</td><td>{eur(b.last30.revenue)}</td></tr>
         </tbody>
       </table></div>
-      {b.only30.length > 0 && <><h3>As que só contam nos 30 dias</h3><Lines rows={b.only30} /></>}
-      {b.onlyMonth.length > 0 && <><h3>As que só contam neste mês</h3><Lines rows={b.onlyMonth} /></>}
+      {b.only30.length > 0 && <><h3>As que só contam nos 30 dias</h3><Lines rows={b.only30} etsy={etsy} /></>}
+      {b.onlyMonth.length > 0 && <><h3>As que só contam neste mês</h3><Lines rows={b.onlyMonth} etsy={etsy} /></>}
       <Definition etsy={etsy} />
     </>
   )
 }
 
-function Lines({ rows }: { rows: OrderLine[] }) {
+function Lines({ rows, etsy }: { rows: OrderLine[]; etsy: boolean }) {
   if (!rows.length) return <p>Nenhuma.</p>
   return (
-    <div className="chalk-scroll tall"><table>
-      <thead><tr><th>Dia (UTC)</th><th>Produto</th><th>Valor</th></tr></thead>
+    <div className="chalk-scroll tall"><table className="stack">
+      <thead><tr><th>Dia (UTC)</th><th>Produto</th>{etsy && <th>Desconto</th>}<th>Valor</th></tr></thead>
       <tbody>
         {rows.map((o) => (
           <tr key={o.id}>
             <td>{dayMonth(Date.parse(o.at))}, {o.at.slice(11, 16)}</td>
             <td>{o.items.map((i, n) => <span key={n} className="chalk-item">{i.listing_id ? <Link href={`/admin/etsy/${i.listing_id}`}>{i.name}</Link> : i.name}{i.qty > 1 ? ` × ${i.qty}` : ''}</span>)}</td>
-            <td>{eur(o.revenue)}</td>
+            {etsy && <td data-label="Desconto">{eur(o.discount)}</td>}
+            <td data-label="Valor">{eur(o.revenue)}</td>
           </tr>
         ))}
       </tbody>
@@ -233,7 +242,7 @@ function Definition({ etsy }: { etsy: boolean }) {
   return (
     <p className="dim">
       {etsy
-        ? 'Receita = subtotal das encomendas depois dos descontos, sem portes, impostos nem taxas do Etsy. Ficam de fora as canceladas, as reembolsadas por inteiro e as por pagar. Um reembolso parcial não é descontado.'
+        ? 'Receita = preço dos artigos menos os descontos de cada encomenda, sem portes, impostos nem taxas do Etsy. Ficam de fora as canceladas, as reembolsadas por inteiro e as por pagar. Um reembolso parcial não é descontado.'
         : 'Receita = preço de tabela × quantidade da última cópia. Não tem descontos nem reembolsos.'}
     </p>
   )
@@ -243,12 +252,12 @@ function Product({ p, source, back }: { p: MotorProduct; source: string; back: (
   return (
     <>
       <h3>{p.name}</h3>
-      <div className="chalk-scroll"><table>
+      <div className="chalk-scroll"><table className="stack">
         <thead><tr><th>Métrica</th><th>Valor</th><th>Janela</th><th>Fonte e data</th></tr></thead>
         <tbody>
-          <tr><td>Vendas (artigos)</td><td>{p.sales}</td><td>desde {dayMonth(Date.parse(p.published))}</td><td>{source.replace('Fonte: ', '')}</td></tr>
-          <tr><td>Views</td><td>{p.views ?? none}</td><td>total desde a publicação</td><td>{p.statsAt ? `Etsy, cópia de ${at(p.statsAt)}` : 'ainda não lido do Etsy'}</td></tr>
-          <tr><td>Favoritos</td><td>{p.favorers ?? none}</td><td>total atual</td><td>{p.statsAt ? `Etsy, cópia de ${at(p.statsAt)}` : 'ainda não lido do Etsy'}</td></tr>
+          <tr><td>Vendas (artigos)</td><td data-label="Valor">{p.sales}</td><td data-label="Janela">desde {dayMonth(Date.parse(p.published))}</td><td data-label="Fonte">{source.replace('Fonte: ', '')}</td></tr>
+          <tr><td>Views</td><td data-label="Valor">{p.views ?? none}</td><td data-label="Janela">total desde a publicação</td><td data-label="Fonte">{p.statsAt ? `Etsy, cópia de ${at(p.statsAt)}` : 'ainda não lido do Etsy'}</td></tr>
+          <tr><td>Favoritos</td><td data-label="Valor">{p.favorers ?? none}</td><td data-label="Janela">total atual</td><td data-label="Fonte">{p.statsAt ? `Etsy, cópia de ${at(p.statsAt)}` : 'ainda não lido do Etsy'}</td></tr>
         </tbody>
       </table></div>
       <p>

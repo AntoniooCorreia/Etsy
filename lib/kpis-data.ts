@@ -23,7 +23,7 @@ const etsyOrders = unstable_cache(
     }
     return { readAt: new Date().toISOString(), orders: [...byId.values()] }
   },
-  ['kpis-etsy-orders-v1'],
+  ['kpis-etsy-orders-v2'],
   { revalidate: 900 },
 )
 

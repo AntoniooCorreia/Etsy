@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { Patrick_Hand } from 'next/font/google'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getOverview } from '@/lib/dash'
@@ -39,6 +40,9 @@ import { ProductionSwitch, TASK_STATE } from './gemini/parts'
 import { JOBS_DAYS, buildJobs } from './jobs'
 import type { OfficeData } from './types'
 import './office.css'
+import './kpi-board.css'
+
+const chalk = Patrick_Hand({ weight: '400', subsets: ['latin', 'latin-ext'], display: 'swap' })
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Office' }
@@ -143,7 +147,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
 
       <OfficeScene data={data} />
 
-      {board ? <KpiBoard board={board} /> : <p className="bad-text">Não consegui ler os KPIs da loja: {boardErr}</p>}
+      {board ? <KpiBoard board={board} fontClass={chalk.className} /> : <p className="bad-text">Não consegui ler os KPIs da loja: {boardErr}</p>}
 
       <div className="office-grid">
         <section className="card room-chat">

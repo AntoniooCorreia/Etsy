@@ -8,13 +8,13 @@
 const DAY = 86_400_000
 
 /** Uma encomenda (Etsy) ou uma transação (tabela shop.sales, plano B). Sem dados do comprador. */
-export type Order = { id: number; at: string; revenue: number; items: { listing_id: number | null; qty: number }[] }
+export type Order = { id: number; at: string; revenue: number; discount?: number; mismatch?: boolean; items: { listing_id: number | null; qty: number }[] }
 export type Source = 'etsy' | 'tabela'
 export type Orders = { source: Source; readAt: string | null; from: string; orders: Order[]; error?: string }
 
 /** Janela [from, to[ em ISO, com o rótulo de datas que aparece no quadro. */
 export type Window = { from: string; to: string; label: string }
-export type Totals = { orders: number; items: number; revenue: number }
+export type Totals = { orders: number; items: number; revenue: number; discount: number }
 export type Metric = Totals & { window: Window }
 
 export type MotorProduct = {
@@ -29,12 +29,14 @@ export type MotorProduct = {
   statsAt: string | null
 }
 
-export type OrderLine = { id: number; at: string; revenue: number; items: { listing_id: number | null; name: string; qty: number }[] }
+export type OrderLine = { id: number; at: string; revenue: number; discount: number; items: { listing_id: number | null; name: string; qty: number }[] }
 
 export type Board = {
   source: Source
   readAt: string | null
   error: string | null
+  /** encomendas em que preço − desconto não dá o subtotal do Etsy */
+  mismatches: number
   thisMonth: Metric
   prevMonth: Metric
   prevSame: Metric
@@ -94,6 +96,7 @@ export function totals(orders: Order[], w: Window): Metric {
     orders: rows.length,
     items: rows.reduce((s, o) => s + o.items.reduce((n, i) => n + i.qty, 0), 0),
     revenue: Math.round(rows.reduce((s, o) => s + o.revenue, 0) * 100) / 100,
+    discount: Math.round(rows.reduce((s, o) => s + (o.discount ?? 0), 0) * 100) / 100,
   }
 }
 
@@ -106,7 +109,7 @@ export function buildBoard(input: { now: Date; data: Orders; names: Map<number, 
   const { now, data, names } = input
   const w = windows(now, data.source === 'tabela' && data.readAt ? new Date(data.readAt) : now)
   const line = (o: Order): OrderLine => ({
-    id: o.id, at: o.at, revenue: o.revenue,
+    id: o.id, at: o.at, revenue: o.revenue, discount: o.discount ?? 0,
     items: o.items.map((i) => ({ ...i, name: (i.listing_id && names.get(i.listing_id)) || 'Anúncio já não ativo' })),
   })
   const newest = [...data.orders].sort((a, b) => b.at.localeCompare(a.at))
@@ -124,6 +127,7 @@ export function buildBoard(input: { now: Date; data: Orders; names: Map<number, 
     source: data.source,
     readAt: data.readAt,
     error: data.error ?? null,
+    mismatches: data.orders.filter((o) => o.mismatch).length,
     thisMonth: totals(data.orders, w.thisMonth),
     prevMonth: totals(data.orders, w.prevMonth),
     prevSame: totals(data.orders, w.prevSame),
@@ -148,22 +152,42 @@ export type Receipt = {
   is_paid?: boolean
   created_timestamp?: number
   create_timestamp?: number
+  /** soma de preço × quantidade, sem impostos nem portes */
+  total_price?: Money
+  /** descontos da encomenda (não inclui portes grátis) */
+  discount_amt?: Money
+  /** total_price menos descontos, segundo o Etsy: serve para conferir a conta */
   subtotal?: Money
   transactions?: { listing_id: number | null; quantity?: number }[]
 }
 
+const cents = (m: Money) => Math.round((m.amount / m.divisor) * 100)
+// sem o campo, conta como sem desconto; a conferência com o subtotal apanha o erro se houver
+const discountCents = (r: Receipt) => (r.discount_amt ? cents(r.discount_amt) : 0)
+
 /**
- * Encomenda do Etsy → o mínimo para as contas. Receita = subtotal: artigos depois dos descontos, sem portes nem
- * impostos (é a definição de "Revenue" do Etsy). Canceladas, reembolsadas por inteiro e por pagar não contam.
+ * Receita de uma encomenda = preço dos artigos (total_price) − descontos (discount_amt), sem portes nem impostos.
+ * É a fórmula do Etsy: "sum Order Value, subtract Discounts Amount" (Help, "How Is Revenue in My Shop Stats Calculated?").
+ * Confere com o subtotal do próprio Etsy; se não bater, `check` = false e o quadro avisa.
  */
+export function orderRevenue(r: Receipt): { revenue: number; check: boolean } {
+  if (!r.total_price) throw new Error(`Encomenda ${r.receipt_id} sem preço`)
+  const net = cents(r.total_price) - discountCents(r)
+  return { revenue: net / 100, check: !r.subtotal || cents(r.subtotal) === net }
+}
+
+/** Encomenda do Etsy → o mínimo para as contas. Canceladas, reembolsadas por inteiro e por pagar não contam. */
 export function toOrder(r: Receipt): Order | null {
   if (/cancel|fully.?refunded/i.test(r.status ?? '') || r.is_paid === false) return null
   const at = r.created_timestamp ?? r.create_timestamp
-  if (!at || !r.subtotal) throw new Error(`Encomenda ${r.receipt_id} sem data ou subtotal`)
+  if (!at) throw new Error(`Encomenda ${r.receipt_id} sem data`)
+  const { revenue, check } = orderRevenue(r)
   return {
     id: r.receipt_id,
     at: new Date(at * 1000).toISOString(),
-    revenue: r.subtotal.amount / r.subtotal.divisor,
+    revenue,
+    discount: discountCents(r) / 100,
+    ...(check ? {} : { mismatch: true }),
     items: (r.transactions ?? []).map((t) => ({ listing_id: t.listing_id ? Number(t.listing_id) : null, qty: t.quantity ?? 1 })),
   }
 }

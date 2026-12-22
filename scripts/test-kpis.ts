@@ -1,6 +1,6 @@
 /** Testes das contas do quadro de KPIs. Sem rede nem base de dados. npm run test:kpis */
 import assert from 'node:assert/strict'
-import { buildBoard, growth, toOrder, totals, windows, type Order, type Orders } from '../lib/kpis'
+import { buildBoard, growth, toOrder, totals, windows, type Order, type Orders, type Receipt } from '../lib/kpis'
 
 let n = 0
 const t = (name: string, fn: () => void) => { fn(); n++; console.log('ok', name) }
@@ -77,14 +77,41 @@ t('crescimento: sem base é null, nunca +100%', () => {
   assert.equal(growth(5, 10), -50)
 })
 
-t('encomendas do Etsy: subtotal com desconto; canceladas, reembolsadas e por pagar de fora', () => {
-  const r = { receipt_id: 9, status: 'Completed', is_paid: true, created_timestamp: 1797000000, subtotal: { amount: 875, divisor: 100 }, transactions: [{ listing_id: 5, quantity: 2 }] }
-  assert.equal(toOrder(r)!.revenue, 8.75)
-  assert.equal(toOrder(r)!.items[0].qty, 2)
-  for (const status of ['Canceled', 'canceled', 'Fully Refunded', 'fully_refunded']) assert.equal(toOrder({ ...r, status }), null)
-  assert.ok(toOrder({ ...r, status: 'Partially Refunded' }))
-  assert.equal(toOrder({ ...r, is_paid: false }), null)
-  assert.throws(() => toOrder({ ...r, subtotal: undefined }))
+const eur = (n: number) => ({ amount: Math.round(n * 100), divisor: 100 })
+const receipt = (o: Partial<Receipt> = {}): Receipt => ({
+  receipt_id: 9, status: 'Completed', is_paid: true, created_timestamp: Date.parse('2026-12-16T04:50:35Z') / 1000,
+  total_price: eur(14), discount_amt: eur(3.5), subtotal: eur(10.5), transactions: [{ listing_id: 5, quantity: 2 }], ...o,
+})
+
+t('receita = preço − desconto; bate com o subtotal do Etsy', () => {
+  const x = toOrder(receipt())!
+  assert.deepEqual([x.revenue, x.discount, x.mismatch, x.items[0].qty], [10.5, 3.5, undefined, 2])
+  assert.equal(toOrder(receipt({ discount_amt: eur(0), subtotal: eur(14) }))!.revenue, 14)
+  // cêntimos exatos: 14,99 − 20% (3,00) = 11,99
+  assert.equal(toOrder(receipt({ total_price: eur(14.99), discount_amt: eur(3), subtotal: eur(11.99) }))!.revenue, 11.99)
+  assert.throws(() => toOrder(receipt({ total_price: undefined })))
+})
+
+t('se preço − desconto não der o subtotal do Etsy, o quadro assinala', () => {
+  const bad = toOrder(receipt({ discount_amt: eur(0) }))!
+  assert.equal(bad.mismatch, true)
+  assert.equal(toOrder(receipt({ discount_amt: undefined }))!.mismatch, true)
+  const b = buildBoard({ now: new Date('2026-12-22T00:25:00Z'), data: data([bad, toOrder(receipt({ receipt_id: 10 }))!]), names: new Map(), products: [] })
+  assert.equal(b.mismatches, 1)
+})
+
+t('exemplo inventado com descontos: o quadro mostra o cobrado, não o preço de tabela', () => {
+  const mk = (id: number, at: string, price: number, off: number) => toOrder(receipt({ receipt_id: id, created_timestamp: Date.parse(at) / 1000, total_price: eur(price), discount_amt: eur(off), subtotal: eur(price - off) }))!
+  const b = board('2026-12-22T00:25:00Z', [mk(1, '2026-11-25T18:00:00Z', 6, 1.5), mk(2, '2026-12-03T20:00:00Z', 20, 5), mk(3, '2026-12-14T09:00:00Z', 10, 0)])
+  assert.deepEqual([b.thisMonth.revenue, b.thisMonth.discount, b.last30.revenue, b.last30.discount], [25, 5, 29.5, 6.5])
+  assert.equal(b.monthly.at(-1)!.revenue, 25)
+  assert.deepEqual(b.only30.map((x) => [x.revenue, x.discount]), [[4.5, 1.5]])
+})
+
+t('canceladas, reembolsadas por inteiro e por pagar ficam de fora', () => {
+  for (const status of ['Canceled', 'canceled', 'Fully Refunded', 'fully refunded']) assert.equal(toOrder(receipt({ status })), null)
+  assert.ok(toOrder(receipt({ status: 'Partially Refunded' })))
+  assert.equal(toOrder(receipt({ is_paid: false })), null)
 })
 
 t('uma encomenda com vários artigos conta 1 encomenda e N artigos', () => {

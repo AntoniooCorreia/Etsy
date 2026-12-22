@@ -83,6 +83,7 @@ export function OfficeScene({ data }: { data: OfficeData }) {
             </select>
           </label>
         )}
+        <a href="#quadro-kpis" className="kpi-jump">Quadro de KPIs</a>
         <div className="seg" role="group" aria-label="Vista">
           <button className={mode === '3d' ? 'on' : ''} onClick={() => pick('3d')}>3D</button>
           <button className={mode === '2d' ? 'on' : ''} onClick={() => pick('2d')}>2D</button>
@@ -189,7 +190,7 @@ function Office2D({ data, open, onPick }: { data: OfficeData } & Picking) {
       <div className="table2d" style={{ ...px({ x: -1.6, z: 3.5 }), width: `${(3.2 / W) * 100}%`, height: `${(2 / H) * 100}%` }} />
       <div className="sofa2d" style={{ ...px({ x: 6, z: 6.6 }), width: `${(4 / W) * 100}%`, height: `${(1 / H) * 100}%` }} />
       <div className="coffee2d" style={px({ x: 11, z: 2 })}>☕</div>
-      <div className="kpi2d" style={{ ...px({ x: KPI_WALL.x + 0.4, z: KPI_WALL.z0 }), height: `${((KPI_WALL.z1 - KPI_WALL.z0) / H) * 100}%` }}>
+      <a href="#quadro-kpis" aria-label="Abrir o quadro de KPIs" className="kpi2d" style={{ ...px({ x: KPI_WALL.x + 0.4, z: KPI_WALL.z0 }), height: `${((KPI_WALL.z1 - KPI_WALL.z0) / H) * 100}%` }}>
         {data.kpis ? (
           <>
             <div><small>Vendas 30d</small><b>{fmtNum(data.kpis.sales30)}</b></div>
@@ -200,7 +201,7 @@ function Office2D({ data, open, onPick }: { data: OfficeData } & Picking) {
         ) : (
           <div><small>KPIs</small><b>sem dados</b></div>
         )}
-      </div>
+      </a>
       {data.presence.map((p) => (
         <Walker key={p.agent} p={p} data={data} open={open} onPick={onPick} />
       ))}
