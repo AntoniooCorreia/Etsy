@@ -1,7 +1,7 @@
 import { unstable_cache } from 'next/cache'
 import { db } from './db'
 import { etsyFetch, etsyShopId } from './etsy'
-import { buildBoard, toOrder, type Board, type MotorProduct, type Order, type Orders, type Receipt } from './kpis'
+import { buildBoard, toOrder, totals, windows, type Board, type MotorProduct, type Order, type Orders, type Receipt } from './kpis'
 
 /** Leitura dos dados do quadro de KPIs. Só lê: nunca escreve no Etsy nem na base de dados do motor. */
 
@@ -21,7 +21,12 @@ const etsyOrders = unstable_cache(
       }
       if (!page.results.length || offset + 100 >= page.count) break
     }
-    return { readAt: new Date().toISOString(), orders: [...byId.values()] }
+    const orders = [...byId.values()]
+    // só totais (nada de clientes): permite comparar produção com o Etsy pelos registos do Vercel
+    const w = windows(new Date())
+    const [m, d] = [totals(orders, w.thisMonth), totals(orders, w.last30)]
+    console.info(`kpis: mês ${m.revenue} € em ${m.orders} (desc. ${m.discount}); 30 dias ${d.revenue} € em ${d.orders} (desc. ${d.discount}); ${orders.filter((o) => o.mismatch).length} por conferir`)
+    return { readAt: new Date().toISOString(), orders }
   },
   ['kpis-etsy-orders-v2'],
   { revalidate: 900 },
