@@ -8,7 +8,7 @@ import {
   PRESENCE, PRESENCE_CALL, apiReason, askGemini, buildInput, isPresenceCall, mayCallByToken, presenceBlocked, runGeminiPresence, cleanAnswer, parseAnswer, questionsToGemini, redact, runGeminiMeeting, triggersGemini,
   type GeminiDeps,
 } from '../lib/gemini'
-import { DEFAULT_SETTINGS, type TeamMessage } from '../lib/team'
+import { DEFAULT_SETTINGS, SHORT_TASKS, type TeamMessage } from '../lib/team'
 
 let n = 0
 let chain: Promise<void> = Promise.resolve()
@@ -294,7 +294,8 @@ t('presença: 1 chamada, resposta no geral, estado vivo, nada da Sala enviado', 
   assert.deepEqual([p.author, p.channel, p.trigger, p.reply_to, p.depth, p.meeting, p.mentions], ['gemini', 'geral', 'chamado', CALL_ID, 1, null, []])
   assert.equal(p.body, `${ANSWER_LABEL}\nPresente claude!`)
   assert.deepEqual(log.reserved, [`2026-12-21 chamada ${CALL_ID}`])
-  assert.equal(log.states.at(-1), 'parado: Online na Sala')
+  // a tarefa da ponte tem de constar em SHORT_TASKS, senão um servidor caído a meio deixava o Gemini "a trabalhar" para sempre
+  assert.deepEqual(log.states, [`a_trabalhar: ${SHORT_TASKS[0]}`, 'parado: Online na Sala'])
 })
 
 t('presença: falha = 1 chamada, sem repetição, sem publicação, com o motivo', async () => {

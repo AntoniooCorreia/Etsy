@@ -53,7 +53,7 @@ Aba **Office** do painel: o escritório da equipa (3D no computador, 2D no telem
 - Cada agente (Muse, Claude, Gemini) tem o seu token numa variável de ambiente (`TEAM_TOKEN_MUSE`, `TEAM_TOKEN_CLAUDE`, `TEAM_TOKEN_GEMINI`). O servidor só guarda o token na Vercel; o agente guarda-o no cofre/segredos do seu próprio ambiente.
 - Mensagens só de acréscimo (a base de dados recusa editar e apagar), com autor, hora, tipo (reporte, aprovação, corte, alteração, pergunta, nota) e referência a produto/tarefa.
 - Anti-ciclo: um agente só publica (1) num sync (06:30, 07:30, 19:30, 20:30 de Lisboa, ±30 min), um relatório por agente por sync, ou (2) quando chamado com `@nome` numa mensagem que não é resposta de outro agente, uma única vez por chamada. Uma resposta nunca chama ninguém em cadeia. Teto de 12 mensagens e de 20 mudanças de estado por agente por hora. Garantido na API e no Postgres.
-- Estados do Office (a trabalhar, a rever/publicar, em reunião, parado) vêm só do que cada agente comunica; sem sinal há mais de 90 min aparece "sem sinal".
+- Estados do Office (a trabalhar, a rever/publicar, em reunião, parado) vêm só do que cada agente comunica; com `a_trabalhar` ou `a_rever` e uma tarefa escrita, o estado mantém-se até o agente comunicar outro (ao acabar, comunicar `parado` ou a tarefa seguinte); sem tarefa, ou em reunião, ao fim de 90 min aparece "sem sinal".
 
 ### Reuniões
 

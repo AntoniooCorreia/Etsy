@@ -5,8 +5,9 @@
 import assert from 'node:assert/strict'
 import {
   agentFromRequest, antonioMayPost, checkAgentPost, checkPresencePost, currentSyncSlot, DEFAULT_SETTINGS, parseMentions, roomSettings,
-  shownPresence, tokenProblem, agentPostSchema, meetingFor, isMeetingSlot, type AgentPost,
+  hasActiveTask, shownPresence, SHORT_TASKS, STATE_TTL_MIN, tokenProblem, agentPostSchema, meetingFor, isMeetingSlot, type AgentPost,
 } from '../lib/team'
+import { AGENTS, type Presence, type State } from '../lib/team-shared'
 import { pathBetween, targetFor, daylight } from '../app/admin/office/layout-map'
 
 let n = 0
@@ -104,10 +105,45 @@ t('estado: sem sinal vira parado, nunca comunicou = nunca', () => {
   assert.equal(shownPresence('claude', undefined, now).signal, 'nunca')
   const fresh = shownPresence('claude', { agent: 'claude', state: 'a_trabalhar', task: 'kit', ref_type: null, ref_id: null, updated_at: at('11:00').toISOString() }, now)
   assert.equal(fresh.state, 'a_trabalhar')
-  const old = shownPresence('claude', { agent: 'claude', state: 'a_trabalhar', task: 'kit', ref_type: null, ref_id: null, updated_at: at('09:00').toISOString() }, now)
+  // sem tarefa, expira
+  const old = shownPresence('claude', { agent: 'claude', state: 'a_trabalhar', task: null, ref_type: null, ref_id: null, updated_at: at('09:00').toISOString() }, now)
   assert.equal(old.state, 'parado')
   assert.equal(old.signal, 'sem_sinal')
 })
+
+for (const agent of AGENTS) {
+  const start = at('00:00')
+  const after = (min: number) => new Date(start.getTime() + min * 60e3)
+  const row = (state: State, task: string | null, updated = start): Presence => ({ agent, state, task, ref_type: null, ref_id: null, updated_at: updated.toISOString() })
+
+  t(`heartbeat 1) ${agent}: com tarefa ativa mantém-se para lá dos 90 min, à secretária`, () => {
+    for (const state of ['a_trabalhar', 'a_rever'] as const) {
+      for (const min of [0, STATE_TTL_MIN, STATE_TTL_MIN + 1, 8 * 60, 3 * 24 * 60]) {
+        const s = shownPresence(agent, row(state, 'Office 3D'), after(min))
+        assert.deepEqual([s.state, s.task, s.signal], [state, 'Office 3D', 'vivo'], `${state} aos ${min} min`)
+        assert.notEqual(targetFor(agent, s.state).room, 'lounge')
+        assert.equal(s.since, start.toISOString()) // a hora mostrada é a do último sinal real
+      }
+    }
+  })
+
+  t(`heartbeat 2) ${agent}: sem tarefa ativa expira aos 90 min e vai para o lounge`, () => {
+    for (const [state, task] of [['a_trabalhar', null], ['a_trabalhar', '  '], ['em_reuniao', 'Reunião das 06:30'], ['parado', 'Online na Sala'], ['a_trabalhar', SHORT_TASKS[0]]] as const) {
+      assert.equal(shownPresence(agent, row(state, task), after(STATE_TTL_MIN)).signal, 'vivo')
+      const s = shownPresence(agent, row(state, task), after(STATE_TTL_MIN + 1))
+      assert.deepEqual([s.state, s.task, s.signal], ['parado', null, 'sem_sinal'], `${state}/${task}`)
+      assert.equal(targetFor(agent, s.state).room, 'lounge')
+    }
+    // comunicar "parado" termina a tarefa logo, sem esperar pelos 90 min
+    assert.equal(shownPresence(agent, row('parado', null, after(200)), after(201)).state, 'parado')
+  })
+
+  t(`heartbeat 3) ${agent}: mudar de tarefa mostra a nova e continua ativo`, () => {
+    const s = shownPresence(agent, row('a_trabalhar', 'Fallback Gemini', after(100)), after(100 + STATE_TTL_MIN + 60))
+    assert.deepEqual([s.state, s.task, s.signal], ['a_trabalhar', 'Fallback Gemini', 'vivo'])
+    assert.equal(hasActiveTask({ state: 'a_trabalhar', task: 'Fallback Gemini' }), true)
+  })
+}
 
 t('caminhos passam pelas portas e pelo corredor', () => {
   const from = targetFor('claude', 'a_trabalhar').pos
