@@ -25,7 +25,7 @@ export const CORRIDOR_END = 12
 
 export const ROOMS: Record<RoomId, { label: string; sub: string; x0: number; x1: number; z0: number; z1: number; door: Vec; floor: string }> = {
   muse: { label: 'Muse', sub: 'Gestão', x0: -12, x1: -4, z0: -8, z1: -1, door: { x: -8, z: -1 }, floor: '#e2d7c8' },
-  claude: { label: 'Claude', sub: 'Estúdio de produção', x0: -4, x1: 4, z0: -8, z1: -1, door: { x: 0, z: -1 }, floor: '#f1e6dc' },
+  claude: { label: 'Claude', sub: 'Estúdio de produção', x0: -4, x1: 4, z0: -8, z1: -1, door: { x: 0, z: -1 }, floor: '#efe7dc' },
   gemini: { label: 'Gemini', sub: 'Ateliê de pesquisa', x0: 4, x1: 12, z0: -8, z1: -1, door: { x: 8, z: -1 }, floor: '#ece0cd' },
   atrio: { label: 'Átrio', sub: 'KPIs da loja', x0: -12, x1: -4, z0: 1, z1: 8, door: { x: -8, z: 1 }, floor: '#e6ebe8' },
   reunioes: { label: 'Sala de reuniões', sub: 'Mesa grande', x0: -4, x1: 4, z0: 1, z1: 8, door: { x: 0, z: 1 }, floor: '#ece7dd' },
@@ -37,7 +37,7 @@ export const ROOMS: Record<RoomId, { label: string; sub: string; x0: number; x1:
 /** Secretária de cada um: onde fica sentado (seat) e para onde olha (o ecrã). */
 export const DESKS: Record<Agent, { seat: Vec; screen: Vec }> = {
   muse: { seat: { x: -6.3, z: -5.25 }, screen: { x: -6.3, z: -7.05 } },
-  claude: { seat: { x: 0, z: -4.2 }, screen: { x: 0, z: -6 } },
+  claude: { seat: { x: 0, z: -5.0 }, screen: { x: 0, z: -6.8 } },
   gemini: { seat: { x: 6.25, z: -4.95 }, screen: { x: 6.25, z: -6.75 } },
 }
 
@@ -101,6 +101,65 @@ export const MUSE_PLANTS: readonly PlantSpec[] = [
 ]
 
 /**
+ * Planta de precisão do estúdio de produção do Claude ("Estúdio de produção"):
+ * Identidade Nórdico-Editorial artesanal: carvalho mel, verde pinho profundo, pedra calcária, argila terracota e bronze escovado.
+ * - Zona 1 (Centro-Norte): secretária de produção em carvalho mel, ecrã principal 27" + monitor vertical de código/provas em braço duplo de bronze, monitores de estúdio, mesa digitalizadora, cadeira em pinho/carvalho e painel acústico ripado com provas emolduradas
+ * - Zona 2 (Oeste): estante de arquivo/amostras de produção + bancada de provas e revisão editorial em pedra calcária
+ * - Zona 3 (Este): recanto criativo com daybed em lã verde-pinho, mesa lateral canelada em pedra calcária e candeeiro de pé em bronze
+ * - Zona 4 (Nordeste / Sudoeste): estação de café de filtro / pour-over com prateleiras flutuantes + consola baixa de entrada com cestos tecidos e apontamentos botânicos
+ * Partilhada entre 3D, 2D e testes para garantir zero colisões e eixo central livre desde a porta (0, -1).
+ */
+export const CLAUDE_STUDIO = {
+  wallH: 2.08,
+  palette: {
+    floor: '#efe7dc',
+    oak: '#cfa678',
+    oakDark: '#8c6745',
+    pine: '#25433a',
+    pineLight: '#3d6357',
+    limestone: '#f3eee5',
+    clay: '#c46d4e',
+    bronze: '#b58958',
+    slate: '#22272a',
+    linen: '#e8dfd0',
+    amberGlow: '#ffd9a0',
+  },
+  acousticWall: { x: 0.0, z: -7.9, w: 3.2, d: 0.08 } as BoxZone,
+  craftShelf: { x: -2.85, z: -7.56, w: 1.85, d: 0.52 } as BoxZone,
+  teaBar: { x: 2.8, z: -7.56, w: 1.8, d: 0.54 } as BoxZone,
+  shelves: { x: 2.8, z: -7.78, w: 1.45, d: 0.24 } as BoxZone,
+  deskMain: { x: 0.0, z: -6.35, w: 2.5, d: 0.9 } as BoxZone,
+  proofTable: { x: -3.38, z: -4.25, w: 0.84, d: 2.2 } as BoxZone,
+  daybed: { x: 3.3, z: -3.85, w: 0.92, d: 2.2 } as BoxZone,
+  sideTable: { x: 2.04, z: -3.85, w: 0.62, d: 0.62 } as BoxZone,
+  entryConsole: { x: -2.65, z: -1.56, w: 1.65, d: 0.46 } as BoxZone,
+  monitors: [
+    { id: 'claude-display-main', x: -0.2, z: -6.58, w: 0.92, h: 0.52, rotY: 0.06 },
+    { id: 'claude-display-portrait', x: 0.58, z: -6.54, w: 0.36, h: 0.56, rotY: -0.24 },
+  ] as readonly MonitorSpec[],
+  lamps: {
+    floor: { x: 3.4, z: -2.25 } as Vec,
+    desk: { x: -0.96, z: -6.56 } as Vec,
+  },
+} as const
+
+export const CLAUDE_RUGS: readonly RugSpec[] = [
+  { id: 'claude-work', x: 0.0, z: -5.65, w: 3.2, d: 2.7, base: '#ebe3d5', accent: '#25433a', trim: '#8c6745', pattern: 'atelier-grid' },
+  { id: 'claude-lounge', x: 2.75, z: -3.85, w: 2.1, d: 2.8, base: '#efe6d8', accent: '#c46d4e', trim: '#3d6357', pattern: 'clay-weave' },
+]
+
+export const CLAUDE_PLANTS: readonly PlantSpec[] = [
+  { id: 'claude-ficus', x: -3.4, z: -6.45, kind: 'tall', pot: '#c46d4e' },
+  { id: 'claude-olive', x: 3.42, z: -6.3, kind: 'tall', pot: '#25433a' },
+  { id: 'claude-fern', x: 3.35, z: -1.58, kind: 'bush', pot: '#e8dfd0' },
+]
+
+export const CLAUDE_ART: readonly ArtSpec[] = [
+  { id: 'claude-proof-1', x: -0.72, z: -7.84, w: 0.96, h: 0.72, motif: 'atelier-arch', frame: '#b58958' },
+  { id: 'claude-proof-2', x: 0.72, z: -7.84, w: 0.96, h: 0.72, motif: 'botanical-grid', frame: '#b58958' },
+]
+
+/**
  * Planta reestruturada do escritório do Gemini ("Ateliê de pesquisa"):
  * - Zona 1 (Noroeste): secretária em L em nogueira quente + painel acústico ripado + cadeira índigo/nogueira
  * - Zona 2 (Nordeste): aparador biblioteca/chá/vinil + prateleiras flutuantes + árvore oliveira
@@ -134,7 +193,7 @@ export const GEMINI_STUDIO = {
   entryBench: { x: 4.65, z: -2.75, w: 0.56, d: 1.85 } as BoxZone,
 } as const
 
-export type RugSpec = { id: string; x: number; z: number; w: number; d: number; base: string; accent: string; trim: string; pattern: 'observatory' | 'terracotta-arch' | 'executive' | 'lisbon-line' }
+export type RugSpec = { id: string; x: number; z: number; w: number; d: number; base: string; accent: string; trim: string; pattern: 'observatory' | 'terracotta-arch' | 'executive' | 'lisbon-line' | 'atelier-grid' | 'clay-weave' }
 export const GEMINI_RUGS: readonly RugSpec[] = [
   { id: 'gemini', x: 6.3, z: -5.3, w: 4.1, d: 3.9, base: '#e8dfd0', accent: '#587462', trim: '#384775', pattern: 'observatory' },
   { id: 'gemini-lounge', x: 10.25, z: -3.55, w: 2.75, d: 3.25, base: '#efe5d6', accent: '#c86f4c', trim: '#d9a452', pattern: 'terracotta-arch' },
@@ -147,7 +206,7 @@ export const GEMINI_PLANTS: readonly PlantSpec[] = [
   { id: 'gemini-monstera', x: 5.55, z: -1.75, kind: 'bush', pot: '#c57a54' },
 ]
 
-export type ArtSpec = { id: string; x: number; z: number; w: number; h: number; motif: 'celestial' | 'sunset'; frame: string }
+export type ArtSpec = { id: string; x: number; z: number; w: number; h: number; motif: 'celestial' | 'sunset' | 'atelier-arch' | 'botanical-grid'; frame: string }
 export const GEMINI_ART: readonly ArtSpec[] = [
   { id: 'gemini-1', x: 6.25, z: -7.86, w: 1.55, h: 1.05, motif: 'celestial', frame: '#7d5639' },
   { id: 'gemini-2', x: 9.2, z: -7.9, w: 1.22, h: 1.02, motif: 'sunset', frame: '#7d5639' },

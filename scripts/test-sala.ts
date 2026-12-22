@@ -8,7 +8,7 @@ import {
   hasActiveTask, shownPresence, SHORT_TASKS, STATE_TTL_MIN, tokenProblem, agentPostSchema, meetingFor, isMeetingSlot, type AgentPost,
 } from '../lib/team'
 import { AGENTS, type Presence, type State } from '../lib/team-shared'
-import { DESKS, GEMINI_ART, GEMINI_FLOOR_LAMP, GEMINI_PLANTS, GEMINI_RUGS, GEMINI_STUDIO, MUSE_PLANTS, MUSE_RUGS, MUSE_STUDIO, ROOMS, pathBetween, roomOf, targetFor, daylight, type BoxZone } from '../app/admin/office/layout-map'
+import { CLAUDE_ART, CLAUDE_PLANTS, CLAUDE_RUGS, CLAUDE_STUDIO, DESKS, GEMINI_ART, GEMINI_FLOOR_LAMP, GEMINI_PLANTS, GEMINI_RUGS, GEMINI_STUDIO, MUSE_PLANTS, MUSE_RUGS, MUSE_STUDIO, ROOMS, pathBetween, roomOf, targetFor, daylight, type BoxZone } from '../app/admin/office/layout-map'
 import { placeFor, routeBetween, smoothPath } from '../app/admin/office/3d/places'
 
 let n = 0
@@ -324,7 +324,7 @@ t('escritório reestruturado do Gemini: zonas dentro da sala, sem colisões e ca
   assert.equal(roomOf(GEMINI_FLOOR_LAMP), 'gemini', 'candeeiro fora da sala')
 })
 
-t('3D: o Gemini chega à cadeira nova e sai dela sem atravessar os móveis; as distâncias do Claude não mudam', () => {
+t('3D: o Gemini chega à cadeira nova e sai dela sem atravessar os móveis', () => {
   const s = GEMINI_STUDIO
   const furniture = { deskMain: s.deskMain, deskWing: s.deskWing, credenza: s.credenza, loungeChair: s.loungeChair, ottoman: s.ottoman, sideTable: s.sideTable, entryBench: s.entryBench }
   const desk = placeFor('gemini', 'a_trabalhar')
@@ -338,8 +338,6 @@ t('3D: o Gemini chega à cadeira nova e sai dela sem atravessar os móveis; as d
       }
     }
   }
-  const claude = placeFor('claude', 'a_trabalhar')
-  assert.deepEqual([claude.seat.z, claude.scoot!.z, claude.stand.z].map((z) => +z.toFixed(2)), [-4.3, -4.65, -4.78])
 })
 
 t('escritório de sonho do Muse: zonas ao centímetro, sem colisões, inventário completo e caminho livre', () => {
@@ -469,6 +467,119 @@ t('3D: o Muse chega à cadeira preta e sai dela sem atravessar os móveis (>= 15
           assert.ok(
             Math.abs(p.x - b.x) > b.w / 2 + 0.15 || Math.abs(p.z - b.z) > b.d / 2 + 0.15,
             `trajeto do Muse passa demasiado perto de ${name} em (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`,
+          )
+        }
+      }
+    }
+  }
+})
+
+t('estúdio de produção do Claude: 4 zonas, sem colisões, ergonomia e caminho livre desde a porta', () => {
+  const c = ROOMS.claude
+  const s = CLAUDE_STUDIO
+  assert.equal(c.sub, 'Estúdio de produção')
+
+  const boxInClaude = (name: string, b: BoxZone) => {
+    assert.ok(
+      b.x - b.w / 2 >= c.x0 - 1e-6 && b.x + b.w / 2 <= c.x1 + 1e-6 && b.z - b.d / 2 >= c.z0 - 1e-6 && b.z + b.d / 2 <= c.z1 + 1e-6,
+      `peça fora do estúdio do Claude: ${name}`,
+    )
+  }
+  const boxes: [string, BoxZone][] = [
+    ['acousticWall', s.acousticWall],
+    ['craftShelf', s.craftShelf],
+    ['teaBar', s.teaBar],
+    ['deskMain', s.deskMain],
+    ['proofTable', s.proofTable],
+    ['daybed', s.daybed],
+    ['sideTable', s.sideTable],
+    ['entryConsole', s.entryConsole],
+  ]
+  for (const [name, b] of boxes) boxInClaude(name, b)
+
+  const overlaps = (a: BoxZone, b: BoxZone) =>
+    Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.z - b.z) < (a.d + b.d) / 2
+
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      assert.equal(overlaps(boxes[i][1], boxes[j][1]), false, `colisão no estúdio do Claude entre ${boxes[i][0]} e ${boxes[j][0]}`)
+    }
+  }
+
+  // Espaço confortável entre daybed e mesa lateral
+  const daybedToTable = (s.daybed.x - s.daybed.w / 2) - (s.sideTable.x + s.sideTable.w / 2)
+  assert.ok(daybedToTable >= 0.42 && daybedToTable <= 0.65, `espaço entre daybed e mesa lateral fora do ideal: ${daybedToTable.toFixed(2)} m`)
+
+  // 2 monitores (principal + vertical) dentro da secretária sem sobreposição
+  assert.equal(s.monitors.length, 2, 'Claude deve ter 2 monitores (principal + vertical)')
+  const [monMain, monVert] = s.monitors
+  assert.ok(monMain.w > monMain.h, 'monitor principal do Claude deve ser horizontal')
+  assert.ok(monVert.h > monVert.w, 'monitor secundário do Claude deve ser vertical')
+  for (const mon of s.monitors) {
+    assert.ok(
+      mon.x - mon.w / 2 >= s.deskMain.x - s.deskMain.w / 2 && mon.x + mon.w / 2 <= s.deskMain.x + s.deskMain.w / 2,
+      `monitor ${mon.id} sai fora da secretária do Claude`,
+    )
+    assert.ok(
+      mon.z >= s.deskMain.z - s.deskMain.d / 2 && mon.z <= s.deskMain.z + s.deskMain.d / 2,
+      `monitor ${mon.id} fora da profundidade da secretária`,
+    )
+  }
+  assert.ok(monVert.x - monMain.x >= (monMain.w + monVert.w) / 2, 'os 2 monitores do Claude não podem sobrepor-se')
+
+  // Tapetes sem sobreposição, >= 3 plantas, >= 2 obras e candeeiros dentro da sala
+  assert.equal(CLAUDE_RUGS.length, 2)
+  for (const r of CLAUDE_RUGS) boxInClaude(r.id, r)
+  assert.equal(overlaps(CLAUDE_RUGS[0], CLAUDE_RUGS[1]), false, 'tapetes do Claude não devem sobrepor-se')
+  assert.ok(CLAUDE_PLANTS.length >= 3, 'pelo menos 3 plantas no estúdio do Claude')
+  for (const p of CLAUDE_PLANTS) assert.equal(roomOf(p), 'claude', `planta fora da sala: ${p.id}`)
+  assert.ok(CLAUDE_ART.length >= 2)
+  for (const a of CLAUDE_ART) assert.equal(roomOf(a), 'claude', `obra fora da sala: ${a.id}`)
+  assert.equal(roomOf(s.lamps.floor), 'claude', 'candeeiro de pé fora da sala')
+  assert.equal(roomOf(s.lamps.desk), 'claude', 'candeeiro de secretária fora da sala')
+
+  // Ergonomia da secretária e linha reta livre desde a porta (0, -1)
+  const { seat, screen } = DESKS.claude
+  assert.equal(roomOf(seat), 'claude')
+  assert.equal(roomOf(screen), 'claude')
+  const seatDist = Math.hypot(screen.x - seat.x, screen.z - seat.z)
+  assert.ok(seatDist >= 1.5 && seatDist <= 2.1, `distância seat-screen do Claude fora do esperado: ${seatDist}`)
+
+  const obstacles: [string, BoxZone][] = [
+    ['craftShelf', s.craftShelf],
+    ['teaBar', s.teaBar],
+    ['deskMain', s.deskMain],
+    ['proofTable', s.proofTable],
+    ['daybed', s.daybed],
+    ['sideTable', s.sideTable],
+    ['entryConsole', s.entryConsole],
+  ]
+  for (let i = 0; i <= 20; i++) {
+    const f = i / 20
+    const px = c.door.x + (seat.x - c.door.x) * f
+    const pz = c.door.z + (seat.z - c.door.z) * f
+    for (const [name, b] of obstacles) {
+      const inside = Math.abs(px - b.x) < b.w / 2 && Math.abs(pz - b.z) < b.d / 2
+      assert.equal(inside, false, `caminho da porta para a cadeira do Claude atravessa ${name} em (${px.toFixed(2)}, ${pz.toFixed(2)})`)
+    }
+  }
+})
+
+t('3D: o Claude chega à cadeira de estúdio e sai dela sem atravessar os móveis (>= 15 cm de folga)', () => {
+  const s = CLAUDE_STUDIO
+  const furniture = { craftShelf: s.craftShelf, teaBar: s.teaBar, deskMain: s.deskMain, proofTable: s.proofTable, daybed: s.daybed, sideTable: s.sideTable, entryConsole: s.entryConsole }
+  const desk = placeFor('claude', 'a_trabalhar')
+  assert.deepEqual([desk.seat.z, desk.scoot!.z, desk.stand.z].map((z) => +z.toFixed(2)), [-5.1, -5.45, -5.58])
+  const deskFrontZ = s.deskMain.z + s.deskMain.d / 2
+  const reach = desk.scoot!.z - deskFrontZ
+  assert.ok(reach >= 0.35 && reach <= 0.5, `alcance sentado à secretária do Claude fora do ideal: ${reach.toFixed(2)} m`)
+  for (const other of [placeFor('claude', 'parado'), placeFor('claude', 'em_reuniao')]) {
+    for (const [from, to] of [[other, desk], [desk, other]]) {
+      for (const p of smoothPath(routeBetween(from.stand, from, to)).p) {
+        for (const [name, b] of Object.entries(furniture)) {
+          assert.ok(
+            Math.abs(p.x - b.x) > b.w / 2 + 0.15 || Math.abs(p.z - b.z) > b.d / 2 + 0.15,
+            `trajeto do Claude passa demasiado perto de ${name} em (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`,
           )
         }
       }
