@@ -11,8 +11,8 @@ create schema shop;
 grant usage on schema shop to service_role, anon;
 -- como no Supabase: por omissão a service role recebe tudo nas tabelas novas
 alter default privileges in schema shop grant all on tables to service_role;
-\i supabase/migrations/20261223_gemini_calls.sql
-\i supabase/migrations/20261224_gemini_presence.sql
+\ir ../supabase/migrations/20261223_gemini_calls.sql
+\ir ../supabase/migrations/20261224_gemini_presence.sql
 
 create or replace function pg_temp.check_that(label text, ok boolean) returns void language plpgsql as $$
 begin

@@ -1,0 +1,39 @@
+import { NextResponse, after } from 'next/server'
+import { mayCallByToken } from '@/lib/gemini'
+import { addTask, listTasks, runQueue } from '@/lib/gemini-producao'
+import { agentFromRequest } from '@/lib/team'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+export const maxDuration = 300
+
+/** Lista de tarefas. Muse e Claude (para o Claude saber o que foi feito enquanto esteve sem uso). */
+export async function GET(req: Request) {
+  const agent = agentFromRequest(req)
+  if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
+  if (agent === 'gemini') return NextResponse.json({ error: 'O Gemini não lê a fila por token.' }, { status: 403 })
+  try {
+    return NextResponse.json({ tarefas: await listTasks() })
+  } catch {
+    console.error('gemini tarefas GET')
+    return NextResponse.json({ error: 'Não consegui ler a fila.' }, { status: 500 })
+  }
+}
+
+/** Mete na fila uma tarefa já aprovada pelo Muse. Só com o token dele. Repetir o mesmo pedido devolve a mesma tarefa. */
+export async function POST(req: Request) {
+  const agent = agentFromRequest(req)
+  if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
+  if (!mayCallByToken(agent)) return NextResponse.json({ error: 'Só o Muse ou o António metem tarefas.' }, { status: 403 })
+  const json = await req.json().catch(() => null)
+  if (!json) return NextResponse.json({ error: 'Corpo JSON inválido.' }, { status: 400 })
+  try {
+    const r = await addTask(json, 'muse')
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status })
+    if (!r.repetida) after(() => runQueue())
+    return NextResponse.json({ id: r.id, id_tarefa: r.key, estado: r.state, repetida: r.repetida }, { status: r.repetida ? 200 : 201 })
+  } catch {
+    console.error('gemini tarefas POST')
+    return NextResponse.json({ error: 'Não consegui gravar a tarefa.' }, { status: 500 })
+  }
+}

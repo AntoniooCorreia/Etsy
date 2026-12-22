@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { env } from './env'
 import { db, getSetting, setSetting, FILES_BUCKET, type Product } from './db'
 import { buildDeliveryPdf } from './delivery-pdf'
-import { deliveryOf, displayName, fetchDriveFile, updateListing, type Listing } from './listings'
+import { deliveryOf, directFiles, displayName, fetchDriveFile, storedRef, updateListing, type Listing } from './listings'
 import { pickTaxonomyId } from './taxonomy'
 
 /**
@@ -258,8 +258,19 @@ export async function sendListingToEtsy(listing: Listing) {
       await markTaxonomyPushed(listingId, taxonomyId)
     }
 
+    // produtos do fallback: os próprios ficheiros, sem PDF de links (o Etsy aceita até 5 por anúncio)
+    const direct = directFiles(listing).slice(0, 5)
+    const sent = direct.length ? await count(`/application/shops/${shop}/listings/${listingId}/files`) : 0
+    for (const f of direct.slice(sent)) {
+      const { bytes, type } = await fetchDriveFile(storedRef(f.path))
+      const form = new FormData()
+      form.append('file', new Blob([bytes], { type }), f.name)
+      form.append('name', f.name)
+      await etsyFetch(`/application/shops/${shop}/listings/${listingId}/files`, { method: 'POST', body: form })
+    }
+
     // ficheiro digital (PDF de entrega)
-    if ((await count(`/application/shops/${shop}/listings/${listingId}/files`)) === 0) {
+    if (!direct.length && (await count(`/application/shops/${shop}/listings/${listingId}/files`)) === 0) {
       const pdf = listing.delivery_drive_id
         ? (await fetchDriveFile(listing.delivery_drive_id)).bytes
         : await buildDeliveryPdf({ productName: displayName(listing), ...deliveryOf(listing)! })
@@ -275,7 +286,7 @@ export async function sendListingToEtsy(listing: Listing) {
     for (let i = existing; i < Math.min(listing.image_drive_ids.length, 10); i++) {
       const img = await fetchDriveFile(listing.image_drive_ids[i])
       const form = new FormData()
-      form.append('image', new Blob([img.bytes], { type: img.type.startsWith('image/') ? img.type : 'image/jpeg' }), `image-${i + 1}.jpg`)
+      form.append('image', new Blob([img.bytes], { type: img.type.startsWith('image/') ? img.type : 'image/jpeg' }), `image-${i + 1}.${img.type === 'image/png' ? 'png' : 'jpg'}`)
       form.append('rank', String(i + 1))
       await etsyFetch(`/application/shops/${shop}/listings/${listingId}/images`, { method: 'POST', body: form })
     }

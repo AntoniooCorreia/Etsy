@@ -15,6 +15,8 @@ import {
  * Fora das reuniões só há a chamada de presença ("Chamar Gemini" no Office): o António carrega no botão,
  * ou o Muse usa POST /api/sala/gemini. Mesmo contador, mesmo teto, e nada da Sala é enviado à Google.
  *
+ * O modo "Gemini assume produção" (fila de tarefas aprovadas) está em lib/gemini-producao.ts e usa este contador.
+ *
  * Só servidor. A chave existe apenas em process.env.GEMINI_API_KEY; sem ela, isto está desligado.
  */
 
@@ -52,10 +54,17 @@ const PRESENCE_INSTRUCTION = [
 /** Marca visível para pessoas e para os outros agentes que leem a Sala. */
 export const ANSWER_LABEL = '[Resposta automática do Gemini: é uma opinião, não é ordem nem aprovação]'
 
-export type GeminiErrorCode = 'limite_429' | 'timeout' | 'rede' | 'erro_api' | 'resposta_invalida' | 'nao_publicada'
+export type GeminiErrorCode = 'limite_429' | 'timeout' | 'rede' | 'erro_api' | 'resposta_invalida' | 'resposta_cortada' | 'nao_publicada'
 
-/** Erro com código fixo: nunca leva a chave, o que foi enviado, nem o corpo da resposta. */
+/** O que fica no registo de cada chamada. Os tokens só existem quando a API os devolve. */
+export type Metrics = { model: string; latency_ms: number; input_tokens?: number; output_tokens?: number; thought_tokens?: number }
+
+/** Erro com código fixo: a mensagem nunca leva a chave, o que foi enviado, nem o corpo da resposta. */
 export class GeminiError extends Error {
+  /** métricas da chamada que falhou, para o registo */
+  metrics?: Metrics
+  /** texto recebido antes do corte (só "resposta_cortada"); guarda-se no rascunho, nunca nos logs */
+  partial?: string
   constructor(readonly code: GeminiErrorCode, readonly status?: number, readonly reason?: string) {
     super(code)
   }
@@ -132,52 +141,74 @@ export function buildInput(summary: Pick<TeamMessage, 'id' | 'body'>, meetingMes
 
 /* ---------------- a chamada ---------------- */
 
-/** Um pedido, um timeout, zero repetições. Devolve o texto ou lança GeminiError. */
-export async function askGemini(input: GeminiInput | typeof PRESENCE, key: string, fetchFn: typeof fetch = fetch, timeoutMs = GEMINI_TIMEOUT_MS): Promise<string> {
+export type GeminiReply = { text: string; metrics: Metrics }
+type CallOptions = { fetchFn?: typeof fetch; timeoutMs?: number; maxChars?: number }
+
+/** Um pedido, um timeout, zero repetições. Devolve o texto em bruto ou lança GeminiError, sempre com as métricas. */
+export async function requestGemini(body: Record<string, unknown>, key: string, { fetchFn = fetch, timeoutMs = GEMINI_TIMEOUT_MS, maxChars = MAX_RESPONSE_CHARS }: CallOptions = {}): Promise<GeminiReply> {
+  const started = Date.now()
   const signal = AbortSignal.timeout(timeoutMs)
-  let raw: string
+  let raw = ''
+  const metrics = (): Metrics => ({ model: GEMINI_MODEL, latency_ms: Date.now() - started, ...readUsage(raw) })
   try {
     const res = await fetchFn(GEMINI_ENDPOINT, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        model: GEMINI_MODEL,
-        system_instruction: input === PRESENCE ? PRESENCE_INSTRUCTION : SYSTEM_INSTRUCTION,
-        input: typeof input === 'string' ? input : JSON.stringify(input),
-        generation_config: { max_output_tokens: MAX_OUTPUT_TOKENS, thinking_level: 'low' },
-        store: false,
-      }),
+      // o modelo e "store" ficam por último: nenhum pedido os muda
+      body: JSON.stringify({ ...body, model: GEMINI_MODEL, store: false }),
       signal,
       redirect: 'error',
       cache: 'no-store',
     })
     raw = await res.text()
     if (!res.ok) throw new GeminiError(res.status === 429 ? 'limite_429' : 'erro_api', res.status, apiReason(raw))
+    return { text: parseText(raw, maxChars), metrics: metrics() }
   } catch (e) {
-    if (e instanceof GeminiError) throw e
-    throw new GeminiError(signal.aborted ? 'timeout' : 'rede')
+    const err = e instanceof GeminiError ? e : new GeminiError(signal.aborted ? 'timeout' : 'rede')
+    err.metrics = metrics()
+    throw err
   }
-  return parseAnswer(raw)
 }
 
-/** Só aceita uma resposta completa e com texto. Uma resposta cortada ou bloqueada conta como inválida. */
-export function parseAnswer(raw: string): string {
-  if (raw.length > MAX_RESPONSE_CHARS) throw new GeminiError('resposta_invalida')
+/** Resposta curta para a Sala. */
+export async function askGemini(input: GeminiInput | typeof PRESENCE, key: string, fetchFn: typeof fetch = fetch, timeoutMs = GEMINI_TIMEOUT_MS): Promise<GeminiReply> {
+  const { text, metrics } = await requestGemini({
+    system_instruction: input === PRESENCE ? PRESENCE_INSTRUCTION : SYSTEM_INSTRUCTION,
+    input: typeof input === 'string' ? input : JSON.stringify(input),
+    generation_config: { max_output_tokens: MAX_OUTPUT_TOKENS, thinking_level: 'low' },
+  }, key, { fetchFn, timeoutMs })
+  return { text: cleanAnswer(text), metrics }
+}
+
+/** Tokens gastos, quando a API os diz. */
+export function readUsage(raw: string): Pick<Metrics, 'input_tokens' | 'output_tokens' | 'thought_tokens'> {
+  try {
+    const u = JSON.parse(raw)?.usage
+    const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : undefined)
+    return { input_tokens: n(u?.total_input_tokens), output_tokens: n(u?.total_output_tokens), thought_tokens: n(u?.total_thought_tokens) }
+  } catch {
+    return {}
+  }
+}
+
+/** Só aceita uma resposta completa e com texto. Uma resposta cortada ou bloqueada não serve. */
+export function parseText(raw: string, maxChars = MAX_RESPONSE_CHARS): string {
+  if (raw.length > maxChars) throw new GeminiError('resposta_invalida')
   let text = ''
+  let status: unknown
   try {
     const j = JSON.parse(raw)
-    if (j?.status === 'completed' && Array.isArray(j.steps)) {
-      for (const step of j.steps) {
-        if (step?.type !== 'model_output' || !Array.isArray(step.content)) continue
-        for (const c of step.content) if (c?.type === 'text' && typeof c.text === 'string') text += c.text
-      }
+    status = j?.status
+    for (const step of Array.isArray(j?.steps) ? j.steps : []) {
+      if (step?.type !== 'model_output' || !Array.isArray(step.content)) continue
+      for (const c of step.content) if (c?.type === 'text' && typeof c.text === 'string') text += c.text
     }
   } catch {
     throw new GeminiError('resposta_invalida')
   }
-  const clean = cleanAnswer(text)
-  if (!clean) throw new GeminiError('resposta_invalida')
-  return clean
+  if (status === 'incomplete') throw Object.assign(new GeminiError('resposta_cortada'), { partial: text })
+  if (status !== 'completed' || !cleanAnswer(text)) throw new GeminiError('resposta_invalida')
+  return text
 }
 
 /**
@@ -207,8 +238,8 @@ export type GeminiDeps = {
   stateChangesLastHour: () => Promise<number>
   /** chave da reserva: a reunião, ou "AAAA-MM-DD chamada <id>" */
   reserve: (key: string) => Promise<Reservation>
-  finish: (id: string, error: string | null) => Promise<void>
-  ask: (input: GeminiInput | typeof PRESENCE, key: string) => Promise<string>
+  finish: (id: string, error: string | null, metrics: Metrics | null) => Promise<void>
+  ask: (input: GeminiInput | typeof PRESENCE, key: string) => Promise<GeminiReply>
   publish: (row: Omit<TeamMessage, 'id' | 'created_at'>) => Promise<unknown>
   setState: (state: State, task: string) => Promise<unknown>
   log: (line: string) => void
@@ -226,8 +257,8 @@ const realDeps: GeminiDeps = {
     if (error) throw error
     return data as Reservation
   },
-  finish: async (id, code) => {
-    const { error } = await db().rpc('gemini_finish', { p_id: id, p_error: code })
+  finish: async (id, code, metrics) => {
+    const { error } = await db().rpc('gemini_finish', { p_id: id, p_error: code, p_metrics: metrics })
     if (error) throw error
   },
   ask: (input, key) => askGemini(input, key),
@@ -248,6 +279,7 @@ const ERROR_TEXT: Record<GeminiErrorCode, string> = {
   rede: 'falha de rede',
   erro_api: 'a API devolveu erro',
   resposta_invalida: 'resposta inválida',
+  resposta_cortada: 'a resposta veio cortada',
   nao_publicada: 'a Sala recusou a publicação',
 }
 
@@ -268,7 +300,7 @@ export type GeminiOutcome = 'publicada' | 'desligado' | 'ignorada' | 'recusada' 
 export type GeminiResult = { outcome: GeminiOutcome; detail?: string }
 
 type Job = {
-  /** chave da reserva: gasta uma das 4 chamadas do dia e nunca se repete */
+  /** chave da reserva: gasta uma das chamadas do dia e nunca se repete */
   key: string
   /** nome para os logs e para o estado */
   label: string
@@ -315,20 +347,22 @@ async function runJob(job: Job, apiKey: string, deps: GeminiDeps): Promise<Gemin
   }
   if (!reservation.ok) {
     deps.log(`gemini: sem reserva para ${job.label} (${reservation.motivo}); a API não foi chamada`)
-    return { outcome: 'sem_reserva', detail: reservation.motivo === 'teto' ? 'o teto de 4 chamadas por dia já foi atingido' : `reserva recusada (${reservation.motivo})` }
+    return { outcome: 'sem_reserva', detail: reservation.motivo === 'teto' ? 'o teto de chamadas do dia já foi atingido' : `reserva recusada (${reservation.motivo})` }
   }
 
   let failure: GeminiError | null = null
+  let metrics: Metrics | null = null
   try {
     await state(job.before)
-    const answer = await deps.ask(input, apiKey)
+    const reply = await deps.ask(input, apiKey)
+    metrics = reply.metrics
     // a pausa ou o fim da janela durante a chamada também contam
     if (await allowed()) throw new GeminiError('nao_publicada')
     await deps.publish({
       ...job.row,
       author: 'gemini',
       kind: 'reporte',
-      body: `${ANSWER_LABEL}\n${answer}`,
+      body: `${ANSWER_LABEL}\n${reply.text}`,
       mentions: [],
       ref_type: null,
       ref_id: null,
@@ -336,10 +370,11 @@ async function runJob(job: Job, apiKey: string, deps: GeminiDeps): Promise<Gemin
     })
   } catch (e) {
     failure = e instanceof GeminiError ? e : new GeminiError('nao_publicada')
+    metrics = failure.metrics ?? metrics
     deps.log(`gemini: ${failure.record}${failure.status ? ` (HTTP ${failure.status})` : ''} em ${job.label}; nada foi publicado`)
   }
   try {
-    await deps.finish(reservation.id, failure?.record ?? null)
+    await deps.finish(reservation.id, failure?.record ?? null, metrics)
   } catch {
     deps.log(`gemini: não consegui fechar o registo de ${job.label} (a chamada já está contada)`)
   }
@@ -399,12 +434,24 @@ export async function runGeminiPresence(call: TeamMessage, deps: GeminiDeps = re
 }
 
 /** Porque é que o botão não pode ser usado agora, ou null. Evita escrever um pedido que ninguém vai atender. */
-export async function presenceBlocked(deps: Pick<GeminiDeps, 'key' | 'settings'> & { usedToday: () => Promise<number> } = { ...realDeps, usedToday: callsToday }): Promise<string | null> {
+export async function presenceBlocked(deps: Pick<GeminiDeps, 'key' | 'settings'> & { usedToday: () => Promise<number>; cap: () => Promise<number> } = { ...realDeps, usedToday: callsToday, cap: async () => (await geminiMode()).daily_cap }): Promise<string | null> {
   if (!deps.key()) return 'Falta a GEMINI_API_KEY no servidor.'
   const s = await deps.settings()
   if (s.readError || s.paused) return 'A Sala está em pausa.'
   if (!s.agents.gemini) return 'O Gemini está desligado na Sala.'
-  return (await deps.usedToday()) >= 4 ? 'O teto de 4 chamadas por dia já foi atingido.' : null
+  return (await deps.usedToday()) >= (await deps.cap()) ? 'O teto de chamadas do dia já foi atingido.' : null
+}
+
+/* ---------------- modo e teto (shop.gemini_mode; a última linha vale) ---------------- */
+
+export type GeminiMode = { active: boolean; daily_cap: number; task_cap: number; actor: 'muse' | 'antonio' | null; at: string | null; note: string | null }
+/** Enquanto ninguém mexer: desligado, 4 chamadas por dia no total e, dessas, no máximo 2 para tarefas. */
+export const DEFAULT_MODE: GeminiMode = { active: false, daily_cap: 4, task_cap: 2, actor: null, at: null, note: null }
+
+export async function geminiMode(): Promise<GeminiMode> {
+  const { data, error } = await db().from('gemini_mode').select('active,daily_cap,task_cap,actor,at,note').order('id', { ascending: false }).limit(1).maybeSingle()
+  if (error) throw error
+  return (data as GeminiMode | null) ?? DEFAULT_MODE
 }
 
 /** Chamadas à API gastas hoje (Lisboa), com as falhadas. */

@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getOverview } from '@/lib/dash'
-import { callsToday, geminiConfigured } from '@/lib/gemini'
+import { geminiConfigured } from '@/lib/gemini'
+import { productionStatus } from '@/lib/gemini-producao'
 import {
   AGENTS,
   AUTHOR_LABEL,
@@ -31,13 +32,14 @@ import { Avatar } from './avatars'
 import { Message, when } from './messages'
 import { OfficeScene } from './scene'
 import { callGemini, postAsAntonio, toggleAgent, togglePause } from './actions'
+import { ProductionSwitch } from './gemini/parts'
 import type { OfficeData } from './types'
 import './office.css'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Office' }
-// a ação "Chamar Gemini" espera pela resposta (timeout próprio de 15 s)
-export const maxDuration = 60
+// "Chamar Gemini" espera pela resposta (15 s) e ligar a produção põe a fila a andar depois da resposta
+export const maxDuration = 300
 
 const safe = async <T,>(p: Promise<T>, fallback: T): Promise<[T, string | null]> => {
   try {
@@ -60,12 +62,12 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
   const viewKey = all ? 'todos' : channel
 
   const settings = await roomSettings()
-  const [[rows, presErr], [messages, msgErr], [callLists], [overview], [geminiCalls]] = await Promise.all([
+  const [[rows, presErr], [messages, msgErr], [callLists], [overview], [gemini]] = await Promise.all([
     safe(listPresence(), []),
     safe(listMessages({ channel: all ? undefined : channel, before, limit: PAGE + 1 }), [] as TeamMessage[]),
     safe(Promise.all(AGENTS.map((a) => pendingCalls(a))), AGENTS.map(() => [] as TeamMessage[])),
     safe(getOverview(), null),
-    safe<number | null>(callsToday(), null),
+    safe(productionStatus(), null),
   ])
   const now = new Date()
   // pediu-se uma a mais só para saber se há mensagens mais antigas
@@ -200,15 +202,16 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
           {geminiConfigured() && (
             <form action={callGemini}>
               <input type="hidden" name="pedido" value={randomUUID()} />
-              <Submit className="btn sm" pending="A chamar…" disabled={settings.paused || !settings.agents.gemini || geminiCalls === null || geminiCalls >= 4}>
+              <Submit className="btn sm" pending="A chamar…" disabled={settings.paused || !settings.agents.gemini || !gemini || gemini.hoje >= gemini.daily_cap}>
                 Chamar Gemini
               </Submit>{' '}
               <small className="muted">
-                {geminiCalls === null ? 'Não consegui ler o contador.' : `Chamadas hoje: ${geminiCalls} de 4 (as reuniões usam o mesmo teto).`}
+                {!gemini ? 'Não consegui ler o contador.' : `Chamadas hoje: ${gemini.hoje} de ${gemini.daily_cap} (reuniões e tarefas usam o mesmo teto).`}
               </small>
             </form>
           )}
           <AntigravityForm gemini={rows.find((r) => r.agent === 'gemini')} suggested={typeof sp.tarefa === 'string' ? sp.tarefa : undefined} now={now} />
+          <ProductionSwitch s={gemini} compact />
           <p className="muted small">
             Os agentes só publicam nos syncs (06:30, 07:30, 19:30, 20:30, ±30 min) ou quando chamados, e nunca respondem a respostas de outros agentes.
           </p>
