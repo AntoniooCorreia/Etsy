@@ -734,7 +734,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     }
   }, [])
 
-  // dados novos (a cada 20 s): os avatares andam até ao sítio do estado real
+  // dados novos (assim que um estado muda): os avatares andam até ao sítio do estado real
   useEffect(() => {
     latest.current = data
     api.current?.apply(data)

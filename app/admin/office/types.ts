@@ -20,3 +20,6 @@ export type OfficeData = {
   /** hora do servidor quando a página foi gerada (ISO) */
   now: string
 }
+
+/** A parte que chega em tempo real: estados, trabalhos e pausa da sala. */
+export type TeamLive = Pick<OfficeData, 'presence' | 'jobs' | 'tokens' | 'calls' | 'paused' | 'enabled' | 'now'>

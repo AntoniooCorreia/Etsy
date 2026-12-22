@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import { getOverview } from '@/lib/dash'
 import { getLive } from '@/lib/kpis-live'
 import { geminiConfigured } from '@/lib/gemini'
-import { listTasks, productionStatus } from '@/lib/gemini-producao'
+import { productionStatus } from '@/lib/gemini-producao'
 import { apiUsage, currentUsage } from '@/lib/usage'
 import { usageBoard } from '@/lib/usage-shared'
 import {
@@ -18,11 +18,6 @@ import {
   KIND_LABEL,
   REF_TYPES,
   listMessages,
-  listPresence,
-  listPresenceEvents,
-  pendingCalls,
-  roomSettings,
-  shownPresence,
   tokenConfigured,
   tokenProblem,
   type Agent,
@@ -38,8 +33,8 @@ import { Message, when } from './messages'
 import { KpiLive } from './kpi-live'
 import { OfficeScene } from './scene'
 import { callGemini, postAsAntonio, toggleAgent, togglePause } from './actions'
-import { ProductionSwitch, TASK_STATE } from './gemini/parts'
-import { JOBS_DAYS, buildJobs } from './jobs'
+import { ProductionSwitch } from './gemini/parts'
+import { readTeam, safe } from './team-live'
 import { UsageCard } from './usage/board'
 import type { OfficeData } from './types'
 import './office.css'
@@ -51,14 +46,6 @@ export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Office' }
 // "Chamar Gemini" espera pela resposta (15 s) e ligar a produção põe a fila a andar depois da resposta
 export const maxDuration = 300
-
-const safe = async <T,>(p: Promise<T>, fallback: T): Promise<[T, string | null]> => {
-  try {
-    return [await p, null]
-  } catch (e) {
-    return [fallback, e instanceof Error ? e.message : String(e)]
-  }
-}
 
 const PAGE = 80
 
@@ -72,17 +59,12 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
   const before = sp.antes && !Number.isNaN(Date.parse(sp.antes)) ? new Date(sp.antes).toISOString() : undefined
   const viewKey = all ? 'todos' : channel
 
-  const settings = await roomSettings()
   const now = new Date()
-  const jobsSince = new Date(now.getTime() - JOBS_DAYS * 864e5)
-  const [[rows, presErr], [messages, msgErr], [callLists, callsErr], [overview], [gemini], events, [tasks, tasksErr], [kpis, kpisErr], [usage], [api]] = await Promise.all([
-    safe(listPresence(), []),
+  const [{ team, rows, settings, presErr }, [messages, msgErr], [overview], [gemini], [kpis, kpisErr], [usage], [api]] = await Promise.all([
+    readTeam(now),
     safe(listMessages({ channel: all ? undefined : channel, before, limit: PAGE + 1 }), [] as TeamMessage[]),
-    safe(Promise.all(AGENTS.map((a) => pendingCalls(a))), AGENTS.map(() => [] as TeamMessage[])),
     safe(getOverview(), null),
     safe(productionStatus(), null),
-    Promise.all(AGENTS.map((a) => safe(listPresenceEvents(a, jobsSince), []))),
-    safe(listTasks(), []),
     safe(getLive().then((r) => r.live), null),
     safe(currentUsage(), null),
     safe(apiUsage(now), null),
@@ -95,25 +77,8 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
   // pelo painel o António não aprova nem corta: isso é do Muse
   const antonioKinds = KINDS_BY_CHANNEL[channel].filter((k) => ANTONIO_KINDS.includes(k))
 
-  const presence = AGENTS.map((a) => shownPresence(a, rows.find((r) => r.agent === a), now))
-  // fila do Gemini: tudo o que está em aberto e o que terminou nos últimos dias
-  const queue = tasks
-    .map((t) => ({ ...t, label: TASK_STATE[t.state][0] }))
-    .filter((t) => (t.state !== 'done' && t.state !== 'rejected') || Date.parse(t.finished_at ?? t.created_at) > jobsSince.getTime())
-
   const data: OfficeData = {
-    presence,
-    jobs: Object.fromEntries(
-      AGENTS.map((a, i) => [a, {
-        items: buildJobs({ shown: presence[i], presence: rows.find((r) => r.agent === a), events: events[i][0], calls: callLists[i], queue: a === 'gemini' ? queue : [], now }),
-        failed: [presErr && 'o estado atual', events[i][1] && 'o histórico', callsErr && 'as chamadas', a === 'gemini' && tasksErr && 'a fila do Gemini'].filter((x) => typeof x === 'string'),
-      }]),
-    ) as OfficeData['jobs'],
-    // o Gemini fala pela ponte do servidor (GEMINI_API_KEY); não precisa de token próprio
-    tokens: Object.fromEntries(AGENTS.map((a) => [a, tokenConfigured(a) || (a === 'gemini' && geminiConfigured())])) as Record<Agent, boolean>,
-    calls: Object.fromEntries(AGENTS.map((a, i) => [a, callLists[i].length])) as Record<Agent, number>,
-    paused: settings.paused,
-    enabled: settings.agents,
+    ...team,
     kpis: overview
       ? {
           // os mesmos números do quadro de giz; shop.sales só se o quadro não carregar
@@ -126,7 +91,6 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
         }
       : null,
     usage: usage && usageBoard(usage, api, now),
-    now: now.toISOString(),
   }
 
   return (
