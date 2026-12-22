@@ -102,10 +102,10 @@ export const STATES = ['a_trabalhar', 'a_rever', 'em_reuniao', 'parado'] as cons
 export type State = (typeof STATES)[number]
 export const STATE_LABEL: Record<State, string> = { a_trabalhar: 'A trabalhar', a_rever: 'A rever / publicar', em_reuniao: 'Em reunião', parado: 'Parado' }
 
-/** Sem tarefa ativa, um estado comunicado há mais do que isto conta como "sem sinal" (mostrado como parado). */
-export const STATE_TTL_MIN = 90
+/** Um estado comunicado há mais do que isto sem renovação conta como "sem sinal" (mostrado como parado), mesmo com tarefa escrita. Quem trabalha renova o estado no início, durante e no fim da tarefa. */
+export const STATE_TTL_MIN = 30
 
-/** Estados de trabalho: com uma tarefa escrita não expiram, até o agente comunicar outra coisa. */
+/** Estados de trabalho com tarefa escrita (hasActiveTask serve para os trabalhos/quadro, não para manter o sinal vivo). */
 const WORK_STATES: readonly State[] = ['a_trabalhar', 'a_rever']
 
 /**
@@ -141,13 +141,13 @@ export type PresenceEvent = Pick<Presence, 'agent' | 'state' | 'task' | 'set_by'
 export const externalActive = (p: Pick<Presence, 'origin' | 'expires_at'>, now: Date) =>
   p.origin === 'antigravity' && !!p.expires_at && now.getTime() <= new Date(p.expires_at).getTime()
 
-/** O que o Office mostra: o estado comunicado, ou "parado" se o agente nunca falou ou se o sinal é velho e não há tarefa ativa. */
+/** O que o Office mostra: o estado comunicado, ou "parado" se o agente nunca falou ou se o sinal tem mais de STATE_TTL_MIN sem renovação. */
 export type ShownPresence = {
   agent: Agent
   state: State
   task: string | null
   ref: string | null
-  /** 'vivo' = tarefa ativa, ou comunicado há menos de STATE_TTL_MIN; 'sem_sinal' = velho; 'nunca' = nunca comunicou */
+  /** 'vivo' = comunicado/renovado há menos de STATE_TTL_MIN; 'sem_sinal' = velho; 'nunca' = nunca comunicou */
   signal: 'vivo' | 'sem_sinal' | 'nunca'
   /** última vez que o agente comunicou (não muda enquanto a tarefa ativa mantém o estado) */
   since: string | null
@@ -155,9 +155,8 @@ export type ShownPresence = {
 
 export function shownPresence(agent: Agent, p: Presence | undefined, now: Date, ttlMin = STATE_TTL_MIN): ShownPresence {
   if (!p) return { agent, state: 'parado', task: null, ref: null, signal: 'nunca', since: null }
-  const fresh = p.expires_at
-    ? now.getTime() <= new Date(p.expires_at).getTime()
-    : hasActiveTask(p) || now.getTime() - new Date(p.updated_at).getTime() <= ttlMin * 60e3
+  const ageMs = now.getTime() - new Date(p.updated_at).getTime()
+  const fresh = ageMs <= ttlMin * 60e3 && (!p.expires_at || now.getTime() <= new Date(p.expires_at).getTime())
   return {
     agent,
     state: fresh ? p.state : 'parado',
