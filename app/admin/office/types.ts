@@ -1,4 +1,5 @@
 import type { Agent, ShownPresence } from '@/lib/team-shared'
+import type { AgentJobs } from './jobs'
 
 /** O que o servidor entrega à cena do Office (2D ou 3D). Tudo vem de dados reais. */
 export type OfficeData = {
@@ -7,6 +8,8 @@ export type OfficeData = {
   tokens: Record<Agent, boolean>
   /** chamadas por atender (menções em mensagens de profundidade 0, últimos 7 dias) */
   calls: Record<Agent, number>
+  /** trabalhos de cada agente (abrem ao clicar na frase por cima da pessoa) */
+  jobs: Record<Agent, AgentJobs>
   paused: boolean
   enabled: Record<Agent, boolean>
   /** KPIs da loja (dash_overview); null se a leitura falhar */

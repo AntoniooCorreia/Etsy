@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { db, getSetting, setSetting } from './db'
 import {
   AGENTS, CHANNELS, DECISION_KINDS, KINDS, isMeetingSlot, KINDS_BY_CHANNEL, REF_TYPES, STATES,
-  externalActive, type Agent, type Author, type Channel, type Kind, type Presence, type TeamMessage,
+  externalActive, type Agent, type Author, type Channel, type Kind, type Presence, type PresenceEvent, type TeamMessage,
 } from './team-shared'
 
 /**
@@ -397,6 +397,19 @@ export async function countPresenceChanges(agent: Agent, minutes = 60) {
     .gt('at', since)
   if (error) throw error
   return count ?? 0
+}
+
+/** Mudanças de estado de um agente desde uma data, das mais recentes para as mais antigas. */
+export async function listPresenceEvents(agent: Agent, since: Date, limit = 100): Promise<PresenceEvent[]> {
+  const { data, error } = await db()
+    .from('team_presence_events')
+    .select('id,agent,state,task,at,set_by')
+    .eq('agent', agent)
+    .gt('at', since.toISOString())
+    .order('at', { ascending: false })
+    .limit(limit)
+  if (error) throw error
+  return (data ?? []) as PresenceEvent[]
 }
 
 export async function listPresence(): Promise<Presence[]> {
