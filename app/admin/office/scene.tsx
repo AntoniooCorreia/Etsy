@@ -11,6 +11,7 @@ import { panelId, triggerLabel } from './jobs'
 import { JobsPanel } from './jobs-panel'
 import { DESKS, FLOOR, GEMINI_ART, GEMINI_FLOOR_LAMP, GEMINI_PLANTS, GEMINI_RUGS, GEMINI_STUDIO, KPI_WALL, ROOMS, USAGE_HREF, USAGE_WALL, daylight, pathBetween, targetFor, type BoxZone, type RoomId, type Vec } from './layout-map'
 import type { OfficeData } from './types'
+import { useTeamLive, type TeamLink } from './use-team-live'
 
 /** A cena 3D só é descarregada quando é mesmo usada (o three.js não entra no resto do painel). */
 const Office3D = dynamic(() => import('./office3d'), { ssr: false, loading: () => <div className="office-loading">A montar o escritório…</div> })
@@ -37,7 +38,16 @@ function autoMode(): Mode {
   return '3d'
 }
 
-export function OfficeScene({ data }: { data: OfficeData }) {
+const LINK_TEXT: Record<TeamLink, [string, string]> = {
+  a_ligar: ['A ligar…', 'A abrir a ligação em tempo real.'],
+  ao_vivo: ['Ao vivo', 'Estados lidos de segundo a segundo.'],
+  falha: ['Sem ligação ao vivo', 'A tentar de novo. Entretanto os estados atualizam de 20 em 20 s.'],
+  espera: ['Em espera', 'Sem atividade há 15 minutos: mexe na página para voltar ao tempo real. Entretanto os estados atualizam de 20 em 20 s.'],
+}
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Lisbon' })
+
+export function OfficeScene({ data: page }: { data: OfficeData }) {
+  const { data, link, at } = useTeamLive(page)
   const [mode, setMode] = useState<Mode | null>(null)
   const [quality, setQuality] = useState<Quality>('auto')
   useEffect(() => {
@@ -76,6 +86,9 @@ export function OfficeScene({ data }: { data: OfficeData }) {
               <i /> {AUTHOR_LABEL[p.agent]} · {p.signal === 'vivo' ? STATE_LABEL[p.state] : p.signal === 'nunca' ? 'sem estado' : 'sem sinal'}
             </span>
           ))}
+          <span className={`live-pill l-${link}`} title={LINK_TEXT[link][1]}>
+            <i /> {LINK_TEXT[link][0]}{link === 'ao_vivo' && at ? ` · ${clock(at)}` : ''}
+          </span>
         </div>
         {mode === '3d' && (
           <label className="quality">

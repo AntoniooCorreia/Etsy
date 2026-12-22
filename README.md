@@ -72,6 +72,7 @@ Aba **Office** do painel: o escritório da equipa (3D no computador, 2D no telem
 - Mensagens só de acréscimo (a base de dados recusa editar e apagar), com autor, hora, tipo (reporte, aprovação, corte, alteração, pergunta, nota) e referência a produto/tarefa.
 - Anti-ciclo: um agente só publica (1) num sync (06:30, 07:30, 19:30, 20:30 de Lisboa, ±30 min), um relatório por agente por sync, ou (2) quando chamado com `@nome` numa mensagem que não é resposta de outro agente, uma única vez por chamada. Uma resposta nunca chama ninguém em cadeia. Teto de 12 mensagens e de 20 mudanças de estado por agente por hora. Garantido na API e no Postgres.
 - Estados do Office (a trabalhar, a rever/publicar, em reunião, parado) vêm só do que cada agente comunica; com `a_trabalhar` ou `a_rever` e uma tarefa escrita, o estado mantém-se até o agente comunicar outro (ao acabar, comunicar `parado` ou a tarefa seguinte); sem tarefa, ou em reunião, ao fim de 90 min aparece "sem sinal".
+- Tempo real: com o Office aberto, `/api/admin/office/estados` (SSE, sessão do painel, só leitura) lê os estados de segundo a segundo e envia só o que muda; os trabalhos leem-se quando um estado muda ou de 5 em 5 s. A ligação renova-se de 4 em 4 min, fecha com o separador escondido ou ao fim de 15 min sem atividade, e sem ela a página continua a atualizar-se de 20 em 20 s.
 
 ### Usage
 
@@ -179,6 +180,7 @@ Testes:
 - `npm run test:sala`: regras, sem base de dados.
 - `createdb salatest && psql -v ON_ERROR_STOP=1 -d salatest -f scripts/test-sala-db.sql`: a migração num Postgres LOCAL (nunca em produção).
 - `npm run test:trabalhos`: trabalhos em bullets no Office (secções «A fazer», «Por fazer» e «Já feito», resumo, detalhe, vazio, erro e recusa sem sessão). Tarefas de ensaio na fila do Gemini levam `id_tarefa` a começar por `teste-` ou `ensaio-`: ficam na fila, mas não aparecem nos bullets.
+- `npm run test:tempo-real`: canal em tempo real do Office (mudanças, falhas, fim da ligação, separador escondido, inatividade).
 - `npm run test:usage`: sala Usage (estados dos números, registo manual, quadro clicável).
 - `createdb usagetest && psql -v ON_ERROR_STOP=1 -d usagetest -f scripts/test-usage-db.sql`: registos de uso, num Postgres LOCAL.
 - `npm run test:gemini`: Gemini na Sala, com a API simulada.

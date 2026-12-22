@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test:xlsx": "tsx scripts/test-xlsx.ts",
     "test:sala": "tsx scripts/test-sala.ts",
+    "test:tempo-real": "tsx scripts/test-tempo-real.tsx",
     "test:trabalhos": "tsx scripts/test-trabalhos.tsx",
     "test:usage": "tsx scripts/test-usage.tsx",
     "test:telemovel": "tsx scripts/test-telemovel.tsx",

@@ -8,6 +8,14 @@
 .chip.s-a_rever i { background: var(--p-yellow); }
 .chip.s-em_reuniao i { background: #5b7fa6; }
 .chip.s-parado i { background: var(--p-amber); }
+.live-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--p-line); color: var(--p-muted); font-variant-numeric: tabular-nums; }
+.live-pill i { width: 7px; height: 7px; border-radius: 50%; background: #a7aaa6; }
+.live-pill.l-ao_vivo { color: var(--p-ink); }
+.live-pill.l-ao_vivo i { background: var(--p-green); animation: live-pulse 1.6s ease-in-out infinite; }
+.live-pill.l-a_ligar i { background: var(--p-amber); }
+.live-pill.l-falha i { background: var(--p-red); }
+@keyframes live-pulse { 50% { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .live-pill i { animation: none !important; } }
 .seg { display: inline-flex; border: 1px solid var(--p-line); border-radius: 10px; overflow: hidden; }
 .seg button { border: 0; background: #fff; padding: 6px 12px; font-weight: 700; font-size: 12px; cursor: pointer; color: var(--p-ink); }
 .seg button.on { background: var(--p-teal); color: #fff; }
