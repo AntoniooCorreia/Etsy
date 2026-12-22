@@ -7,12 +7,15 @@ insert into shop.inventory (listing_id, title) values (1, 'A'), (2, 'B');
 \ir ../supabase/migrations/20261230_kpis_ao_vivo.sql
 -- repetir a migração não parte nada
 \ir ../supabase/migrations/20261230_kpis_ao_vivo.sql
+-- segunda migração, também duas vezes
+\ir ../supabase/migrations/20261231_kpis_saldo.sql
+\ir ../supabase/migrations/20261231_kpis_saldo.sql
 
 set role service_role;
 do $$
 declare n int;
 begin
-  if (select count(*) from shop.kpi_cache) <> 5 then raise exception 'faltam linhas'; end if;
+  if (select count(*) from shop.kpi_cache) <> 6 then raise exception 'faltam linhas'; end if;
   if (select count(*) from shop.inventory where winner_at is not null) <> 0 then raise exception 'ninguém devia estar apontado'; end if;
 
   -- o lock deixa passar um; o segundo encontra next_at no futuro

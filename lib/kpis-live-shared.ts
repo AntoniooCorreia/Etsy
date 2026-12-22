@@ -11,17 +11,18 @@ export const POLL_MS = 5_000
 /** No mesmo servidor, pedidos dentro deste tempo partilham a mesma leitura da base de dados. */
 export const SHARE_MS = 4_000
 
-export const SOURCE_KEYS = ['orders', 'shop', 'tracked', 'listings'] as const
+export const SOURCE_KEYS = ['orders', 'shop', 'tracked', 'ledger', 'listings'] as const
 export type SourceKey = (typeof SOURCE_KEYS)[number]
 
 /**
- * Cadência de cada fonte e pedidos ao Etsy por leitura. O pior caso (alguém a olhar 24 h seguidas) dá ~5 500 pedidos
+ * Cadência de cada fonte e pedidos ao Etsy por leitura. O pior caso (alguém a olhar 24 h seguidas) dá ~5 800 pedidos
  * por dia, medido em scripts/test-kpis-vivo.ts; sem ninguém a olhar são zero.
  */
 export const SOURCES: Record<SourceKey, { every: number; requests: number; label: string; what: string }> = {
   orders: { every: 30, requests: 1, label: 'Encomendas e receita', what: 'só as encomendas novas ou alteradas; leitura completa de 6 em 6 horas' },
   shop: { every: 120, requests: 1, label: 'Totais da loja', what: 'favoritos da loja, vendas totais e anúncios ativos' },
   tracked: { every: 120, requests: 2, label: 'Vencedores e produtos do motor', what: 'views e favoritos de cada um. O Etsy só conta as views uma vez por dia' },
+  ledger: { every: 300, requests: 1, label: 'Saldo do Etsy Payments', what: 'livro de movimentos da conta de pagamentos (ledger-entries): só os movimentos novos. Muda poucas vezes por dia' },
   listings: { every: 1800, requests: 10, label: 'Views e favoritos da loja', what: 'todos os anúncios ativos. O Etsy só conta as views uma vez por dia, por isso ler mais vezes não as torna mais recentes' },
 }
 
@@ -98,6 +99,12 @@ export type Traffic = {
   week: { since: string; views: number; favorers: number } | null
 }
 
+/**
+ * Saldo do livro de movimentos do Etsy Payments logo a seguir ao último movimento. É o total da conta: a API não o
+ * divide em disponível e pendente, nem diz a data ou o montante da próxima transferência.
+ */
+export type Balance = { cents: number; currency: string; entryAt: string }
+
 export type Live = {
   /** muda só quando muda algum número (não com a hora das leituras) */
   v: string
@@ -106,6 +113,7 @@ export type Live = {
   today: (Totals & { label: string }) | null
   shop: { favorers: number; sold: number; active: number } | null
   traffic: Traffic | null
+  balance: Balance | null
   winners: Winner[]
   salesCopyAt: string | null
   sources: SourceStatus[]

@@ -78,6 +78,7 @@
 .chalkboard td small { display: block; font-size: 14.5px; color: var(--chalk-dim); }
 .live-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .live-none { font-weight: 400; font-size: 24px; line-height: 1.9; }
+.live-bank .live-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .live-winners { margin: 20px 0; }
 .winners td:not(:first-child, :last-child) { white-space: nowrap; }
 .winners td:first-child { overflow-wrap: anywhere; }
@@ -88,7 +89,7 @@
 .chalkboard .chalk-btn { border: 2px solid var(--chalk-mark); border-radius: 8px; color: var(--chalk-mark); padding: 7px 14px; }
 .chalkboard .winner-off { color: var(--chalk-mark); text-decoration: underline; text-underline-offset: 3px; min-height: 32px; }
 .chalkboard .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 1000px) { .live-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1000px) { .live-tiles, .live-bank .live-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) {
   .live-tiles { gap: 10px; }
   .chalkboard .live-tile { padding: 10px 12px; }
@@ -96,4 +97,5 @@
   .live-status summary, .chalkboard .winner-off, .chalkboard .chalk-btn { min-height: 44px; }
   .winner-form { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 480px) { .live-bank .live-tiles { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 360px) { .live-tiles { grid-template-columns: minmax(0, 1fr); } }
