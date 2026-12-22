@@ -119,6 +119,9 @@ export type Presence = {
   expires_at?: string | null
 }
 
+/** Uma mudança de estado registada (shop.team_presence_events). */
+export type PresenceEvent = Pick<Presence, 'agent' | 'state' | 'task' | 'set_by'> & { id: number; at: string }
+
 /** Marcação via Antigravity ainda dentro da validade. */
 export const externalActive = (p: Pick<Presence, 'origin' | 'expires_at'>, now: Date) =>
   p.origin === 'antigravity' && !!p.expires_at && now.getTime() <= new Date(p.expires_at).getTime()

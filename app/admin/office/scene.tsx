@@ -1,10 +1,12 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AGENTS, AUTHOR_LABEL, STATE_LABEL, type Agent, type ShownPresence } from '@/lib/team-shared'
 import { bubbleText, fmtEur, fmtNum } from './helpers'
 import { Avatar } from './avatars'
+import { panelId, triggerLabel } from './jobs'
+import { JobsPanel } from './jobs-panel'
 import { DESKS, FLOOR, KPI_WALL, ROOMS, daylight, pathBetween, targetFor, type RoomId, type Vec } from './layout-map'
 import type { OfficeData } from './types'
 
@@ -42,6 +44,18 @@ export function OfficeScene({ data }: { data: OfficeData }) {
     const q = localStorage.getItem(QUALITY_KEY) as Quality | null
     if (q && QUALITIES.some(([k]) => k === q)) setQuality(q)
   }, [])
+  // trabalhos abertos: clicar na frase abre, clicar outra vez fecha, clicar noutra pessoa troca
+  const [open, setOpen] = useState<Agent | null>(null)
+  const trigger = useRef<HTMLElement | null>(null)
+  const toggle = useCallback((a: Agent, from: HTMLElement) => {
+    trigger.current = from
+    setOpen((cur) => (cur === a ? null : a))
+  }, [])
+  const close = () => {
+    setOpen(null)
+    if (trigger.current?.isConnected) trigger.current.focus()
+  }
+  const shown = open && data.presence.find((p) => p.agent === open)
   const pickQ = (q: Quality) => {
     localStorage.setItem(QUALITY_KEY, q)
     setQuality(q)
@@ -74,7 +88,11 @@ export function OfficeScene({ data }: { data: OfficeData }) {
           <button className={mode === '2d' ? 'on' : ''} onClick={() => pick('2d')}>2D</button>
         </div>
       </div>
-      {mode === null ? <div className="office-loading" /> : mode === '3d' ? <Office3D data={data} quality={quality} /> : <Office2D data={data} />}
+      <div className="office-stage">
+        {mode === null ? <div className="office-loading" /> : mode === '3d' ? <Office3D data={data} quality={quality} open={open} onPick={toggle} /> : <Office2D data={data} open={open} onPick={toggle} />}
+        {mode !== null && <StatusList data={data} open={open} onPick={toggle} />}
+        {shown && <JobsPanel agent={shown.agent} bubble={bubbleText(shown, data)} jobs={data.jobs[shown.agent]} onClose={close} />}
+      </div>
     </section>
   )
 }
@@ -122,30 +140,36 @@ function useWalk(target: Vec): { pos: Vec; ms: number; walking: boolean } {
   return { pos, ms, walking }
 }
 
-function Walker({ p, data }: { p: ShownPresence; data: OfficeData }) {
+type Picking = { open: Agent | null; onPick: (a: Agent, from: HTMLElement) => void }
+
+function Walker({ p, data, open, onPick }: { p: ShownPresence; data: OfficeData } & Picking) {
   const t = targetFor(p.agent, p.state)
   const { pos, ms, walking } = useWalk(t.pos)
   const live = p.signal === 'vivo' && data.tokens[p.agent]
   return (
-    <div
+    <button
+      type="button"
+      aria-label={triggerLabel(p.agent, bubbleText(p, data))}
+      aria-expanded={open === p.agent}
+      aria-controls={open === p.agent ? panelId : undefined}
+      onClick={(e) => onPick(p.agent, e.currentTarget)}
       className={`walker ${walking ? 'walking' : 'seated'} ${p.state === 'a_trabalhar' || p.state === 'a_rever' ? 'typing' : ''}`}
       style={{ ...px(pos), transition: `left ${ms}ms linear, top ${ms}ms linear` }}
     >
-      <div className={`bubble ${live ? '' : 'off'}`}>{bubbleText(p, data)}</div>
+      <span className={`bubble ${live ? '' : 'off'}`}>{bubbleText(p, data)}</span>
       <Avatar agent={p.agent} size={48} dim={!live} />
       <span className="walker-name">{AUTHOR_LABEL[p.agent]}</span>
-    </div>
+    </button>
   )
 }
 
-function Office2D({ data }: { data: OfficeData }) {
+function Office2D({ data, open, onPick }: { data: OfficeData } & Picking) {
   const light = daylight(new Date(data.now))
   const on = (a: Agent) => {
     const p = data.presence.find((x) => x.agent === a)
     return !!p && p.signal === 'vivo' && (p.state === 'a_trabalhar' || p.state === 'a_rever')
   }
   return (
-    <>
     <div className="floor2d" style={{ ['--night' as string]: String(1 - light) }} aria-label="Planta do escritório">
       {(Object.keys(ROOMS) as RoomId[]).map((id) => {
         const r = ROOMS[id]
@@ -178,15 +202,24 @@ function Office2D({ data }: { data: OfficeData }) {
         )}
       </div>
       {data.presence.map((p) => (
-        <Walker key={p.agent} p={p} data={data} />
+        <Walker key={p.agent} p={p} data={data} open={open} onPick={onPick} />
       ))}
       <div className="night-veil" />
     </div>
+  )
+}
+
+/** As mesmas frases em lista, no telemóvel: lá as frases por cima das pessoas não cabem ou ficam fora do ecrã. */
+function StatusList({ data, open, onPick }: { data: OfficeData } & Picking) {
+  return (
     <ul className="status2d">
       {data.presence.map((p) => (
-        <li key={p.agent}><b>{AUTHOR_LABEL[p.agent]}</b> {bubbleText(p, data)}</li>
+        <li key={p.agent}>
+          <button type="button" aria-expanded={open === p.agent} aria-controls={open === p.agent ? panelId : undefined} onClick={(e) => onPick(p.agent, e.currentTarget)}>
+            <b>{AUTHOR_LABEL[p.agent]}</b> {bubbleText(p, data)}
+          </button>
+        </li>
       ))}
     </ul>
-    </>
   )
 }

@@ -7,6 +7,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { AGENTS, AUTHOR_LABEL, type Agent } from '@/lib/team-shared'
 import { ROOMS, daylight, type RoomId, type Vec } from './layout-map'
 import { bubbleText } from './helpers'
+import { panelId, triggerLabel } from './jobs'
 import type { OfficeData } from './types'
 import { buildWorld, type Chair } from './3d/world'
 import { buildHumanoid, disposeHumanoidMaterials, pose, type Rig } from './3d/humanoid'
@@ -52,7 +53,7 @@ type Mode = 'seated' | 'scootOut' | 'rising' | 'walking' | 'turning' | 'sitting'
 type Ctl = {
   agent: Agent
   rig: Rig
-  bubble: HTMLDivElement
+  bubble: HTMLButtonElement
   place: Place | null
   pending: Place | null
   mode: Mode
@@ -79,11 +80,14 @@ const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) /
 const angTo = (from: Vec, to: Vec) => Math.atan2(to.x - from.x, to.z - from.z)
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
-export default function Office3D({ data, quality = 'auto' }: { data: OfficeData; quality?: Quality }) {
+type Props = { data: OfficeData; quality?: Quality; open: Agent | null; onPick: (a: Agent, from: HTMLElement) => void }
+
+export default function Office3D({ data, quality = 'auto', open, onPick }: Props) {
   const host = useRef<HTMLDivElement>(null)
-  const api = useRef<{ apply: (d: OfficeData) => void; setQuality: (q: Quality) => void } | null>(null)
+  const api = useRef<{ apply: (d: OfficeData) => void; setQuality: (q: Quality) => void; setOpen: (a: Agent | null) => void } | null>(null)
   const latest = useRef<OfficeData>(data)
   const latestQ = useRef<Quality>(quality)
+  const pick = useRef(onPick)
 
   useEffect(() => {
     const el = host.current!
@@ -163,8 +167,11 @@ export default function Office3D({ data, quality = 'auto' }: { data: OfficeData;
     for (const a of AGENTS) {
       const rig = buildHumanoid(a)
       scene.add(rig.root)
-      const bubble = document.createElement('div')
+      // a frase por cima da pessoa abre os trabalhos dela
+      const bubble = document.createElement('button')
+      bubble.type = 'button'
       bubble.className = 'bubble3d'
+      bubble.addEventListener('click', () => pick.current(a, bubble))
       overlay.appendChild(bubble)
       ctls[a] = {
         agent: a, rig, bubble, place: null, pending: null, mode: 'seated', t: 0, pos: { x: 0, z: 0 }, heading: 0, sit: 1,
@@ -273,6 +280,7 @@ export default function Office3D({ data, quality = 'auto' }: { data: OfficeData;
         const working = live && (p.state === 'a_trabalhar' || p.state === 'a_rever')
         built.screens[p.agent].emissiveIntensity = working ? 1.15 : 0
         c.bubble.textContent = `${AUTHOR_LABEL[p.agent]} · ${bubbleText(p, d)}`
+        c.bubble.setAttribute('aria-label', triggerLabel(p.agent, bubbleText(p, d)))
         c.bubble.classList.toggle('off', !live)
         c.bubble.classList.toggle('review', live && p.state === 'a_rever')
         c.typing = working && p.state === 'a_trabalhar'
@@ -572,6 +580,14 @@ export default function Office3D({ data, quality = 'auto' }: { data: OfficeData;
         pref = q
         setTier(q === 'auto' ? 'alta' : q)
       },
+      setOpen: (a) => {
+        for (const id of AGENTS) {
+          const b = ctls[id].bubble
+          b.setAttribute('aria-expanded', String(id === a))
+          if (id === a) b.setAttribute('aria-controls', panelId)
+          else b.removeAttribute('aria-controls')
+        }
+      },
     }
 
     return () => {
@@ -604,6 +620,12 @@ export default function Office3D({ data, quality = 'auto' }: { data: OfficeData;
     latestQ.current = quality
     api.current?.setQuality(quality)
   }, [quality])
+  useEffect(() => {
+    pick.current = onPick
+  }, [onPick])
+  useEffect(() => {
+    api.current?.setOpen(open)
+  }, [open])
 
   return <div ref={host} className="office3d" aria-label="Escritório em 3D: arrasta para rodar, roda do rato para zoom" />
 }
