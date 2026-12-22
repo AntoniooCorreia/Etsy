@@ -7,7 +7,7 @@ import { getLive } from '@/lib/kpis-live'
 import { geminiConfigured } from '@/lib/gemini'
 import { productionStatus } from '@/lib/gemini-producao'
 import { apiUsage, currentUsage } from '@/lib/usage'
-import { usageBoard } from '@/lib/usage-shared'
+import { buildUsageSnapshot, usageBoard } from '@/lib/usage-shared'
 import {
   AGENTS,
   AUTHOR_LABEL,
@@ -39,6 +39,7 @@ import { UsageCard } from './usage/board'
 import type { OfficeData } from './types'
 import './office.css'
 import './kpi-board.css'
+import './usage/usage.css'
 
 const chalk = Patrick_Hand({ weight: '400', subsets: ['latin', 'latin-ext'], display: 'swap' })
 
@@ -60,7 +61,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
   const viewKey = all ? 'todos' : channel
 
   const now = new Date()
-  const [{ team, rows, settings, presErr }, [messages, msgErr], [overview], [gemini], [kpis, kpisErr], [usage], [api]] = await Promise.all([
+  const [{ team, rows, settings, presErr }, [messages, msgErr], [overview], [gemini], [kpis, kpisErr], [usage, usageErr], [api, apiErr]] = await Promise.all([
     readTeam(now),
     safe(listMessages({ channel: all ? undefined : channel, before, limit: PAGE + 1 }), [] as TeamMessage[]),
     safe(getOverview(), null),
@@ -69,6 +70,13 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
     safe(currentUsage(), null),
     safe(apiUsage(now), null),
   ])
+  const usageSnapshot = buildUsageSnapshot({
+    records: usage,
+    recordsError: !!usageErr,
+    api,
+    apiError: !!apiErr,
+    serverNow: now.toISOString(),
+  })
   // pediu-se uma a mais só para saber se há mensagens mais antigas
   const hasOlder = messages.length > PAGE
   if (hasOlder) messages.shift()
@@ -118,7 +126,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
       <OfficeScene data={data} />
 
       {kpis ? <KpiLive initial={kpis} fontClass={chalk.className} /> : <p className="bad-text">Não consegui ler os KPIs da loja: {kpisErr}</p>}
-      <UsageCard board={data.usage} />
+      <UsageCard initial={usageSnapshot} />
 
       <div className="office-grid">
         <section className="card room-chat">
