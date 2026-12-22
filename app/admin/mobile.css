@@ -36,7 +36,7 @@
   .app :is(.panel > header, .crumbs, .older, .gem-switch small) a { display: inline-flex; align-items: center; min-height: 44px; }
 
   /* texto pequeno legível */
-  .app :is(.table td small, .bars-max, .field > span, .room-label b, .walker-name, .kind, .chan, .msg-ref, .msg-head small, .team-list small, .meet-list small, .job-status) { font-size: 12px; }
+  .app :is(.table td small, .bars-max, .field > span, .room-label b, .walker-name, .kind, .chan, .msg-ref, .msg-head small, .team-list small, .meet-list small) { font-size: 12px; }
   .app .bars-axis span { font-size: 11.5px; }
   .app .panel > header { flex-wrap: wrap; gap: 2px 12px; }
 
