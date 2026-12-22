@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { db, getSetting, setSetting } from './db'
 import {
   AGENTS, CHANNELS, DECISION_KINDS, KINDS, isMeetingSlot, KINDS_BY_CHANNEL, REF_TYPES, STATES,
-  type Agent, type Author, type Channel, type Kind, type Presence, type TeamMessage,
+  externalActive, type Agent, type Author, type Channel, type Kind, type Presence, type TeamMessage,
 } from './team-shared'
 
 /**
@@ -400,12 +400,20 @@ export async function countPresenceChanges(agent: Agent, minutes = 60) {
 }
 
 export async function listPresence(): Promise<Presence[]> {
-  const { data, error } = await db().from('team_presence').select('agent,state,task,ref_type,ref_id,updated_at')
+  const { data, error } = await db().from('team_presence').select('agent,state,task,ref_type,ref_id,updated_at,origin,set_by,expires_at')
   if (error) throw error
   return (data ?? []) as Presence[]
 }
 
-export async function setPresence(agent: Agent, p: z.infer<typeof presenceSchema>) {
+/**
+ * Estado comunicado pelo próprio agente. Substitui uma marcação via Antigravity, exceto com keepExternal
+ * (a ponte do Gemini no servidor: responder a uma reunião não apaga o trabalho que ele tem em curso).
+ */
+export async function setPresence(agent: Agent, p: z.infer<typeof presenceSchema>, { keepExternal = false } = {}) {
+  if (keepExternal) {
+    const cur = (await listPresence()).find((r) => r.agent === agent)
+    if (cur && externalActive(cur, new Date())) return cur
+  }
   const { data, error } = await db()
     .from('team_presence')
     .upsert({
@@ -415,6 +423,9 @@ export async function setPresence(agent: Agent, p: z.infer<typeof presenceSchema
       ref_type: p.referencia?.tipo ?? null,
       ref_id: p.referencia?.id ?? null,
       updated_at: new Date().toISOString(),
+      origin: null,
+      set_by: null,
+      expires_at: null,
     })
     .select('agent,state,task,ref_type,ref_id,updated_at')
     .single()
