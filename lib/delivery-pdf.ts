@@ -21,19 +21,35 @@ const clean = (s: string) =>
     .replace(/…/g, '...')
     .replace(/[^\x20-\x7e\xa0-\xff]/g, '')
 
+/** Parte o texto em linhas que cabem em `max`. Uma palavra mais larga do que a linha é partida, nunca sai da página. */
 function wrap(text: string, font: PDFFont, size: number, max: number) {
-  const words = clean(text).split(/\s+/)
+  const fits = (t: string) => font.widthOfTextAtSize(t, size) <= max
   const lines: string[] = []
   let line = ''
-  for (const w of words) {
+  for (let w of clean(text).split(/\s+/)) {
     const test = line ? `${line} ${w}` : w
-    if (font.widthOfTextAtSize(test, size) > max && line) {
-      lines.push(line)
-      line = w
-    } else line = test
+    if (fits(test)) {
+      line = test
+      continue
+    }
+    if (line) lines.push(line)
+    while (!fits(w)) {
+      let n = w.length - 1
+      while (n > 1 && !fits(w.slice(0, n))) n--
+      lines.push(w.slice(0, n))
+      w = w.slice(n)
+    }
+    line = w
   }
   if (line) lines.push(line)
   return lines
+}
+
+/** O maior tamanho em que o texto cabe numa linha. Se nem no mínimo couber, passa a várias linhas. */
+function fit(text: string, font: PDFFont, size: number, min: number, max: number) {
+  let s = size
+  while (s > min && font.widthOfTextAtSize(clean(text), s) > max) s = Math.max(min, s - 0.5)
+  return { size: s, lines: wrap(text, font, s, max) }
 }
 
 function link(page: PDFPage, doc: PDFDocument, x: number, y: number, w: number, h: number, url: string) {
@@ -58,93 +74,121 @@ const DEFAULT_STEPS = [
   'Replace the example content with your own.',
 ]
 
+const PAGE_W = 612
+const PAGE_H = 792
+const M = 46
+const W = PAGE_W - M * 2
+/** Abaixo desta linha só fica a nota de licença. */
+const BOTTOM = 62
+
 /**
  * PDF de entrega genérico: um bloco por entrega (Google Sheets, Excel, Canva, Notion, ZIP...).
  * `format` aparece por baixo do nome do produto (ex.: "Canva template").
+ * Nada é cortado: o texto encolhe ou muda de linha, as caixas crescem com ele e, se não couber tudo, continua noutra página.
  */
 export async function buildDeliveryPdf(opts: { productName: string; format?: string; items: Deliverable[]; steps?: string[] }) {
+  // com pouco espaço, tenta primeiro as caixas mais baixas; só depois passa a duas páginas
+  const roomy = opts.items.length <= 2 ? await draw(opts, false) : null
+  const doc = roomy?.getPageCount() === 1 ? roomy : await draw(opts, true)
+  return doc.save()
+}
+
+async function draw(opts: Parameters<typeof buildDeliveryPdf>[0], compact: boolean) {
   const doc = await PDFDocument.create()
   doc.setTitle(clean(`${opts.productName} - download links`))
   doc.setAuthor('')
   doc.setCreator('')
   doc.setProducer('')
-  const page = doc.addPage([612, 792])
   const bold = await doc.embedFont(StandardFonts.HelveticaBold)
   const reg = await doc.embedFont(StandardFonts.Helvetica)
-  const M = 46
-  const W = 612 - M * 2
-  const items = opts.items.slice(0, 4)
-  const compact = items.length > 2
 
-  page.drawRectangle({ x: 0, y: 0, width: 612, height: 792, color: CREAM })
+  let page!: PDFPage
+  let y = 0
+  const newPage = () => {
+    page = doc.addPage([PAGE_W, PAGE_H])
+    page.drawRectangle({ x: 0, y: 0, width: PAGE_W, height: PAGE_H, color: CREAM })
+    page.drawText("For personal use in your own business. Please don't share or resell this file or its links.", { x: M, y: 38, size: 10, font: reg, color: TEAL })
+    y = PAGE_H - 70
+  }
+  /** Garante que os próximos `h` pontos, a contar de y, cabem na página. */
+  const room = (h: number) => {
+    if (y - h < BOTTOM) newPage()
+  }
+  newPage()
 
-  let y = 792 - 48 - 50
+  y = PAGE_H - 48 - 50
   page.drawText('Thank you for', { x: M, y, size: 50, font: bold, color: TEAL })
   y -= 52
   page.drawText('your purchase!', { x: M, y, size: 50, font: bold, color: TEAL })
 
   y -= 40
-  const lines = wrap(`${opts.productName}${opts.format ? ' -' : ''}`, bold, 21, W)
-  for (const l of lines) {
-    page.drawText(l, { x: M, y, size: 21, font: bold, color: TEAL })
-    y -= 26
+  const title = (text: string) => {
+    for (const l of wrap(text, bold, 21, W)) {
+      room(6)
+      page.drawText(l, { x: M, y, size: 21, font: bold, color: TEAL })
+      y -= 26
+    }
   }
-  if (opts.format) {
-    page.drawText(clean(opts.format), { x: M, y, size: 21, font: bold, color: TEAL })
-    y -= 30
-  } else y -= 4
+  title(`${opts.productName}${opts.format ? ' -' : ''}`)
+  if (opts.format) title(opts.format)
+  y -= 4
 
-  const box = (top: number, it: Deliverable) => {
-    const h = compact ? 100 : 138
+  const bw = 300
+  const box = (it: Deliverable) => {
+    const label = fit(it.label.toUpperCase(), bold, compact ? 16 : 20, 12, W - 48)
+    const button = fit(it.button.toUpperCase(), bold, 14, 9, bw - 24)
+    const sub = it.sub ? wrap(it.sub, reg, compact ? 11 : 14, compact ? W - bw - 64 : W - 48) : []
+    const labelStep = label.size + 4
+    const subStep = compact ? 13 : 18
+    const hh = (compact ? 36 : 48) + (label.lines.length - 1) * labelStep
+    const bh = (compact ? 34 : 38) + (button.lines.length - 1) * 12
+    // compacto: a nota fica ao lado do botão; senão, por cima dele
+    const h = compact ? hh + Math.max(bh + 30, sub.length * subStep + 24) : hh + bh + 52 + Math.max(0, sub.length - 1) * subStep
+
+    room(h)
+    const top = y
     const bottom = top - h
     page.drawRectangle({ x: M, y: bottom, width: W, height: h, color: PAPER, borderColor: YELLOW, borderWidth: 2 })
-    const hh = compact ? 36 : 48
     page.drawRectangle({ x: M, y: top - hh, width: W, height: hh, color: YELLOW })
-    page.drawText(clean(it.label).toUpperCase(), { x: M + 24, y: top - (compact ? 25 : 32), size: compact ? 16 : 20, font: bold, color: TEAL })
-    if (it.sub && !compact) page.drawText(clean(it.sub), { x: M + 24, y: top - 72, size: 14, font: reg, color: TEAL })
-    const bw = 300
-    const bh = compact ? 34 : 38
+    label.lines.forEach((l, i) => page.drawText(l, { x: M + 24, y: top - (compact ? 25 : 32) + ((compact ? 16 : 20) - label.size) / 3 - i * labelStep, size: label.size, font: bold, color: TEAL }))
+
     const bx = M + 24
     const by = bottom + (compact ? 14 : 18)
     page.drawRectangle({ x: bx, y: by, width: bw, height: bh, color: TEAL })
-    const label = clean(it.button).toUpperCase()
-    const tw = bold.widthOfTextAtSize(label, 14)
-    page.drawText(label, { x: bx + (bw - tw) / 2, y: by + (compact ? 11 : 13), size: 14, font: bold, color: LIGHT })
+    button.lines.forEach((l, i) => page.drawText(l, { x: bx + (bw - bold.widthOfTextAtSize(l, button.size)) / 2, y: by + bh - (compact ? 23 : 25) - i * 12, size: button.size, font: bold, color: LIGHT }))
     link(page, doc, bx, by, bw, bh, it.url)
-    if (it.sub && compact) {
-      const sx = bx + bw + 16
-      for (const [i, l] of wrap(it.sub, reg, 11, W - bw - 64).slice(0, 2).entries()) page.drawText(l, { x: sx, y: by + 20 - i * 13, size: 11, font: reg, color: TEAL })
-    }
-    return bottom
+
+    sub.forEach((l, i) => {
+      if (compact) page.drawText(l, { x: bx + bw + 16, y: Math.max(by + 20, bottom + 12 + (sub.length - 1) * subStep) - i * subStep, size: 11, font: reg, color: TEAL })
+      else page.drawText(l, { x: M + 24, y: top - hh - 24 - i * subStep, size: 14, font: reg, color: TEAL })
+    })
+    y = bottom - (compact ? 12 : 16)
   }
-  for (const it of items) y = box(y, it) - (compact ? 12 : 16)
+  for (const it of opts.items) box(it)
   y -= compact ? 14 : 18
 
-  page.drawText('Get started in 3 steps', { x: M, y, size: 20, font: bold, color: TEAL })
+  const steps = opts.steps?.length ? opts.steps : DEFAULT_STEPS
+  // o título nunca fica sozinho no fim da página: leva consigo o primeiro passo
+  room(26 + wrap(steps[0], reg, 13, W - 30).length * 18)
+  page.drawText(`Get started in ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`, { x: M, y, size: 20, font: bold, color: TEAL })
   y -= 26
-  ;(opts.steps?.length ? opts.steps : DEFAULT_STEPS).slice(0, 3).forEach((s, i) => {
+  steps.forEach((s, i) => {
+    const lines = wrap(s, reg, 13, W - 30)
+    room((lines.length - 1) * 18 + 4)
     page.drawText(`${i + 1}.`, { x: M + 4, y, size: 13, font: bold, color: TEAL })
-    for (const l of wrap(s, reg, 13, W - 30)) {
+    for (const l of lines) {
+      room(4)
       page.drawText(l, { x: M + 24, y, size: 13, font: reg, color: TEAL })
       y -= 18
     }
     y -= 2
   })
 
-  if (y > 120) {
-    y -= 22
-    page.drawText('Need help?', { x: M, y, size: 20, font: bold, color: TEAL })
-    y -= 22
-    page.drawText("Message us on Etsy and we'll help within 1 business day.", { x: M, y, size: 13, font: reg, color: TEAL })
-  }
+  y -= 22
+  room(26)
+  page.drawText('Need help?', { x: M, y, size: 20, font: bold, color: TEAL })
+  y -= 22
+  page.drawText("Message us on Etsy and we'll help within 1 business day.", { x: M, y, size: 13, font: reg, color: TEAL })
 
-  page.drawText("For personal use in your own business. Please don't share or resell this file or its links.", {
-    x: M,
-    y: 38,
-    size: 10,
-    font: reg,
-    color: TEAL,
-  })
-
-  return doc.save()
+  return doc
 }

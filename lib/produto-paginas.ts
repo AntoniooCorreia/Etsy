@@ -42,7 +42,7 @@ export function latin(s: string) {
 
 type Fonts = { reg: PDFFont; bold: PDFFont }
 
-function wrap(text: string, font: PDFFont, size: number, max: number): string[] {
+export function wrap(text: string, font: PDFFont, size: number, max: number): string[] {
   const fits = (s: string) => font.widthOfTextAtSize(s, size) <= max
   const out: string[] = []
   for (const para of latin(text).split('\n')) {
