@@ -8,7 +8,7 @@ import {
   hasActiveTask, shownPresence, SHORT_TASKS, STATE_TTL_MIN, tokenProblem, agentPostSchema, meetingFor, isMeetingSlot, type AgentPost,
 } from '../lib/team'
 import { AGENTS, type Presence, type State } from '../lib/team-shared'
-import { DESKS, GEMINI_ART, GEMINI_FLOOR_LAMP, GEMINI_PLANTS, GEMINI_RUGS, GEMINI_STUDIO, ROOMS, pathBetween, roomOf, targetFor, daylight, type BoxZone } from '../app/admin/office/layout-map'
+import { DESKS, GEMINI_ART, GEMINI_FLOOR_LAMP, GEMINI_PLANTS, GEMINI_RUGS, GEMINI_STUDIO, MUSE_PLANTS, MUSE_RUGS, MUSE_STUDIO, ROOMS, pathBetween, roomOf, targetFor, daylight, type BoxZone } from '../app/admin/office/layout-map'
 import { placeFor, routeBetween, smoothPath } from '../app/admin/office/3d/places'
 
 let n = 0
@@ -324,7 +324,7 @@ t('escritório reestruturado do Gemini: zonas dentro da sala, sem colisões e ca
   assert.equal(roomOf(GEMINI_FLOOR_LAMP), 'gemini', 'candeeiro fora da sala')
 })
 
-t('3D: o Gemini chega à cadeira nova e sai dela sem atravessar os móveis; as distâncias do Muse e do Claude não mudam', () => {
+t('3D: o Gemini chega à cadeira nova e sai dela sem atravessar os móveis; as distâncias do Claude não mudam', () => {
   const s = GEMINI_STUDIO
   const furniture = { deskMain: s.deskMain, deskWing: s.deskWing, credenza: s.credenza, loungeChair: s.loungeChair, ottoman: s.ottoman, sideTable: s.sideTable, entryBench: s.entryBench }
   const desk = placeFor('gemini', 'a_trabalhar')
@@ -338,9 +338,141 @@ t('3D: o Gemini chega à cadeira nova e sai dela sem atravessar os móveis; as d
       }
     }
   }
-  for (const a of ['muse', 'claude'] as const) {
-    const p = placeFor(a, 'a_trabalhar')
-    assert.deepEqual([p.seat.z, p.scoot!.z, p.stand.z].map((z) => +z.toFixed(2)), [-4.3, -4.65, -4.78])
+  const claude = placeFor('claude', 'a_trabalhar')
+  assert.deepEqual([claude.seat.z, claude.scoot!.z, claude.stand.z].map((z) => +z.toFixed(2)), [-4.3, -4.65, -4.78])
+})
+
+t('escritório de sonho do Muse: zonas ao centímetro, sem colisões, inventário completo e caminho livre', () => {
+  const m = ROOMS.muse
+  const s = MUSE_STUDIO
+  assert.equal(m.sub, 'Gestão')
+
+  const boxInMuse = (name: string, b: BoxZone) => {
+    assert.ok(
+      b.x - b.w / 2 >= m.x0 - 1e-6 && b.x + b.w / 2 <= m.x1 + 1e-6 && b.z - b.d / 2 >= m.z0 - 1e-6 && b.z + b.d / 2 <= m.z1 + 1e-6,
+      `peça fora do escritório do Muse: ${name}`,
+    )
+  }
+  const boxes: [string, BoxZone][] = [
+    ['lisbonWindow', s.lisbonWindow],
+    ['chalkboard', s.chalkboard],
+    ['acousticWall', s.acousticWall],
+    ['deskMain', s.deskMain],
+    ['deskWing', s.deskWing],
+    ['sofa', s.sofa],
+    ['coffeeTable', s.coffeeTable],
+    ['coffeeBar', s.coffeeBar],
+  ]
+  for (const [name, b] of boxes) boxInMuse(name, b)
+
+  const overlaps = (a: BoxZone, b: BoxZone) =>
+    Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.z - b.z) < (a.d + b.d) / 2
+
+  // Zonas distintas não se sobrepõem (deskMain e deskWing unem-se em L em x = -5,00)
+  const disjointPairs: [string, BoxZone, string, BoxZone][] = [
+    ['chalkboard', s.chalkboard, 'acousticWall', s.acousticWall],
+    ['chalkboard', s.chalkboard, 'deskMain', s.deskMain],
+    ['deskMain', s.deskMain, 'sofa', s.sofa],
+    ['deskMain', s.deskMain, 'coffeeTable', s.coffeeTable],
+    ['deskMain', s.deskMain, 'coffeeBar', s.coffeeBar],
+    ['deskWing', s.deskWing, 'coffeeBar', s.coffeeBar],
+    ['deskWing', s.deskWing, 'sofa', s.sofa],
+    ['sofa', s.sofa, 'coffeeTable', s.coffeeTable],
+    ['sofa', s.sofa, 'lisbonWindow', s.lisbonWindow],
+    ['coffeeTable', s.coffeeTable, 'coffeeBar', s.coffeeBar],
+  ]
+  for (const [na, a, nb, b] of disjointPairs) {
+    assert.equal(overlaps(a, b), false, `colisão entre ${na} e ${nb}`)
+  }
+
+  // Folgas arquitetónicas ao centímetro: união exata do L, espaço de pernas no sofá, distância ao café e altura do sofá sob o peitoril
+  assert.ok(Math.abs((s.deskMain.x + s.deskMain.w / 2) - (s.deskWing.x - s.deskWing.w / 2)) < 1e-6, 'secretária em L deve unir-se em x = -5,00')
+  assert.ok(Math.abs((s.deskMain.z - s.deskMain.d / 2) - (s.deskWing.z - s.deskWing.d / 2)) < 1e-6, 'secretária em L deve alinhar atrás em z = -7,00')
+  const sofaToTable = (s.coffeeTable.x - s.coffeeTable.w / 2) - (s.sofa.x + s.sofa.w / 2)
+  assert.ok(sofaToTable >= 0.45 && sofaToTable <= 0.65, `espaço entre sofá e mesa fora do ideal: ${sofaToTable.toFixed(2)} m`)
+  const wingToCoffee = (s.deskWing.z + s.deskWing.d / 2) - (s.coffeeBar.z - s.coffeeBar.d / 2)
+  assert.ok(Math.abs(wingToCoffee) >= 0.7, `folga insuficiente entre asa do L e estação de café: ${Math.abs(wingToCoffee).toFixed(2)} m`)
+
+  // 2 monitores ultrawide 21:9 dentro da secretária principal sem sobreposição + MacBook dentro da asa direita
+  assert.equal(s.monitors.length, 2, 'Muse deve ter 2 monitores ultrawide')
+  const [uwL, uwR] = s.monitors
+  for (const mon of s.monitors) {
+    assert.ok(mon.w / mon.h >= 2.2, `monitor ${mon.id} deve ter proporção ultrawide`)
+    assert.ok(
+      mon.x - mon.w / 2 >= s.deskMain.x - s.deskMain.w / 2 && mon.x + mon.w / 2 <= s.deskMain.x + s.deskMain.w / 2,
+      `monitor ${mon.id} sai fora da secretária principal`,
+    )
+    assert.ok(
+      mon.z >= s.deskMain.z - s.deskMain.d / 2 && mon.z <= s.deskMain.z + s.deskMain.d / 2,
+      `monitor ${mon.id} fora da profundidade da secretária`,
+    )
+  }
+  assert.ok(uwR.x - uwL.x >= (uwL.w + uwR.w) / 2 * Math.cos(uwL.rotY), 'os 2 ultrawides não podem sobrepor-se')
+  assert.ok(
+    s.macbook.x - s.macbook.w / 2 >= s.deskWing.x - s.deskWing.w / 2 &&
+      s.macbook.x + s.macbook.w / 2 <= s.deskWing.x + s.deskWing.w / 2 &&
+      s.macbook.z - s.macbook.d / 2 >= s.deskWing.z - s.deskWing.d / 2 &&
+      s.macbook.z + s.macbook.d / 2 <= s.deskWing.z + s.deskWing.d / 2,
+    'MacBook deve assentar integralmente na asa direita da secretária em L',
+  )
+
+  // Janela panorâmica de Lisboa (parede oeste), quadro de giz KPIs (parede norte), tapetes, plantas e luz quente
+  assert.ok(s.lisbonWindow.d >= 4.5, 'janela de Lisboa deve ser panorâmica (>= 4,5 m)')
+  assert.ok(s.chalkboard.w >= 2.0, 'quadro de giz KPIs deve ser largo e legível (>= 2,0 m)')
+  assert.ok(s.sofa.d >= 2.0, 'sofá deve ter dimensão executiva (>= 2,0 m)')
+  assert.equal(MUSE_RUGS.length, 2)
+  for (const r of MUSE_RUGS) boxInMuse(r.id, r)
+  assert.equal(overlaps(MUSE_RUGS[0], MUSE_RUGS[1]), false, 'tapetes do Muse não devem sobrepor-se')
+  assert.ok(MUSE_PLANTS.length >= 3, 'pelo menos 3 plantas no gabinete do Muse')
+  for (const p of MUSE_PLANTS) assert.equal(roomOf(p), 'muse', `planta fora da sala: ${p.id}`)
+  assert.equal(roomOf(s.lamps.floor), 'muse', 'candeeiro de pé fora da sala')
+  assert.equal(roomOf(s.lamps.desk), 'muse', 'candeeiro de secretária fora da sala')
+
+  // Ergonomia da secretária e linha reta desimpedida da porta até à cadeira
+  const { seat, screen } = DESKS.muse
+  assert.equal(roomOf(seat), 'muse')
+  assert.equal(roomOf(screen), 'muse')
+  const seatDist = Math.hypot(screen.x - seat.x, screen.z - seat.z)
+  assert.ok(seatDist >= 1.5 && seatDist <= 2.1, `distância seat-screen do Muse fora do esperado: ${seatDist}`)
+
+  const obstacles: [string, BoxZone][] = [
+    ['deskMain', s.deskMain],
+    ['deskWing', s.deskWing],
+    ['sofa', s.sofa],
+    ['coffeeTable', s.coffeeTable],
+    ['coffeeBar', s.coffeeBar],
+  ]
+  for (let i = 0; i <= 20; i++) {
+    const f = i / 20
+    const px = m.door.x + (seat.x - m.door.x) * f
+    const pz = m.door.z + (seat.z - m.door.z) * f
+    for (const [name, b] of obstacles) {
+      const inside = Math.abs(px - b.x) < b.w / 2 && Math.abs(pz - b.z) < b.d / 2
+      assert.equal(inside, false, `caminho da porta para a cadeira do Muse atravessa ${name} em (${px.toFixed(2)}, ${pz.toFixed(2)})`)
+    }
+  }
+})
+
+t('3D: o Muse chega à cadeira preta e sai dela sem atravessar os móveis (>= 15 cm de folga)', () => {
+  const s = MUSE_STUDIO
+  const furniture = { deskMain: s.deskMain, deskWing: s.deskWing, sofa: s.sofa, coffeeTable: s.coffeeTable, coffeeBar: s.coffeeBar }
+  const desk = placeFor('muse', 'a_trabalhar')
+  assert.deepEqual([desk.seat.z, desk.scoot!.z, desk.stand.z].map((z) => +z.toFixed(2)), [-5.35, -5.7, -5.83])
+  // ergonomia sentado: ancas a 35–50 cm do bordo frontal da secretária (mãos alcançam o teclado)
+  const deskFrontZ = s.deskMain.z + s.deskMain.d / 2
+  const reach = desk.scoot!.z - deskFrontZ
+  assert.ok(reach >= 0.35 && reach <= 0.5, `alcance sentado à secretária do Muse fora do ideal: ${reach.toFixed(2)} m`)
+  for (const other of [placeFor('muse', 'parado'), placeFor('muse', 'em_reuniao')]) {
+    for (const [from, to] of [[other, desk], [desk, other]]) {
+      for (const p of smoothPath(routeBetween(from.stand, from, to)).p) {
+        for (const [name, b] of Object.entries(furniture)) {
+          assert.ok(
+            Math.abs(p.x - b.x) > b.w / 2 + 0.15 || Math.abs(p.z - b.z) > b.d / 2 + 0.15,
+            `trajeto do Muse passa demasiado perto de ${name} em (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`,
+          )
+        }
+      }
+    }
   }
 })
 

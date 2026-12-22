@@ -24,7 +24,7 @@ export const CORRIDOR_Z = 0
 export const CORRIDOR_END = 12
 
 export const ROOMS: Record<RoomId, { label: string; sub: string; x0: number; x1: number; z0: number; z1: number; door: Vec; floor: string }> = {
-  muse: { label: 'Muse', sub: 'Gestão', x0: -12, x1: -4, z0: -8, z1: -1, door: { x: -8, z: -1 }, floor: '#e9e4da' },
+  muse: { label: 'Muse', sub: 'Gestão', x0: -12, x1: -4, z0: -8, z1: -1, door: { x: -8, z: -1 }, floor: '#e2d7c8' },
   claude: { label: 'Claude', sub: 'Estúdio de produção', x0: -4, x1: 4, z0: -8, z1: -1, door: { x: 0, z: -1 }, floor: '#f1e6dc' },
   gemini: { label: 'Gemini', sub: 'Ateliê de pesquisa', x0: 4, x1: 12, z0: -8, z1: -1, door: { x: 8, z: -1 }, floor: '#ece0cd' },
   atrio: { label: 'Átrio', sub: 'KPIs da loja', x0: -12, x1: -4, z0: 1, z1: 8, door: { x: -8, z: 1 }, floor: '#e6ebe8' },
@@ -36,12 +36,69 @@ export const ROOMS: Record<RoomId, { label: string; sub: string; x0: number; x1:
 
 /** Secretária de cada um: onde fica sentado (seat) e para onde olha (o ecrã). */
 export const DESKS: Record<Agent, { seat: Vec; screen: Vec }> = {
-  muse: { seat: { x: -8, z: -4.2 }, screen: { x: -8, z: -6 } },
+  muse: { seat: { x: -6.3, z: -5.25 }, screen: { x: -6.3, z: -7.05 } },
   claude: { seat: { x: 0, z: -4.2 }, screen: { x: 0, z: -6 } },
   gemini: { seat: { x: 6.25, z: -4.95 }, screen: { x: 6.25, z: -6.75 } },
 }
 
 export type BoxZone = { x: number; z: number; w: number; d: number }
+export type MonitorSpec = { id: string; x: number; z: number; w: number; h: number; rotY: number }
+
+/**
+ * Planta de precisão ao centímetro do escritório de sonho do Muse ("Gestão"):
+ * - Zona 1 (Nordeste): secretária em L de nogueira escura fumada, 2 ultrawides 21:9 em braço duplo, MacBook Pro na asa direita, cadeira preta ergonómica e painel ripado com luz quente 2700K
+ * - Zona 2 (Noroeste): quadro de giz de KPIs ao vivo em moldura de nogueira escura com luz de galeria quente, 100% desimpedido
+ * - Zona 3 (Oeste / Sudoeste): janela panorâmica de Lisboa (5,20 m, caixilho preto fino, peitoril em pedra lioz, vista Tejo / Ponte 25 de Abril), sofá em lã antracite, mesa de apoio e candeeiro de pé quente
+ * - Zona 4 (Sudeste): estação de café de especialidade (máquina espresso preta, moinho, chávenas) e apontamentos botânicos sem lixo visual
+ * Partilhada entre 3D, 2D e testes para garantir zero colisões e eixo de circulação livre desde a porta (-8, -1).
+ */
+export const MUSE_STUDIO = {
+  wallH: 2.25,
+  palette: {
+    floor: '#5d4230',
+    walnutDark: '#4a3222',
+    walnutDeep: '#2b1d14',
+    matteBlack: '#18191c',
+    charcoal: '#2a2c30',
+    graphite: '#3a3d42',
+    plasterWarm: '#ece6dc',
+    lioz: '#e8dfd1',
+    brassWarm: '#c89b54',
+    amberLight: '#ffd296',
+    slate: '#182422',
+    cognac: '#9e623c',
+    linen: '#ddd4c6',
+    silver: '#c9ccd1',
+  },
+  lisbonWindow: { x: -11.93, z: -4.4, w: 0.14, d: 5.2, sillY: 0.86, topY: 2.08 } as BoxZone & { sillY: number; topY: number },
+  chalkboard: { x: -9.75, z: -7.89, w: 2.44, d: 0.1, bottomY: 0.88, topY: 2.12 } as BoxZone & { bottomY: number; topY: number },
+  acousticWall: { x: -6.1, z: -7.9, w: 3.6, d: 0.08 } as BoxZone,
+  deskMain: { x: -6.3, z: -6.55, w: 2.6, d: 0.9 } as BoxZone,
+  deskWing: { x: -4.59, z: -5.9, w: 0.82, d: 2.2 } as BoxZone,
+  sofa: { x: -11.18, z: -3.45, w: 0.96, d: 2.3 } as BoxZone,
+  coffeeTable: { x: -9.84, z: -3.45, w: 0.62, d: 1.16 } as BoxZone,
+  coffeeBar: { x: -4.55, z: -2.95, w: 0.58, d: 1.8 } as BoxZone,
+  monitors: [
+    { id: 'muse-uw-left', x: -6.78, z: -6.76, w: 0.94, h: 0.4, rotY: 0.14 },
+    { id: 'muse-uw-right', x: -5.82, z: -6.76, w: 0.94, h: 0.4, rotY: -0.14 },
+  ] as readonly MonitorSpec[],
+  macbook: { x: -4.62, z: -5.48, w: 0.36, d: 0.25, rotY: -0.92 },
+  lamps: {
+    floor: { x: -11.38, z: -1.68 } as Vec,
+    desk: { x: -7.42, z: -6.76 } as Vec,
+  },
+} as const
+
+export const MUSE_RUGS: readonly RugSpec[] = [
+  { id: 'muse-desk', x: -6.1, z: -5.85, w: 3.6, d: 2.8, base: '#d9d0c1', accent: '#4a3222', trim: '#2b2d30', pattern: 'executive' },
+  { id: 'muse-lounge', x: -10.48, z: -3.45, w: 2.52, d: 3.0, base: '#e2d9ca', accent: '#9e623c', trim: '#34363a', pattern: 'lisbon-line' },
+]
+
+export const MUSE_PLANTS: readonly PlantSpec[] = [
+  { id: 'muse-olive', x: -11.4, z: -7.35, kind: 'tall', pot: '#2a2c30' },
+  { id: 'muse-monstera', x: -11.34, z: -5.45, kind: 'bush', pot: '#3b3530' },
+  { id: 'muse-ficus', x: -4.6, z: -1.52, kind: 'bush', pot: '#2a2c30' },
+]
 
 /**
  * Planta reestruturada do escritório do Gemini ("Ateliê de pesquisa"):
@@ -77,7 +134,7 @@ export const GEMINI_STUDIO = {
   entryBench: { x: 4.65, z: -2.75, w: 0.56, d: 1.85 } as BoxZone,
 } as const
 
-export type RugSpec = { id: string; x: number; z: number; w: number; d: number; base: string; accent: string; trim: string; pattern: 'observatory' | 'terracotta-arch' }
+export type RugSpec = { id: string; x: number; z: number; w: number; d: number; base: string; accent: string; trim: string; pattern: 'observatory' | 'terracotta-arch' | 'executive' | 'lisbon-line' }
 export const GEMINI_RUGS: readonly RugSpec[] = [
   { id: 'gemini', x: 6.3, z: -5.3, w: 4.1, d: 3.9, base: '#e8dfd0', accent: '#587462', trim: '#384775', pattern: 'observatory' },
   { id: 'gemini-lounge', x: 10.25, z: -3.55, w: 2.75, d: 3.25, base: '#efe5d6', accent: '#c86f4c', trim: '#d9a452', pattern: 'terracotta-arch' },

@@ -55,9 +55,11 @@ export function placeFor(agent: Agent, state: State, rest: Rest = 'sofa'): Place
   // para as mãos chegarem ao teclado. Ao levantar-se faz o contrário.
   const d = DESKS[agent]
   const stand = { x: d.seat.x, z: d.screen.z + 1.22 }
+  // O Muse tem a asa do L à direita e a porta à esquerda: contorna a cadeira pelo corredor central (-7,85).
+  const approachX = agent === 'muse' ? d.seat.x - 1.55 : d.seat.x + 0.85
   return {
     key: `d-${agent}`, room: agent, seat: { x: d.seat.x, z: d.screen.z + 1.7 }, scoot: { x: d.seat.x, z: d.screen.z + 1.35 }, stand, face: d.screen,
-    via: [{ x: d.seat.x + 0.85, z: -2.2 }, { x: d.seat.x + 0.85, z: stand.z }], hipY: 0.55, kind: 'desk',
+    via: [{ x: approachX, z: -2.2 }, { x: approachX, z: stand.z }], hipY: 0.55, kind: 'desk',
   }
 }
 

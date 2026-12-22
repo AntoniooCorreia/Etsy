@@ -54,6 +54,7 @@ const KPI_CORNERS = [[1, KPI_WALL.z0], [1, KPI_WALL.z1], [-1, KPI_WALL.z1], [-1,
 const FIT_POINTS = [
   ...[FLOOR.minX - 0.4, FLOOR.maxX + 0.4].flatMap((x) => [FLOOR.minZ - 0.4, FLOOR.maxZ + 0.4].flatMap((z) => [-0.4, 1.1].map((y) => new THREE.Vector3(x, y, z)))),
   ...KPI_CORNERS,
+  new THREE.Vector3(FLOOR.minX, 2.3, FLOOR.minZ),
   new THREE.Vector3(-10.5, 2.3, FLOOR.minZ),
   new THREE.Vector3(USAGE_WALL.x0, 3.2, USAGE_WALL.z + 0.2),
   new THREE.Vector3(USAGE_WALL.x1, 3.2, USAGE_WALL.z + 0.2),
@@ -202,13 +203,13 @@ export default function Office3D({ data, slot, quality = 'auto', open, onPick }:
     sun.shadow.radius = 4
     scene.add(sun, sun.target)
     const lamps = [
-      new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
+      new THREE.PointLight('#ffca86', 0, 12, 1.5),
       new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
       new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
       new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
       new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
     ]
-    const lampAt: [number, number, number][] = [[-8, 2.3, -4.5], [0, 2.3, -4.5], [8, 2.3, -4.5], [0, 2.3, 4.5], [8, 2.3, 5.2]]
+    const lampAt: [number, number, number][] = [[-7.4, 2.25, -4.8], [0, 2.3, -4.5], [8, 2.3, -4.5], [0, 2.3, 4.5], [8, 2.3, 5.2]]
     lamps.forEach((l, i) => {
       l.position.set(...lampAt[i])
       scene.add(l)
@@ -273,20 +274,34 @@ export default function Office3D({ data, slot, quality = 'auto', open, onPick }:
     overlay.appendChild(usageLink)
     const usageAt = new THREE.Vector3((USAGE_WALL.x0 + USAGE_WALL.x1) / 2, 3.9, USAGE_WALL.z + 0.2)
     const ray = new THREE.Raycaster()
-    const onBoard = (e: PointerEvent) => {
+    const hitBoard = (e: PointerEvent): 'usage' | 'kpi' | null => {
       const r = renderer.domElement.getBoundingClientRect()
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera)
-      return ray.intersectObject(built.usageMesh).length > 0
+      if (ray.intersectObject(built.usageMesh).length > 0) return 'usage'
+      if (ray.intersectObject(built.museChalkboardMesh).length > 0) return 'kpi'
+      return null
+    }
+    const openKpis = () => {
+      const target = document.getElementById('quadro-kpis')
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        target.focus({ preventScroll: true })
+      }
+      if (window.location.hash !== '#quadro-kpis') window.location.hash = '#quadro-kpis'
     }
     // só conta como toque se o dedo ou o rato não arrastou a câmara
     let down: { x: number; y: number } | null = null
     renderer.domElement.addEventListener('pointerdown', (e) => (down = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : null))
     renderer.domElement.addEventListener('pointerup', (e) => {
-      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && onBoard(e)) openUsage.current()
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
+        const hit = hitBoard(e)
+        if (hit === 'usage') openUsage.current()
+        else if (hit === 'kpi') openKpis()
+      }
       down = null
     })
     renderer.domElement.addEventListener('pointermove', (e) => {
-      if (!e.buttons) renderer.domElement.style.cursor = onBoard(e) ? 'pointer' : ''
+      if (!e.buttons) renderer.domElement.style.cursor = hitBoard(e) ? 'pointer' : ''
     })
 
     /* ---------------- qualidade ---------------- */
@@ -316,9 +331,10 @@ export default function Office3D({ data, slot, quality = 'auto', open, onPick }:
       scene.environmentIntensity = 0.22 + 0.2 * light
       for (const l of lamps) l.intensity = night * 3.5
       built.lampShade.emissiveIntensity = night * 1.2
+      built.drawLisbon(light)
       scene.background = new THREE.Color().lerpColors(new THREE.Color('#1d2433'), new THREE.Color('#e9ece8'), light)
     }
-    const live = new Set<THREE.Material>([...Object.values(built.screens), built.lampShade])
+    const live = new Set<THREE.Material>([...Object.values(built.screens).flat(), built.lampShade])
     const lamCache = new Map<THREE.MeshStandardMaterial, THREE.MeshLambertMaterial>()
     const swaps = new Map<THREE.Mesh, { std: THREE.MeshStandardMaterial; lam: THREE.MeshLambertMaterial }>()
     scene.traverse((o) => {
@@ -382,7 +398,7 @@ export default function Office3D({ data, slot, quality = 'auto', open, onPick }:
         const c = ctls[p.agent]
         const live = p.signal === 'descanso' || d.tokens[p.agent]
         const working = p.signal === 'vivo' && live && (p.state === 'a_trabalhar' || p.state === 'a_rever')
-        built.screens[p.agent].emissiveIntensity = working ? 1.15 : 0
+        for (const sm of built.screens[p.agent]) sm.emissiveIntensity = working ? 1.15 : 0
         c.bubble.textContent = `${AUTHOR_LABEL[p.agent]} · ${bubbleText(p, d, slot)}`
         c.bubble.setAttribute('aria-label', triggerLabel(p.agent, bubbleText(p, d, slot)))
         c.bubble.classList.toggle('off', !live)

@@ -3,12 +3,13 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { AGENTS, type Agent } from '@/lib/team-shared'
 import { PERIOD_SHORT } from '@/lib/usage-shared'
-import { CORRIDOR_END, DESKS, FLOOR, GEMINI_STUDIO, KPI_WALL, ROOMS, USAGE_WALL, type RoomId, type Vec } from '../layout-map'
+import { CORRIDOR_END, DESKS, FLOOR, GEMINI_STUDIO, KPI_WALL, MUSE_STUDIO, ROOMS, USAGE_WALL, type RoomId, type Vec } from '../layout-map'
 import { fmtEur, fmtNum } from '../helpers'
 import type { OfficeData } from '../types'
 import { carpet, concrete, fabric, plaster, screenUI, tiles, woodFloor, woodPanel } from './textures'
 import { placeFor } from './places'
 import { geminiChair, geminiRoom } from './gemini-office'
+import { museChair, museRoom } from './muse-office'
 
 /**
  * Edifício e mobiliário do Office. Tudo o que não mexe é juntado no fim num punhado de malhas
@@ -281,18 +282,35 @@ function walls(g: THREE.Group, mats: Mats) {
         seg(r.door.x + DOOR / 2, z0, x1, z1, glass)
         // ombreiras da porta
         for (const s of [-1, 1]) box(g, 0.06, WALL_H + 0.02, WALL_T + 0.04, mats.trim, r.door.x + (s * DOOR) / 2, (WALL_H + 0.02) / 2, z0)
-      } else seg(x0, z0, x1, z1, glass, id === 'gemini' && horiz ? GEMINI_BACK_H : WALL_H)
+      } else if (id === 'muse' && !horiz && x0 === r.x0) {
+        // parede oeste do Muse com vão real para a janela panorâmica de Lisboa
+        const win = MUSE_STUDIO.lisbonWindow
+        const winZ0 = win.z - win.d / 2
+        const winZ1 = win.z + win.d / 2
+        const h = MUSE_STUDIO.wallH
+        seg(x0, z0, x0, winZ0, false, h)
+        seg(x0, winZ1, x0, z1, false, h)
+        // peitoril / parede baixa abaixo da janela
+        box(g, WALL_T, win.sillY, win.d, mats.wall, x0, win.sillY / 2, win.z)
+        box(g, WALL_T + 0.03, 0.09, win.d, mats.base, x0, 0.045, win.z)
+        // verga superior acima da janela
+        const lintelH = h - win.topY
+        box(g, WALL_T, lintelH, win.d, mats.wall, x0, win.topY + lintelH / 2, win.z)
+        box(g, WALL_T + 0.02, 0.035, win.d, mats.trim, x0, h + 0.0175, win.z)
+      } else {
+        const wallH = id === 'muse' && horiz && z0 === r.z0 ? MUSE_STUDIO.wallH : id === 'gemini' && horiz ? GEMINI_BACK_H : WALL_H
+        seg(x0, z0, x1, z1, glass, wallH)
+      }
     }
   }
 }
 
-/** Secretária do Muse e do Claude; a do Gemini vem com o ateliê dele (gemini-office.ts). */
-function desk(g: THREE.Group, mats: Mats, agent: Exclude<Agent, 'gemini'>) {
+/** Secretária do Claude; as do Muse (muse-office.ts) e do Gemini (gemini-office.ts) vêm com os gabinetes próprios. */
+function desk(g: THREE.Group, mats: Mats, agent: 'claude') {
   const { screen } = DESKS[agent]
   const x = screen.x
   const z = screen.z + 0.4
-  const top = agent === 'muse' ? mats.walnut : mats.oakDesk
-  box(g, 2.2, 0.045, 1.0, top, x, 0.75, z, 0.015)
+  box(g, 2.2, 0.045, 1.0, mats.oakDesk, x, 0.75, z, 0.015)
   // pés em L metálicos e barra de cabos
   for (const s of [-1, 1]) {
     box(g, 0.05, 0.72, 0.05, mats.metal, x + s * 1.02, 0.36, z - 0.42)
@@ -312,22 +330,10 @@ function desk(g: THREE.Group, mats: Mats, agent: Exclude<Agent, 'gemini'>) {
   arm.rotation.x = 0.35
   const head = cyl(g, 0.04, 0.07, 0.1, mats.metal, x - 0.9, 1.2, z - 0.12, 14)
   head.rotation.x = 0.9
-  if (agent === 'muse') {
-    // MacBook prateado aberto, papéis de revisão
-    box(g, 0.32, 0.012, 0.22, mats.aluminium, x + 0.65, 0.78, z + 0.2, 0.005)
-    const lid = box(g, 0.32, 0.22, 0.008, mats.aluminium, x + 0.65, 0.89, z + 0.09, 0.004)
-    lid.rotation.x = -0.25
-    for (let i = 0; i < 3; i++) {
-      const p = box(g, 0.21, 0.002, 0.3, mats.paper, x - 0.45 + i * 0.03, 0.775 + i * 0.002, z + 0.2, 0)
-      p.rotation.y = -0.15 + i * 0.12
-    }
-  }
-  if (agent === 'claude') {
-    // caderno aberto e mesa digitalizadora
-    box(g, 0.42, 0.012, 0.28, mats.paper, x - 0.45, 0.78, z + 0.25)
-    box(g, 0.34, 0.01, 0.24, mats.blackPlastic, x + 0.65, 0.778, z + 0.2, 0.01)
-    bookshelf(g, mats, x + 3.2, -7.65, 0, 5)
-  }
+  // caderno aberto e mesa digitalizadora
+  box(g, 0.42, 0.012, 0.28, mats.paper, x - 0.45, 0.78, z + 0.25)
+  box(g, 0.34, 0.01, 0.24, mats.blackPlastic, x + 0.65, 0.778, z + 0.2, 0.01)
+  bookshelf(g, mats, x + 3.2, -7.65, 0, 5)
   // monitor: braço, moldura fina e ecrã (material à parte, para acender)
   cyl(g, 0.09, 0.1, 0.015, mats.metal, x, 0.78, z - 0.35, 16)
   box(g, 0.04, 0.38, 0.03, mats.metal, x, 0.97, z - 0.36)
@@ -395,14 +401,8 @@ function atrio(g: THREE.Group, mats: Mats) {
 }
 
 function officeDecor(g: THREE.Group, mats: Mats) {
-  plant(g, mats, -11.3, -7.3, 1.2, 21)
-  plant(g, mats, -4.7, -7.3, 0.9, 22)
   plant(g, mats, 3.3, -2.0, 0.9, 23)
-  bookshelf(g, mats, -10.6, -7.65, 0, 25)
-  // sofá pequeno no gabinete do Muse (gestão)
-  box(g, 1.4, 0.4, 0.7, mats.chairFab, -10.6, 0.2, -2.0, 0.06)
-  box(g, 1.4, 0.4, 0.18, mats.chairFab, -10.6, 0.55, -1.72, 0.06)
-  for (const [x, z] of [[-8, -4.5], [0, -4.5]]) lamp(g, mats, x, z, 2.1)
+  lamp(g, mats, 0, -4.5, 2.1)
 }
 
 /** Sala Usage: mesa alta com bancos virados para o quadro, armário de servidores e plantas. */
@@ -598,7 +598,9 @@ export function buildWorld() {
   const statics = new THREE.Group()
   floors(statics, mats)
   walls(statics, mats)
-  desk(statics, mats, 'muse')
+  const muse = museRoom(mats.lampShade, mats.glass)
+  statics.add(muse.staticGroup)
+  mats.tex.push(...muse.textures)
   desk(statics, mats, 'claude')
   const gemini = geminiRoom(mats.lampShade)
   statics.add(gemini.group)
@@ -608,7 +610,11 @@ export function buildWorld() {
   atrio(statics, mats)
   officeDecor(statics, mats)
   usageRoom(statics, mats)
-  const drawKpi = kpiBoard(statics, mats)
+  const drawAtrioKpi = kpiBoard(statics, mats)
+  const drawKpi = (k: OfficeData['kpis']) => {
+    drawAtrioKpi(k)
+    muse.drawChalkboard(k)
+  }
   const drawTV = meetingTV(statics, mats)
   const usage = usageBoard3d(statics, mats)
   // os quadros (canvas) não se juntam: ficam à parte para se poderem redesenhar
@@ -618,12 +624,13 @@ export function buildWorld() {
   const merged = mergeStatic(statics)
   const world = new THREE.Group()
   world.add(merged)
+  world.add(muse.dynamicGroup)
   for (const b of boards) world.add(b)
 
   // ecrãs dos monitores: acendem quando o agente está a trabalhar (estado real)
-  const screens = {} as Record<Agent, THREE.MeshStandardMaterial>
-  const uiKind: Record<Agent, 'gestao' | 'producao' | 'lab'> = { muse: 'gestao', claude: 'producao', gemini: 'lab' }
-  for (const a of AGENTS) {
+  const screens: Record<Agent, THREE.MeshStandardMaterial[]> = { muse: muse.screens, claude: [], gemini: [] }
+  const uiKind: Record<Exclude<Agent, 'muse'>, 'producao' | 'lab'> = { claude: 'producao', gemini: 'lab' }
+  for (const a of ['claude', 'gemini'] as const) {
     const tex = screenUI(uiKind[a])
     mats.tex.push(tex)
     const sm = new THREE.MeshStandardMaterial({ color: '#0d0f12', roughness: 0.25, metalness: 0.1, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0 })
@@ -631,7 +638,7 @@ export function buildWorld() {
     // o ultrawide do Gemini está pousado na secretária dele, não no braço das outras
     s.position.set(DESKS[a].screen.x, 1.2, a === 'gemini' ? GEMINI_STUDIO.deskMain.z - 0.24 : DESKS[a].screen.z + 0.4 - 0.3)
     world.add(s)
-    screens[a] = sm
+    screens[a] = [sm]
   }
 
   // cadeiras dos lugares dos agentes (mexem: rolam com o agente ao sentar)
@@ -639,7 +646,7 @@ export function buildWorld() {
   for (const a of AGENTS) {
     for (const st of ['a_trabalhar', 'em_reuniao'] as const) {
       const p = placeFor(a, st)
-      const obj = p.kind === 'desk' ? (a === 'gemini' ? geminiChair() : officeChair(mats, a === 'muse' ? mats.chairFab : mats.chairWarm)) : meetingChair(mats)
+      const obj = p.kind === 'desk' ? (a === 'muse' ? museChair() : a === 'gemini' ? geminiChair() : officeChair(mats, mats.chairWarm)) : meetingChair(mats)
       const heading = faceAngle(p.seat, p.face)
       obj.position.set(p.seat.x, 0, p.seat.z)
       obj.rotation.y = heading
@@ -666,5 +673,18 @@ export function buildWorld() {
     for (const v of Object.values(mats.floor)) v.dispose()
   }
 
-  return { world, screens, chairs, drawKpi, drawTV, drawUsage: usage.draw, usageMesh: usage.mesh, lampShade: mats.lampShade, bulb: mats.bulb, dispose }
+  return {
+    world,
+    screens,
+    chairs,
+    drawKpi,
+    drawLisbon: muse.drawLisbon,
+    museChalkboardMesh: muse.chalkboardMesh,
+    drawTV,
+    drawUsage: usage.draw,
+    usageMesh: usage.mesh,
+    lampShade: mats.lampShade,
+    bulb: mats.bulb,
+    dispose,
+  }
 }
