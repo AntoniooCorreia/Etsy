@@ -13,6 +13,9 @@ const Office3D = dynamic(() => import('./office3d'), { ssr: false, loading: () =
 
 type Mode = '3d' | '2d'
 const PREF_KEY = 'office-view'
+const QUALITY_KEY = 'office-quality'
+type Quality = 'auto' | 'alta' | 'media' | 'baixa'
+const QUALITIES: [Quality, string][] = [['auto', 'Auto'], ['alta', 'Alta'], ['media', 'Média'], ['baixa', 'Baixa']]
 
 /** 2D no telemóvel, com "menos movimento", sem WebGL ou em máquinas fracas; o António pode trocar à mão. */
 function autoMode(): Mode {
@@ -32,10 +35,17 @@ function autoMode(): Mode {
 
 export function OfficeScene({ data }: { data: OfficeData }) {
   const [mode, setMode] = useState<Mode | null>(null)
+  const [quality, setQuality] = useState<Quality>('auto')
   useEffect(() => {
     const saved = localStorage.getItem(PREF_KEY) as Mode | null
     setMode(saved === '2d' || saved === '3d' ? saved : autoMode())
+    const q = localStorage.getItem(QUALITY_KEY) as Quality | null
+    if (q && QUALITIES.some(([k]) => k === q)) setQuality(q)
   }, [])
+  const pickQ = (q: Quality) => {
+    localStorage.setItem(QUALITY_KEY, q)
+    setQuality(q)
+  }
   const pick = (m: Mode) => {
     localStorage.setItem(PREF_KEY, m)
     setMode(m)
@@ -51,12 +61,20 @@ export function OfficeScene({ data }: { data: OfficeData }) {
             </span>
           ))}
         </div>
+        {mode === '3d' && (
+          <label className="quality">
+            Qualidade
+            <select value={quality} onChange={(e) => pickQ(e.target.value as Quality)}>
+              {QUALITIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </label>
+        )}
         <div className="seg" role="group" aria-label="Vista">
           <button className={mode === '3d' ? 'on' : ''} onClick={() => pick('3d')}>3D</button>
           <button className={mode === '2d' ? 'on' : ''} onClick={() => pick('2d')}>2D</button>
         </div>
       </div>
-      {mode === null ? <div className="office-loading" /> : mode === '3d' ? <Office3D data={data} /> : <Office2D data={data} />}
+      {mode === null ? <div className="office-loading" /> : mode === '3d' ? <Office3D data={data} quality={quality} /> : <Office2D data={data} />}
     </section>
   )
 }
