@@ -48,6 +48,22 @@ select pg_temp.ok('o mesmo id com outro conteúdo é recusado', shop.gemini_task
 select pg_temp.refused('sem registo do Muse não entra', 'service_role', $q$select shop.gemini_task_add('{"key":"t-sem","type":"texto","title":"Sem ok","brief":{},"context":[]}', 'muse')$q$);
 select pg_temp.refused('o Gemini não mete tarefas', 'service_role', $q$select shop.gemini_task_add('{"key":"t-gem","type":"texto","title":"Do Gemini","brief":{},"context":[],"approval_ref":"inventado"}', 'gemini')$q$);
 
+-- o Claude mete tarefas, e só isso
+begin;
+select shop.gemini_task_add(pg_temp.task('t-claude'), 'claude') as cl \gset
+select pg_temp.ok('a tarefa do Claude entra na fila em nome dele', :'cl'::jsonb ->> 'state' = 'queued' and (select added_by = 'claude' from shop.gemini_tasks where key = 't-claude'));
+select pg_temp.refused('o Claude não muda o teto', 'service_role', $q$select shop.gemini_mode_set('claude', null, 12, 8)$q$);
+select pg_temp.refused('o Claude não rejeita a própria tarefa', 'service_role', $q$select shop.gemini_task_review((select id from shop.gemini_tasks where key = 't-claude'), 'rejeitar', 'claude')$q$);
+select shop.gemini_mode_set('muse', true);
+update shop.gemini_tasks set queued_at = now() - interval '1 day' where key = 't-claude';
+select shop.gemini_task_claim() as cc \gset
+select pg_temp.finish(:'cc'::jsonb, 'needs_review', null, '{"texto":"x"}');
+select pg_temp.ok('o resultado da tarefa do Claude espera pelo Muse', pg_temp.state('t-claude') = 'needs_review');
+select pg_temp.refused('o Claude não aprova o resultado', 'service_role', $q$select shop.gemini_task_review((select id from shop.gemini_tasks where key = 't-claude'), 'aprovar', 'claude', 'registo inventado')$q$);
+select pg_temp.refused('o Claude não manda refazer', 'service_role', $q$select shop.gemini_task_review((select id from shop.gemini_tasks where key = 't-claude'), 'refazer', 'claude', null, 'outra vez')$q$);
+select pg_temp.ok('o Muse aprova o resultado', shop.gemini_task_review((select id from shop.gemini_tasks where key = 't-claude'), 'aprovar', 'muse', 'diário 22 Dez 10:00') ->> 'state' = 'done');
+rollback;
+
 -- reclamar, uma de cada vez
 select shop.gemini_mode_set('muse', true);
 select pg_temp.ok('defaults: 4 por dia, 2 para tarefas', (select active and daily_cap = 4 and task_cap = 2 and actor = 'muse' from shop.gemini_mode order by id desc limit 1));

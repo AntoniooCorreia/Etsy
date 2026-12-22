@@ -16,7 +16,7 @@ import {
 import { QUEUE_TASK } from './team-shared'
 
 /**
- * "Gemini assume produção": corre no servidor as tarefas já aprovadas pelo Muse quando o Claude está sem uso.
+ * "Gemini assume produção": corre no servidor as tarefas autorizadas (metidas pelo Muse, pelo António ou pelo Claude) quando o Claude está sem uso.
  *
  *   ligar (Muse ou António) → fila (shop.gemini_tasks) → reservar 1 chamada → Gemini → validar → rascunho
  *   → [produto: o servidor desenha as imagens e o PDF/XLSX e guarda-os no storage] → revisão do Muse
@@ -26,6 +26,8 @@ import { QUEUE_TASK } from './team-shared'
  */
 
 export type Actor = 'muse' | 'antonio'
+/** Quem pode meter tarefas. O Claude entra só aqui: nunca é um Actor, por isso não liga, não muda tetos e não decide. */
+export type TaskAuthor = Actor | 'claude'
 
 const TASK_TIMEOUT_MS = 120_000
 const TASK_MAX_CHARS = 600_000
@@ -314,8 +316,8 @@ export async function setMode(actor: Actor, p: { ativo?: boolean; teto_dia?: num
 
 const readRepo = (path: string) => readFile(join(/* turbopackIgnore: true */ process.cwd(), path), 'utf8')
 
-/** Mete na fila uma tarefa que o Muse já aprovou. Entra também com o modo desligado, mas só corre com ele ligado. */
-export async function addTask(json: unknown, actor: Actor): Promise<Result<{ id: string; key: string; state: string; repetida: boolean }>> {
+/** Mete na fila uma tarefa autorizada (Muse, António ou Claude com a autorização deles). O resultado é sempre revisto pelo Muse. Entra também com o modo desligado, mas só corre com ele ligado. */
+export async function addTask(json: unknown, actor: TaskAuthor): Promise<Result<{ id: string; key: string; state: string; repetida: boolean }>> {
   const parsed = taskSchema.safeParse(json)
   if (!parsed.success) return no(400, `Tarefa inválida: ${parsed.error.issues.slice(0, 8).map((i) => `${i.path.join('.') || 'raiz'}: ${i.message}`).join('; ')}`)
   const t = parsed.data

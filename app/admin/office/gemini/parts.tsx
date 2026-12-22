@@ -10,8 +10,8 @@ export const TASK_STATE: Record<TaskSummary['state'], [string, string]> = {
   queued: ['Na fila', 'ready'], running: ['A correr', 'sending'], needs_review: ['À espera do Muse', 'draft'], done: ['Aprovada', 'active'],
   failed: ['Falhou', 'failed'], blocked: ['Bloqueada', 'failed'], rejected: ['Rejeitada', 'archived'],
 }
-const WHO = { muse: 'Muse', antonio: 'António' } as const
-export const who = (a: 'muse' | 'antonio' | null) => (a ? WHO[a] : '—')
+const WHO = { muse: 'Muse', antonio: 'António', claude: 'Claude' } as const
+export const who = (a: keyof typeof WHO | null) => (a ? WHO[a] : '—')
 
 /** Interruptor "Gemini assume produção", com o estado, quem mudou e quando. */
 export function ProductionSwitch({ s, compact = false }: { s: ProductionStatus | null; compact?: boolean }) {

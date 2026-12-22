@@ -33,7 +33,7 @@ export default async function GeminiPage({ searchParams }: { searchParams: Promi
       <div className="page-head">
         <div>
           <h1>Gemini em produção</h1>
-          <p>Quando o Claude está sem uso, o servidor corre aqui tarefas que o Muse já aprovou. Tudo o que sai é rascunho até o Muse decidir.</p>
+          <p>Quando o Claude está sem uso, o servidor corre aqui tarefas autorizadas, metidas pelo Muse, por ti ou pelo Claude. Tudo o que sai é rascunho até o Muse decidir.</p>
         </div>
       </div>
       <Flash ok={sp.ok} error={sp.error} />
@@ -103,7 +103,7 @@ function Detail({ task: t, outputs, calls }: NonNullable<Awaited<ReturnType<type
       <header><h2>{t.title}</h2><StateBadge s={t.state} /></header>
       <div className="body">
         <p className="muted small">
-          {t.key} · {TASK_TYPE_LABEL[t.type]} · metida por {who(t.added_by)} {when(t.created_at)} · ok do Muse: {t.approval_ref}
+          {t.key} · {TASK_TYPE_LABEL[t.type]} · metida por {who(t.added_by)} {when(t.created_at)} · {t.added_by === 'claude' ? 'autorização' : 'ok do Muse'}: {t.approval_ref}
           {t.listing_id && <> · <Link href={`/admin/anuncios/${t.listing_id}`}>Abrir o anúncio na fila do painel →</Link></>}
         </p>
         {t.reason && <div className="error-box">{t.reason}</div>}

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import {
   ANSWER_LABEL, GEMINI_ENDPOINT, GEMINI_MODEL, GeminiError, MAX_ANSWER, MAX_QUESTION, MAX_QUESTIONS, MAX_SUMMARY,
-  PRESENCE, PRESENCE_CALL, apiReason, askGemini, buildInput, isPresenceCall, mayCallByToken, presenceBlocked, runGeminiPresence, cleanAnswer, parseText, questionsToGemini, redact, runGeminiMeeting, triggersGemini,
+  PRESENCE, PRESENCE_CALL, apiReason, askGemini, buildInput, isPresenceCall, mayAddTaskByToken, mayCallByToken, presenceBlocked, runGeminiPresence, cleanAnswer, parseText, questionsToGemini, redact, runGeminiMeeting, triggersGemini,
   type GeminiDeps, type Metrics,
 } from '../lib/gemini'
 import { DEFAULT_SETTINGS, SHORT_TASKS, type TeamMessage } from '../lib/team'
@@ -338,6 +338,7 @@ t('presença: conta para o mesmo teto de 4; atingido, não chama', async () => {
 
 t('autorização: por token só o Muse; só pedidos de presença do António; pausa, desligado e sem chave', async () => {
   assert.deepEqual([mayCallByToken('muse'), mayCallByToken('claude'), mayCallByToken('gemini'), mayCallByToken(null)], [true, false, false, false])
+  assert.deepEqual([mayAddTaskByToken('muse'), mayAddTaskByToken('claude'), mayAddTaskByToken('gemini'), mayAddTaskByToken(null)], [true, true, false, false])
   assert.equal(isPresenceCall(call()), true)
   const f = fakeFetch(() => new Response(reply('x')))
   for (const p of [{ author: 'claude' }, { author: 'muse' }, { depth: 1 }, { mentions: [] }, { channel: 'aprovacoes' }, { body: '@gemini que preço pões?' }] as Partial<TeamMessage>[]) {

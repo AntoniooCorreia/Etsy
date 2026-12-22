@@ -27,3 +27,4 @@ create table shop.listings (
 \ir ../supabase/migrations/20261224_gemini_presence.sql
 \ir ../supabase/migrations/20261225_gemini_antigravity.sql
 \ir ../supabase/migrations/20261226_gemini_producao.sql
+\ir ../supabase/migrations/20261228_gemini_claude_tarefas.sql

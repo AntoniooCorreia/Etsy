@@ -463,3 +463,6 @@ export async function callsToday(): Promise<number> {
 
 /** Quem pode usar a rota: só o Muse. O António usa o botão, com a sessão do painel. */
 export const mayCallByToken = (agent: Agent | null) => agent === 'muse'
+
+/** Quem pode meter tarefas na fila por token. O Claude só mete: não liga o modo, não muda tetos e não decide resultados. */
+export const mayAddTaskByToken = (agent: Agent | null): agent is 'muse' | 'claude' => agent === 'muse' || agent === 'claude'
