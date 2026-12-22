@@ -11,7 +11,7 @@ import type { OfficeData } from '../app/admin/office/types'
 
 const dom = new JSDOM('<!doctype html><body><div id="app"></div></body>', { url: 'http://localhost/admin/office' })
 const { window } = dom
-Object.assign(globalThis, { window, document: window.document, localStorage: window.localStorage, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
+Object.assign(globalThis, { window, self: window, document: window.document, localStorage: window.localStorage, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
 window.localStorage.setItem('office-view', '2d')
 
 let n = 0
@@ -86,7 +86,7 @@ const data = (jobs: Partial<Record<Agent, AgentJobs>>): OfficeData => ({
   tokens: { muse: true, claude: true, gemini: true },
   calls: { muse: 0, claude: 0, gemini: 0 },
   enabled: { muse: true, claude: true, gemini: true },
-  paused: false, kpis: null, now: NOW.toISOString(),
+  paused: false, kpis: null, usage: null, now: NOW.toISOString(),
 })
 const $ = <T extends Element = HTMLElement>(s: string) => window.document.querySelector(s) as unknown as T | null
 const panel = () => $('.jobs-panel')

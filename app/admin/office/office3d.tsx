@@ -1,11 +1,12 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { AGENTS, AUTHOR_LABEL, type Agent } from '@/lib/team-shared'
-import { ROOMS, daylight, type RoomId, type Vec } from './layout-map'
+import { FLOOR, ROOMS, USAGE_HREF, USAGE_WALL, daylight, type RoomId, type Vec } from './layout-map'
 import { bubbleText } from './helpers'
 import { panelId, triggerLabel } from './jobs'
 import type { OfficeData } from './types'
@@ -88,6 +89,8 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
   const latest = useRef<OfficeData>(data)
   const latestQ = useRef<Quality>(quality)
   const pick = useRef(onPick)
+  const router = useRouter()
+  const openUsage = useRef(() => router.push(USAGE_HREF))
 
   useEffect(() => {
     const el = host.current!
@@ -109,12 +112,14 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     scene.environment = envRT.texture
     scene.environmentIntensity = 0.4
 
-    const VIEW = 15
+    const VIEW = 19
+    const CX = (FLOOR.minX + FLOOR.maxX) / 2 // centro da planta
     const camera = new THREE.OrthographicCamera(-VIEW, VIEW, VIEW, -VIEW, 0.1, 200)
-    camera.position.set(20, 22, 24)
-    camera.lookAt(0, 0, 0)
+    camera.position.set(CX + 20, 22, 24)
+    camera.lookAt(CX, 0, 0)
 
     const controls = new OrbitControls(camera, renderer.domElement)
+    controls.target.set(CX, 0, 0)
     controls.enableDamping = true
     controls.dampingFactor = 0.08
     controls.enablePan = false
@@ -130,10 +135,10 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     const hemi = new THREE.HemisphereLight('#eef3ff', '#b9ab95', 0.45)
     scene.add(hemi)
     const sun = new THREE.DirectionalLight('#fff1dc', 3.4)
-    sun.position.set(-13, 21, -3)
-    sun.target.position.set(0, 0, 0)
-    sun.shadow.camera.left = -15
-    sun.shadow.camera.right = 15
+    sun.position.set(CX - 13, 21, -3)
+    sun.target.position.set(CX, 0, 0)
+    sun.shadow.camera.left = -17
+    sun.shadow.camera.right = 17
     sun.shadow.camera.top = 13
     sun.shadow.camera.bottom = -13
     sun.shadow.camera.near = 5
@@ -190,6 +195,35 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
       div.querySelector('span')!.textContent = r.sub
       overlay.appendChild(div)
       return { div, at: new THREE.Vector3((r.x0 + r.x1) / 2, 0.05, r.z1 - 0.7) }
+    })
+
+    // quadro da sala Usage: a etiqueta é um link (teclado incluído) e o próprio quadro também se pode carregar
+    const usageLink = document.createElement('a')
+    usageLink.href = USAGE_HREF
+    usageLink.className = 'bubble3d board3d'
+    usageLink.textContent = 'Abrir Usage'
+    usageLink.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return
+      e.preventDefault()
+      openUsage.current()
+    })
+    overlay.appendChild(usageLink)
+    const usageAt = new THREE.Vector3((USAGE_WALL.x0 + USAGE_WALL.x1) / 2, 3.9, USAGE_WALL.z + 0.2)
+    const ray = new THREE.Raycaster()
+    const onBoard = (e: PointerEvent) => {
+      const r = renderer.domElement.getBoundingClientRect()
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera)
+      return ray.intersectObject(built.usageMesh).length > 0
+    }
+    // só conta como toque se o dedo ou o rato não arrastou a câmara
+    let down: { x: number; y: number } | null = null
+    renderer.domElement.addEventListener('pointerdown', (e) => (down = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : null))
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && onBoard(e)) openUsage.current()
+      down = null
+    })
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (!e.buttons) renderer.domElement.style.cursor = onBoard(e) ? 'pointer' : ''
     })
 
     /* ---------------- qualidade ---------------- */
@@ -279,6 +313,7 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
     const apply = (d: OfficeData) => {
       built.drawKpi(d.kpis)
       built.drawTV(d.now)
+      built.drawUsage(d.usage)
       light = daylight(new Date(d.now))
       applyLight()
       for (const p of d.presence) {
@@ -495,6 +530,8 @@ export default function Office3D({ data, quality = 'auto', open, onPick }: Props
         v.copy(l.at).project(camera)
         l.div.style.transform = `translate(-50%, -50%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`
       }
+      v.copy(usageAt).project(camera)
+      usageLink.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`
       const placed: { x: number; y: number }[] = []
       const pts = AGENTS.map((a) => {
         const c = ctls[a]
