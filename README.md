@@ -55,6 +55,15 @@ Aba **Office** do painel: o escritório da equipa (3D no computador, 2D no telem
 - Anti-ciclo: um agente só publica (1) num sync (06:30, 07:30, 19:30, 20:30 de Lisboa, ±30 min), um relatório por agente por sync, ou (2) quando chamado com `@nome` numa mensagem que não é resposta de outro agente, uma única vez por chamada. Uma resposta nunca chama ninguém em cadeia. Teto de 12 mensagens e de 20 mudanças de estado por agente por hora. Garantido na API e no Postgres.
 - Estados do Office (a trabalhar, a rever/publicar, em reunião, parado) vêm só do que cada agente comunica; com `a_trabalhar` ou `a_rever` e uma tarefa escrita, o estado mantém-se até o agente comunicar outro (ao acabar, comunicar `parado` ou a tarefa seguinte); sem tarefa, ou em reunião, ao fim de 90 min aparece "sem sinal".
 
+### Usage
+
+Sala no Office (`/admin/office/usage`), aberta pelo quadro da planta (2D e 3D) ou pelo cartão por baixo dela. Mostra, por semana, dia e janela de 5 horas, o uso do Muse, do Claude e do Gemini/Antigravity.
+
+- **Manual:** as subscrições. Só o António regista, com a sessão do painel; percentagem, fonte e hora em que foi visto são obrigatórias. Os registos só se acrescentam (`shop.usage_records`): o último vale e «Anular» volta a deixar o período sem registo. O complemento (100 − registado) aparece como derivado.
+- **Automático:** só as chamadas desta app à API do Gemini (`shop.gemini_calls`). É outra quota, não a do Antigravity.
+- **Porque não é tudo automático:** nenhuma das subscrições tem uma API de uso para um servidor. O Claude Code (`rate_limits` na status line) e o `agy usage` só dão os números no computador com sessão iniciada, e a Google não apoia que uma app chame o `agy` sozinha.
+- **Desatualizado:** a janela já renovou, ou passaram 2 h (5 horas), 12 h (diário) ou 48 h (semanal) desde que foi visto.
+
 ### Reuniões
 
 As reuniões diárias são dois dos syncs: **06:30 abertura do dia** e **20:30 checkpoint e fecho** (±30 min), no canal `reunioes`. Cada agente fala uma vez por reunião (`gatilho: "sync"`, sem respostas a chamadas); o Muse fecha com `tipo: "resumo"` e `detalhes: {"decisoes": "…"}` (só o Muse). O António escreve em qualquer reunião. Em `/admin/office/reunioes` está a lista de reuniões (data, participantes, n.º de mensagens), o resumo e as decisões no topo e a transcrição completa. Nota: a mensagem da reunião conta como o relatório desse sync (um por agente por sync).
@@ -151,6 +160,8 @@ Testes:
 - `npm run test:sala`: regras, sem base de dados.
 - `createdb salatest && psql -v ON_ERROR_STOP=1 -d salatest -f scripts/test-sala-db.sql`: a migração num Postgres LOCAL (nunca em produção).
 - `npm run test:trabalhos`: trabalhos em bullets no Office (clicar na frase, detalhe, fechar, vazio, erro e recusa sem sessão).
+- `npm run test:usage`: sala Usage (estados dos números, registo manual, quadro clicável).
+- `createdb usagetest && psql -v ON_ERROR_STOP=1 -d usagetest -f scripts/test-usage-db.sql`: registos de uso, num Postgres LOCAL.
 - `npm run test:gemini`: Gemini na Sala, com a API simulada.
 - `npm run test:gemini-producao`: fila, validação e ficheiros dos produtos, com a API simulada.
 - `createdb gemprod && psql -v ON_ERROR_STOP=1 -d gemprod -f scripts/test-gemini-producao-db.sql`: fila, tetos, permissões e aprovação, num Postgres LOCAL.

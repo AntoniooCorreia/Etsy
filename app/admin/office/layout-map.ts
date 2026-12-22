@@ -4,21 +4,23 @@ import type { Agent, State } from '@/lib/team-shared'
  * Planta do Office (AntonioLabHQ), em unidades do mundo: x da esquerda para a direita, z de trás para a frente.
  * A mesma planta serve a vista 2D (vista de cima) e a cena 3D, para ficarem iguais.
  *
- *   z=-8 ┌──────────┬──────────┬──────────┐
- *        │  Muse    │  Claude  │  Gemini  │   gabinetes (gestão / estúdio de produção / laboratório)
- *   z=-1 ├──door────┴──door────┴──door────┤
- *        │            corredor            │
- *   z= 1 ├──door────┬──door────┬──door────┤
- *        │  Átrio   │ Reuniões │ Lounge   │   parede de KPIs da loja / mesa grande / café
- *   z= 8 └──────────┴──────────┴──────────┘
- *       x=-12      -4          4          12
+ *   z=-8 ┌──────────┬──────────┬──────────┬───────┐
+ *        │  Muse    │  Claude  │  Gemini  │       │   gabinetes (gestão / estúdio de produção / laboratório)
+ *   z=-1 ├──door────┴──door────┴──door────┤       │
+ *        │            corredor          door Usage │   quadro de uso (semana, dia, 5 horas)
+ *   z= 1 ├──door────┬──door────┬──door────┤       │
+ *        │  Átrio   │ Reuniões │ Lounge   │       │   parede de KPIs da loja / mesa grande / café
+ *   z= 8 └──────────┴──────────┴──────────┴───────┘
+ *       x=-12      -4          4          12      17
  */
 
 export type Vec = { x: number; z: number }
-export type RoomId = 'muse' | 'claude' | 'gemini' | 'atrio' | 'reunioes' | 'lounge'
+export type RoomId = 'muse' | 'claude' | 'gemini' | 'atrio' | 'reunioes' | 'lounge' | 'usage'
 
-export const FLOOR = { minX: -12, maxX: 12, minZ: -8, maxZ: 8 }
+export const FLOOR = { minX: -12, maxX: 17, minZ: -8, maxZ: 8 }
 export const CORRIDOR_Z = 0
+/** O corredor acaba na porta da sala Usage. */
+export const CORRIDOR_END = 12
 
 export const ROOMS: Record<RoomId, { label: string; sub: string; x0: number; x1: number; z0: number; z1: number; door: Vec; floor: string }> = {
   muse: { label: 'Muse', sub: 'Gestão', x0: -12, x1: -4, z0: -8, z1: -1, door: { x: -8, z: -1 }, floor: '#e9e4da' },
@@ -27,6 +29,8 @@ export const ROOMS: Record<RoomId, { label: string; sub: string; x0: number; x1:
   atrio: { label: 'Átrio', sub: 'KPIs da loja', x0: -12, x1: -4, z0: 1, z1: 8, door: { x: -8, z: 1 }, floor: '#e6ebe8' },
   reunioes: { label: 'Sala de reuniões', sub: 'Mesa grande', x0: -4, x1: 4, z0: 1, z1: 8, door: { x: 0, z: 1 }, floor: '#ece7dd' },
   lounge: { label: 'Lounge', sub: 'Café', x0: 4, x1: 12, z0: 1, z1: 8, door: { x: 8, z: 1 }, floor: '#efe5d6' },
+  // ninguém trabalha aqui: a sala é do quadro; entra-se pelo fundo do corredor
+  usage: { label: 'Usage', sub: 'Uso e limites', x0: 12, x1: 17, z0: -8, z1: 8, door: { x: CORRIDOR_END, z: CORRIDOR_Z }, floor: '#e2e3ee' },
 }
 
 /** Secretária de cada um: onde fica sentado (seat) e para onde olha (o ecrã). */
@@ -51,6 +55,9 @@ export const LOUNGE_SPOTS: Record<Agent, { seat: Vec; face: Vec }> = {
 }
 
 export const KPI_WALL = { x: -12, z0: 2, z1: 7 }
+/** Quadro da sala Usage, na parede do fundo. */
+export const USAGE_WALL = { z: -8, x0: 12.3, x1: 16.7 }
+export const USAGE_HREF = '/admin/office/usage'
 
 export function roomOf(p: Vec): RoomId | null {
   for (const [id, r] of Object.entries(ROOMS) as [RoomId, (typeof ROOMS)[RoomId]][]) {

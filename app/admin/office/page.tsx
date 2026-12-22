@@ -4,6 +4,8 @@ import { redirect } from 'next/navigation'
 import { getOverview } from '@/lib/dash'
 import { geminiConfigured } from '@/lib/gemini'
 import { listTasks, productionStatus } from '@/lib/gemini-producao'
+import { apiUsage, currentUsage } from '@/lib/usage'
+import { usageBoard } from '@/lib/usage-shared'
 import {
   AGENTS,
   AUTHOR_LABEL,
@@ -35,6 +37,7 @@ import { OfficeScene } from './scene'
 import { callGemini, postAsAntonio, toggleAgent, togglePause } from './actions'
 import { ProductionSwitch, TASK_STATE } from './gemini/parts'
 import { JOBS_DAYS, buildJobs } from './jobs'
+import { UsageCard } from './usage/board'
 import type { OfficeData } from './types'
 import './office.css'
 
@@ -66,7 +69,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
   const settings = await roomSettings()
   const now = new Date()
   const jobsSince = new Date(now.getTime() - JOBS_DAYS * 864e5)
-  const [[rows, presErr], [messages, msgErr], [callLists, callsErr], [overview], [gemini], events, [tasks, tasksErr]] = await Promise.all([
+  const [[rows, presErr], [messages, msgErr], [callLists, callsErr], [overview], [gemini], events, [tasks, tasksErr], [usage], [api]] = await Promise.all([
     safe(listPresence(), []),
     safe(listMessages({ channel: all ? undefined : channel, before, limit: PAGE + 1 }), [] as TeamMessage[]),
     safe(Promise.all(AGENTS.map((a) => pendingCalls(a))), AGENTS.map(() => [] as TeamMessage[])),
@@ -74,6 +77,8 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
     safe(productionStatus(), null),
     Promise.all(AGENTS.map((a) => safe(listPresenceEvents(a, jobsSince), []))),
     safe(listTasks(), []),
+    safe(currentUsage(), null),
+    safe(apiUsage(now), null),
   ])
   // pediu-se uma a mais só para saber se há mensagens mais antigas
   const hasOlder = messages.length > PAGE
@@ -112,6 +117,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
           syncedAt: overview.shop.synced_at,
         }
       : null,
+    usage: usage && usageBoard(usage, api, now),
     now: now.toISOString(),
   }
 
@@ -138,6 +144,8 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
       {presErr && <p className="bad-text">Não consegui ler os estados: {presErr}</p>}
 
       <OfficeScene data={data} />
+
+      <UsageCard board={data.usage} />
 
       <div className="office-grid">
         <section className="card room-chat">

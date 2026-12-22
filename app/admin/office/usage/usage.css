@@ -1,0 +1,74 @@
+/* ---------- Sala Usage ---------- */
+.usage-provider h3 { font-size: 14px; margin: 22px 0 4px; }
+.usage-provider .body > p.muted { font-size: 13px; margin: 0 0 12px; }
+.usage-cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.usage-cell { border: 1px solid var(--p-line); border-radius: 12px; padding: 14px; background: #faf9f5; min-width: 0; }
+.usage-cell header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.usage-cell h4 { font-size: 13px; margin: 0; }
+.usage-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+.usage-tag { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; background: #eceae4; color: #555b58; }
+.usage-tag.auto { background: #dff1e7; color: #22603f; }
+.usage-tag.manual { background: #e6eef8; color: #2d5f9a; }
+.usage-tag.stale { background: #fff4d6; color: #7a4f10; }
+.usage-big { font-size: 26px; font-weight: 800; letter-spacing: -.02em; margin: 10px 0 6px; }
+.usage-big small { font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--p-muted); }
+.usage-cell.is-stale .usage-big { color: var(--p-muted); }
+.usage-bar { height: 8px; border-radius: 4px; background: #e6e2d8; overflow: hidden; }
+.usage-bar i { display: block; height: 100%; background: var(--p-teal); }
+.usage-cell.is-stale .usage-bar i { background: #a7aaa6; }
+.usage-derived, .usage-stale, .usage-empty { font-size: 13px; margin: 8px 0 0; }
+.usage-derived em { font-style: normal; font-size: 12px; color: var(--p-muted); display: block; }
+.usage-stale { color: #7a4f10; font-weight: 650; }
+.usage-empty { color: var(--p-muted); }
+.usage-cell dl { margin: 10px 0 0; font-size: 12.5px; }
+.usage-cell dl + dl { margin-top: 0; }
+.usage-cell dl > div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; padding: 2px 0; }
+.usage-cell dt { color: var(--p-muted); font-weight: 700; }
+.usage-cell dd { margin: 0; overflow-wrap: anywhere; }
+.usage-edit { margin-top: 10px; border-top: 1px solid var(--p-line); }
+.usage-edit summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--p-teal); }
+.usage-edit summary::after { content: '▾'; margin-left: 6px; }
+.usage-edit[open] summary::after { content: '▴'; }
+.usage-edit form { display: flex; flex-direction: column; gap: 10px; }
+.usage-edit form + form { margin-top: 10px; }
+.usage-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; }
+.usage-edit input, .usage-edit select { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--p-line); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 16px; font-weight: 500; background: #fff; color: var(--p-ink); }
+.usage-edit .btn { width: 100%; min-height: 44px; }
+.usage-history { list-style: none; margin: 0; padding: 0; }
+.usage-history li { padding: 8px 0; border-bottom: 1px solid var(--p-line); font-size: 13.5px; overflow-wrap: anywhere; }
+.usage-history li:last-child { border-bottom: 0; }
+.usage-history small { display: block; color: var(--p-muted); font-size: 12px; margin-top: 2px; }
+.usage-rules { font-size: 12.5px; margin-top: 16px; }
+
+/* cartão no Office */
+.usage-card { display: block; background: var(--p-surface); border: 1px solid var(--p-line); border-radius: var(--p-radius); box-shadow: var(--p-shadow); padding: 16px 18px; margin-bottom: 18px; color: inherit; text-decoration: none; }
+.usage-card:hover { border-color: var(--p-teal); }
+.usage-card:focus-visible, .usage-edit summary:focus-visible, .usage2d:focus-visible, .board3d:focus-visible { outline: 3px solid var(--p-teal); outline-offset: 2px; }
+.usage-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.usage-card-head > b { font-size: 17px; }
+.usage-card-head > span { color: var(--p-teal); font-size: 13px; font-weight: 700; }
+.usage-card-rows { display: block; margin-top: 8px; }
+.usage-card-row { display: grid; grid-template-columns: 1.3fr repeat(3, 1fr); gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--p-line); font-size: 13px; }
+.usage-card-row small { color: var(--p-muted); font-weight: 700; }
+.usage-card-row .none, .usage-card-row .stale { color: var(--p-muted); }
+.usage-card-row em { font-style: normal; font-size: 11px; font-weight: 700; color: #7a4f10; }
+
+/* quadro na parede: vista 2D e etiqueta na vista 3D */
+.usage2d { position: absolute; z-index: 4; background: #1f2440; color: #fff; border-radius: 8px; padding: 6px 8px; text-decoration: none; overflow: hidden; display: flex; flex-direction: column; gap: 3px; font-size: 11px; line-height: 1.25; }
+.usage2d:hover { background: #2c3359; }
+.usage2d small { color: #b9c0e6; font-size: 10px; display: block; }
+.usage2d-row { display: block; padding-bottom: 6px; }
+.usage2d-row > span { display: block; }
+.usage2d .short { display: none; }
+.usage2d .old { color: #b9c0e6; }
+.usage2d .go { margin-top: auto; text-decoration: underline; }
+.bubble3d.board3d { display: block; background: #1f2440; color: #fff; text-decoration: none; }
+.bubble3d.board3d:hover { color: #fff; background: #2c3359; }
+
+@media (max-width: 760px) {
+  .usage-cells { grid-template-columns: minmax(0, 1fr); }
+  .usage-card-row { grid-template-columns: minmax(0, 1fr); }
+  .usage2d { padding: 5px; }
+  .usage2d-row { display: none; }
+  .usage2d .short { display: block; font-weight: 700; }
+}

@@ -1,4 +1,5 @@
 import type { Agent, ShownPresence } from '@/lib/team-shared'
+import type { UsageBoard } from '@/lib/usage-shared'
 import type { AgentJobs } from './jobs'
 
 /** O que o servidor entrega à cena do Office (2D ou 3D). Tudo vem de dados reais. */
@@ -14,6 +15,8 @@ export type OfficeData = {
   enabled: Record<Agent, boolean>
   /** KPIs da loja (dash_overview); null se a leitura falhar */
   kpis: { sales30: number; revenue30: number; active: number; views7: number; favs7: number; syncedAt: string | null } | null
+  /** quadro da sala Usage; null se a leitura falhar */
+  usage: UsageBoard | null
   /** hora do servidor quando a página foi gerada (ISO) */
   now: string
 }
