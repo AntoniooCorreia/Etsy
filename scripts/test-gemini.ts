@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict'
 import {
   ANSWER_LABEL, GEMINI_ENDPOINT, GEMINI_MODEL, GeminiError, MAX_ANSWER, MAX_QUESTION, MAX_QUESTIONS, MAX_SUMMARY,
-  PRESENCE, PRESENCE_CALL, askGemini, buildInput, isPresenceCall, mayCallByToken, presenceBlocked, runGeminiPresence, cleanAnswer, parseAnswer, questionsToGemini, redact, runGeminiMeeting, triggersGemini,
-  type GeminiDeps, type GeminiErrorCode,
+  PRESENCE, PRESENCE_CALL, apiReason, askGemini, buildInput, isPresenceCall, mayCallByToken, presenceBlocked, runGeminiPresence, cleanAnswer, parseAnswer, questionsToGemini, redact, runGeminiMeeting, triggersGemini,
+  type GeminiDeps,
 } from '../lib/gemini'
 import { DEFAULT_SETTINGS, type TeamMessage } from '../lib/team'
 
@@ -49,7 +49,7 @@ function room(o: { fetchFn?: typeof fetch; key?: string; messages?: TeamMessage[
   const { fetchFn = fakeFetch(() => new Response(reply('Boa ideia.'))).fn, key = KEY, messages = [summary], timeoutMs, ...over } = o
   const log = {
     published: [] as Omit<TeamMessage, 'id' | 'created_at'>[], states: [] as string[], logs: [] as string[],
-    finished: [] as (GeminiErrorCode | null)[], reserved: [] as string[], order: [] as string[],
+    finished: [] as (string | null)[], reserved: [] as string[], order: [] as string[],
   }
   const deps: GeminiDeps = {
     key: () => key,
@@ -150,7 +150,7 @@ t('sem chave: desligado, sem reserva, sem chamada, sem estado', async () => {
 })
 
 /** Uma falha: uma só chamada, conta para o teto, nada publicado, estado de erro, logs sem chave nem conteúdo. */
-async function fails(code: GeminiErrorCode, o: Parameters<typeof room>[0], calls: Call[]) {
+async function fails(code: string, o: Parameters<typeof room>[0], calls: Call[]) {
   const { deps, log } = room(o)
   assert.equal(await runGeminiMeeting(summary, deps), 'erro')
   assert.equal(calls.length, 1, 'sem repetições')
@@ -174,10 +174,20 @@ t('429: erro sem publicação nem repetição', async () => {
 t('erro da API (400, 403, 500, 503) e falha de rede', async () => {
   for (const status of [400, 403, 500, 503]) {
     const f = fakeFetch(() => new Response('SEGREDO-DA-API', { status }))
-    await fails('erro_api', { fetchFn: f.fn }, f.calls)
+    await fails(`erro_api_${status}`, { fetchFn: f.fn }, f.calls)
   }
   const f = fakeFetch(() => { throw new TypeError(`fetch failed SEGREDO-DA-API ${KEY}`) })
   await fails('rede', { fetchFn: f.fn }, f.calls)
+})
+
+t('motivo do erro: só nomes conhecidos, nunca o texto da Google', async () => {
+  const err = (code: string) => JSON.stringify({ error: { code, message: `SEGREDO-DA-API ${KEY}` } })
+  const f = fakeFetch(() => new Response(err('service_unavailable'), { status: 503 }))
+  await fails('erro_api_503_service_unavailable', { fetchFn: f.fn }, f.calls)
+  const q = fakeFetch(() => new Response(err('quota_exceeded'), { status: 429 }))
+  await fails('limite_429_quota_exceeded', { fetchFn: q.fn }, q.calls)
+  assert.equal(apiReason('{"error":{"code":503,"status":"UNAVAILABLE"}}'), 'unavailable')
+  for (const raw of [err('SEGREDO'), 'null', '<html>', '{}']) assert.equal(apiReason(raw), undefined)
 })
 
 t('timeout: aborta mesmo o pedido, ou o corpo da resposta', async () => {
@@ -288,7 +298,7 @@ t('presença: 1 chamada, resposta no geral, estado vivo, nada da Sala enviado', 
 })
 
 t('presença: falha = 1 chamada, sem repetição, sem publicação, com o motivo', async () => {
-  for (const [status, detail] of [[429, 'limite grátis da API atingido'], [403, 'a API devolveu erro'], [500, 'a API devolveu erro']] as const) {
+  for (const [status, detail] of [[429, 'limite grátis da API atingido'], [401, 'a Google não aceitou a chave (HTTP 401)'], [403, 'a chave ou o projeto não têm permissão (HTTP 403)'], [404, 'o modelo não está disponível (HTTP 404)'], [503, 'o serviço da Google está sobrecarregado ou em baixo (HTTP 503)']] as const) {
     const f = fakeFetch(() => new Response('SEGREDO-DA-API', { status }))
     const { deps, log } = room({ fetchFn: f.fn, ...night })
     assert.deepEqual(await runGeminiPresence(call(), deps), { outcome: 'erro', detail })

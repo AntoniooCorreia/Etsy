@@ -77,7 +77,8 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
 
   const data: OfficeData = {
     presence: AGENTS.map((a) => shownPresence(a, rows.find((r) => r.agent === a), now)),
-    tokens: Object.fromEntries(AGENTS.map((a) => [a, tokenConfigured(a)])) as Record<Agent, boolean>,
+    // o Gemini fala pela ponte do servidor (GEMINI_API_KEY); não precisa de token próprio
+    tokens: Object.fromEntries(AGENTS.map((a) => [a, tokenConfigured(a) || (a === 'gemini' && geminiConfigured())])) as Record<Agent, boolean>,
     calls: Object.fromEntries(AGENTS.map((a, i) => [a, callLists[i].length])) as Record<Agent, number>,
     paused: settings.paused,
     enabled: settings.agents,

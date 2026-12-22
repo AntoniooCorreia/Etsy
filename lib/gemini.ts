@@ -18,8 +18,12 @@ import {
  * Só servidor. A chave existe apenas em process.env.GEMINI_API_KEY; sem ela, isto está desligado.
  */
 
-/** Modelo estável com nível grátis. Fixo no código de propósito: nenhum pedido nem variável o muda. */
-export const GEMINI_MODEL = 'gemini-3.8-flash'
+/**
+ * Modelo estável com nível grátis. Fixo no código de propósito: nenhum pedido nem variável o muda.
+ * Não é o gemini-3.8-flash porque esse responde muitas vezes 503 (sobrecarga) no nível grátis, e aqui
+ * só há uma tentativa por pedido.
+ */
+export const GEMINI_MODEL = 'gemini-3.5-flash-lite'
 export const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions'
 export const GEMINI_TIMEOUT_MS = 15_000
 
@@ -52,8 +56,28 @@ export type GeminiErrorCode = 'limite_429' | 'timeout' | 'rede' | 'erro_api' | '
 
 /** Erro com código fixo: nunca leva a chave, o que foi enviado, nem o corpo da resposta. */
 export class GeminiError extends Error {
-  constructor(readonly code: GeminiErrorCode, readonly status?: number) {
+  constructor(readonly code: GeminiErrorCode, readonly status?: number, readonly reason?: string) {
     super(code)
+  }
+  /** Código para o registo e para os logs, p.ex. "erro_api_503_service_unavailable". */
+  get record() {
+    return [this.code, this.code === 'erro_api' ? this.status : null, this.reason].filter(Boolean).join('_')
+  }
+}
+
+/** Motivos que a API da Google pode dar. Só estes nomes fixos saem do corpo do erro; o texto livre nunca. */
+const API_REASONS = [
+  'invalid_request', 'failed_precondition', 'parameter_unknown', 'authentication', 'permission_denied', 'not_found',
+  'model_not_found', 'rate_limit_exceeded', 'too_many_requests', 'quota_exceeded', 'service_unavailable',
+  'invalid_argument', 'unauthenticated', 'resource_exhausted', 'unavailable', 'internal', 'deadline_exceeded',
+]
+
+export function apiReason(raw: string): string | undefined {
+  try {
+    const e = JSON.parse(raw)?.error
+    return [e?.code, e?.status].map((v) => String(v).toLowerCase()).find((v) => API_REASONS.includes(v))
+  } catch {
+    return undefined
   }
 }
 
@@ -127,9 +151,8 @@ export async function askGemini(input: GeminiInput | typeof PRESENCE, key: strin
       redirect: 'error',
       cache: 'no-store',
     })
-    if (res.status === 429) throw new GeminiError('limite_429', 429)
-    if (!res.ok) throw new GeminiError('erro_api', res.status)
     raw = await res.text()
+    if (!res.ok) throw new GeminiError(res.status === 429 ? 'limite_429' : 'erro_api', res.status, apiReason(raw))
   } catch (e) {
     if (e instanceof GeminiError) throw e
     throw new GeminiError(signal.aborted ? 'timeout' : 'rede')
@@ -184,7 +207,7 @@ export type GeminiDeps = {
   stateChangesLastHour: () => Promise<number>
   /** chave da reserva: a reunião, ou "AAAA-MM-DD chamada <id>" */
   reserve: (key: string) => Promise<Reservation>
-  finish: (id: string, error: GeminiErrorCode | null) => Promise<void>
+  finish: (id: string, error: string | null) => Promise<void>
   ask: (input: GeminiInput | typeof PRESENCE, key: string) => Promise<string>
   publish: (row: Omit<TeamMessage, 'id' | 'created_at'>) => Promise<unknown>
   setState: (state: State, task: string) => Promise<unknown>
@@ -226,6 +249,19 @@ const ERROR_TEXT: Record<GeminiErrorCode, string> = {
   erro_api: 'a API devolveu erro',
   resposta_invalida: 'resposta inválida',
   nao_publicada: 'a Sala recusou a publicação',
+}
+
+/** O que a pessoa lê no Office: diz se o problema é da chave, do modelo, do pedido ou da Google. */
+export function errorText(e: GeminiError): string {
+  if (e.code !== 'erro_api') return ERROR_TEXT[e.code]
+  const s = e.status ?? 0
+  if (e.reason === 'failed_precondition') return `a Google não aceita este projeto ou esta região (HTTP ${s})`
+  if (s === 400) return 'a Google recusou o formato do pedido ou a chave (HTTP 400)'
+  if (s === 401) return 'a Google não aceitou a chave (HTTP 401)'
+  if (s === 403) return 'a chave ou o projeto não têm permissão (HTTP 403)'
+  if (s === 404) return 'o modelo não está disponível (HTTP 404)'
+  if (s >= 500) return `o serviço da Google está sobrecarregado ou em baixo (HTTP ${s})`
+  return `a API devolveu erro (HTTP ${s})`
 }
 
 export type GeminiOutcome = 'publicada' | 'desligado' | 'ignorada' | 'recusada' | 'sem_reserva' | 'erro'
@@ -282,7 +318,7 @@ async function runJob(job: Job, apiKey: string, deps: GeminiDeps): Promise<Gemin
     return { outcome: 'sem_reserva', detail: reservation.motivo === 'teto' ? 'o teto de 4 chamadas por dia já foi atingido' : `reserva recusada (${reservation.motivo})` }
   }
 
-  let failure: GeminiErrorCode | null = null
+  let failure: GeminiError | null = null
   try {
     await state(job.before)
     const answer = await deps.ask(input, apiKey)
@@ -299,17 +335,16 @@ async function runJob(job: Job, apiKey: string, deps: GeminiDeps): Promise<Gemin
       details: null,
     })
   } catch (e) {
-    failure = e instanceof GeminiError ? e.code : 'nao_publicada'
-    const status = e instanceof GeminiError && e.status ? ` (HTTP ${e.status})` : ''
-    deps.log(`gemini: ${failure}${status} em ${job.label}; nada foi publicado`)
+    failure = e instanceof GeminiError ? e : new GeminiError('nao_publicada')
+    deps.log(`gemini: ${failure.record}${failure.status ? ` (HTTP ${failure.status})` : ''} em ${job.label}; nada foi publicado`)
   }
   try {
-    await deps.finish(reservation.id, failure)
+    await deps.finish(reservation.id, failure?.record ?? null)
   } catch {
     deps.log(`gemini: não consegui fechar o registo de ${job.label} (a chamada já está contada)`)
   }
-  await state(failure ? ['parado', `Erro na ${job.label}: ${ERROR_TEXT[failure]}`] : job.after)
-  return failure ? { outcome: 'erro', detail: ERROR_TEXT[failure] } : { outcome: 'publicada' }
+  await state(failure ? ['parado', `Erro na ${job.label}: ${errorText(failure)}`] : job.after)
+  return failure ? { outcome: 'erro', detail: errorText(failure) } : { outcome: 'publicada' }
 }
 
 /** Corre a participação do Gemini numa reunião. Nunca lança: uma falha aqui não estraga o sync de ninguém. */
@@ -345,7 +380,7 @@ export const PRESENCE_CALL = '@gemini marca presença na Sala.'
 export const isPresenceCall = (m: Pick<TeamMessage, 'author' | 'channel' | 'depth' | 'mentions' | 'body'>) =>
   m.author === 'antonio' && m.channel === 'geral' && m.depth === 0 && m.mentions.includes('gemini') && /presença/i.test(m.body)
 
-/** Responde a um pedido de presença: 1 chamada, dentro do teto do dia. A mesma mensagem nunca gasta duas. */
+/** Responde a um pedido de presença: 1 chamada, dentro do teto do dia. A mesma mensagem nunca gasta duas no mesmo dia. */
 export async function runGeminiPresence(call: TeamMessage, deps: GeminiDeps = realDeps): Promise<GeminiResult> {
   const key = deps.key()
   if (!key) return { outcome: 'desligado', detail: 'falta a GEMINI_API_KEY no servidor' }
