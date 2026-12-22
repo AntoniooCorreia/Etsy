@@ -1,4 +1,5 @@
 import type { Board, Totals } from './kpis'
+import type { Reconciliation } from './reconciliation'
 
 /**
  * KPIs ao vivo: tipos e regras puras (sem rede nem base de dados), usadas no servidor, no browser e nos testes.
@@ -22,7 +23,7 @@ export const SOURCES: Record<SourceKey, { every: number; requests: number; label
   orders: { every: 30, requests: 1, label: 'Encomendas e receita', what: 'só as encomendas novas ou alteradas; leitura completa de 6 em 6 horas' },
   shop: { every: 120, requests: 1, label: 'Totais da loja', what: 'favoritos da loja, vendas totais e anúncios ativos' },
   tracked: { every: 120, requests: 2, label: 'Vencedores e produtos do motor', what: 'views e favoritos de cada um. O Etsy só conta as views uma vez por dia' },
-  ledger: { every: 300, requests: 1, label: 'Saldo do Etsy Payments', what: 'livro de movimentos da conta de pagamentos (ledger-entries): só os movimentos novos. Muda poucas vezes por dia' },
+  ledger: { every: 300, requests: 1, label: 'Saldo e contas do Etsy Payments', what: 'livro de movimentos da conta de pagamentos (ledger-entries): só os movimentos novos, juntos aos do mês já guardados' },
   listings: { every: 1800, requests: 10, label: 'Views e favoritos da loja', what: 'todos os anúncios ativos. O Etsy só conta as views uma vez por dia, por isso ler mais vezes não as torna mais recentes' },
 }
 
@@ -114,6 +115,10 @@ export type Live = {
   shop: { favorers: number; sold: number; active: number } | null
   traffic: Traffic | null
   balance: Balance | null
+  /** da receita do mês ao saldo; null enquanto faltar uma das duas leituras do Etsy */
+  reconciliation: Reconciliation | null
+  /** porque não há reconciliação, se as contas não fecharem */
+  reconciliationError: string | null
   winners: Winner[]
   salesCopyAt: string | null
   sources: SourceStatus[]

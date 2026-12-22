@@ -51,10 +51,12 @@ O quadro de KPIs do Office pergunta ao painel de 5 em 5 s (`/api/admin/kpis`) e 
 | Encomendas e receita (só as alteradas; completa de 6 em 6 h) | 30 s | 1 |
 | Totais da loja | 2 min | 1 |
 | Vencedores e produtos do motor | 2 min | 1 por cada 100 anúncios |
+| Livro do Etsy Payments (só os movimentos novos) | 5 min | 1 |
 | Views e favoritos de todos os anúncios ativos | 30 min | 10 |
 
 - As views do Etsy são contadas uma vez por dia (especificação da API); ler mais vezes não as torna mais recentes. Visitas e conversão não existem na API: aparecem como "indisponível".
 - Um só leitor de cada vez, garantido pela linha `lock` de `shop.kpi_cache`. Num erro espera 1, 2, 4… até 30 min; num 429 pára tudo durante o `retry-after`. Abaixo de metade da quota diária abranda 4×, abaixo de 20% quase pára.
+- Reconciliação da receita ao saldo: `lib/reconciliation.ts`, em cêntimos inteiros, com `ledger-entries` e `receipts`. O mês (UTC) fica em `shop.kpi_cache` (linhas `ledger` e `orders`) e atualiza-se com o quadro aberto e no cron das 06:10. Se os saldos não encadearem, lê o mês outra vez; se continuarem a não encadear, dá erro e mantém os dados anteriores com a hora deles. Um tipo de movimento novo aparece em «outros» com o nome do Etsy. Testes: `test:reconciliacao`.
 - Vencedores: `winner_at/by/note` em `shop.inventory`. Aponta o António no quadro ou o Muse com `POST /api/sala/vencedores` `{"anuncio": <número ou link>, "vencedor": true, "nota": "…"}` (token dele). `GET` devolve a lista com a prova. O sistema nunca aponta sozinho.
 - Migração: `20261230_kpis_ao_vivo.sql`, antes do deploy. Testes: `test:kpis-vivo`, `test:kpis-vivo-ui` e `scripts/test-kpis-vivo-db.sql` (Postgres local).
 
