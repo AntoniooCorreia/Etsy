@@ -5,19 +5,23 @@ import {
   PERIOD_SHORT,
   PROVIDER_LABEL,
   USAGE_PROVIDERS,
+  USAGE_SERVER_CACHE_MS,
   apiUsageSplit,
   cellsFor,
   formatAgeSeconds,
   formatCountdownSeconds,
   formatLisbonClock,
+  measureText,
   nextLisbonMidnight,
   usageSplit,
   type UsageLiveSnapshot,
 } from '@/lib/usage-shared'
 import { useUsageLive, type UsageLink } from './use-usage-live'
 
+const CACHE_SEC = Math.round(USAGE_SERVER_CACHE_MS / 1000)
+
 const LINK_LABEL: Record<UsageLink, string> = {
-  ligado: 'Ao vivo (sem IA)',
+  ligado: `Ao vivo (sem IA) · relógio ao segundo · dados relidos a cada ~${CACHE_SEC} s no servidor`,
   pausa: 'Em pausa (separador escondido)',
   falha: 'Sem ligação ao servidor — a tentar de novo',
   sem_sessao: 'Sessão terminada — entra outra vez para retomar',
@@ -49,12 +53,12 @@ export function UsageCard({ initial }: { initial: UsageLiveSnapshot }) {
         </span>
       </span>
       <span className="usage-card-honest">
-        Só a API do Gemini (app) é automática; Muse, Claude e Antigravity são registos manuais e só mudam com registo novo.
+        Só a API do Gemini (app) é automática; Muse, Claude e Antigravity atualizam quando entra uma leitura nova.
       </span>
 
       <span className="usage-card-rows">
         {snapshot.recordsError && !snapshot.records ? (
-          <span className="bad-text">Não consegui ler os registos manuais de uso.</span>
+          <span className="bad-text">Não consegui ler os registos de uso.</span>
         ) : (
           USAGE_PROVIDERS.map((p) => {
             const cells = cellsFor(snapshot.records ?? [], p, nowDate)
@@ -62,18 +66,22 @@ export function UsageCard({ initial }: { initial: UsageLiveSnapshot }) {
               <span key={p} className="usage-card-row">
                 <span className="usage-card-who">
                   <b>{PROVIDER_LABEL[p]}</b>
-                  <span className="usage-tag manual">Manual</span>
+                  <span className="usage-tag manual">Registo</span>
                 </span>
                 {cells.map((c) => {
                   const split = usageSplit(c)
-                  const isEmpty = c.state === 'sem_registo'
-                  const isStale = c.state === 'manual' && !!c.stale
-                  const countdown = c.state === 'manual' && c.record.resets_at ? formatCountdownSeconds(c.record.resets_at, nowMs) : null
+                  const isWaiting = c.state === 'aguardar'
+                  const renewed = c.state === 'aguardar' ? c.lastRecord : undefined
+                  const countdown =
+                    c.state === 'manual' && c.record.resets_at
+                      ? formatCountdownSeconds(c.record.resets_at, nowMs)
+                      : renewed?.resets_at
+                        ? formatCountdownSeconds(renewed.resets_at, nowMs)
+                        : null
                   return (
-                    <span key={c.period} className={`usage-card-cell ${isEmpty ? 'none' : isStale ? 'stale' : ''}`}>
+                    <span key={c.period} className={`usage-card-cell ${isWaiting ? 'none' : ''}`}>
                       <span className="usage-card-period">
                         <small>{PERIOD_SHORT[c.period]}</small>
-                        {isStale && <em>desatualizado</em>}
                       </span>
                       <span className="usage-card-pair">
                         <span>
@@ -90,7 +98,13 @@ export function UsageCard({ initial }: { initial: UsageLiveSnapshot }) {
                       {split.rawNote && <span className="usage-card-meta">{split.rawNote}</span>}
                       {c.state === 'manual' && (
                         <span className="usage-card-meta usage-tabular">
-                          visto {formatAgeSeconds(c.record.observed_at, nowMs)}
+                          última leitura {formatAgeSeconds(c.record.observed_at, nowMs)}
+                          {countdown ? ` · ${countdown.text}` : ''}
+                        </span>
+                      )}
+                      {renewed && (
+                        <span className="usage-card-meta usage-tabular">
+                          última leitura ({measureText(renewed)}) {formatAgeSeconds(renewed.observed_at, nowMs)}
                           {countdown ? ` · ${countdown.text}` : ''}
                         </span>
                       )}

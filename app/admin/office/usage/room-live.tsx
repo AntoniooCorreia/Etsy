@@ -3,8 +3,7 @@
 import {
   PERIOD_LABEL,
   PROVIDER_LABEL,
-  STALE_HOURS,
-  USAGE_POLL_MS,
+  USAGE_SERVER_CACHE_MS,
   apiUsageSplit,
   cellsFor,
   formatAgeSeconds,
@@ -22,8 +21,10 @@ import {
 import { ManualCell, by, whenY } from './parts'
 import { useUsageLive, type UsageLink } from './use-usage-live'
 
+const CACHE_SEC = Math.round(USAGE_SERVER_CACHE_MS / 1000)
+
 const STATUS_COPY: Record<UsageLink, string> = {
-  ligado: `Ao vivo (sem IA) · leitura do servidor a cada ${USAGE_POLL_MS / 1000} s`,
+  ligado: `Ao vivo (sem IA) · relógio ao segundo · dados relidos a cada ~${CACHE_SEC} s no servidor`,
   pausa: 'Em pausa enquanto o separador está escondido',
   falha: 'Sem ligação ao servidor — os valores ficam visíveis e volto a tentar sozinho',
   sem_sessao: 'A sessão terminou — entra outra vez para retomar a atualização',
@@ -50,8 +51,8 @@ export function UsageRoomLive({ initial }: { initial: UsageLiveSnapshot }) {
           </span>
         </div>
         <p className="muted usage-live-banner-note">
-          Nenhum modelo de IA é chamado aqui: só leitura leve da nossa própria base de dados e cálculo local ao segundo no browser.
-          Apenas o contador da API do Gemini usada por esta app é automático; Muse, Claude e Antigravity são registos manuais e só mudam quando entra um registo novo.
+          Nenhum modelo de IA é chamado aqui: relógio e idades ao segundo no browser, e dados relidos a cada ~{CACHE_SEC} s na nossa base de dados.
+          Apenas o contador da API do Gemini usada por esta app é automático; Muse, Claude e Antigravity atualizam quando entra uma leitura nova (via Sala ou formulário).
         </p>
       </section>
 
@@ -61,7 +62,7 @@ export function UsageRoomLive({ initial }: { initial: UsageLiveSnapshot }) {
 
       <Provider
         title="Muse"
-        about="Não há ligação automática. O número entra à mão e só muda quando há um registo novo."
+        about="Janela semanal. Atualiza quando entra uma leitura nova (via Sala ou formulário)."
         provider="muse"
         records={snapshot.records}
         nowDate={nowDate}
@@ -70,7 +71,7 @@ export function UsageRoomLive({ initial }: { initial: UsageLiveSnapshot }) {
       />
       <Provider
         title="Claude"
-        about="Subscrição do Claude.ai. A app não tem acesso automático a estes limites; o número é copiado do painel de uso e só muda com registo novo."
+        about="Subscrição do Claude.ai (janela de 5 horas e semanal). Atualiza quando entra uma leitura nova (via Sala ou formulário)."
         provider="claude"
         records={snapshot.records}
         nowDate={nowDate}
@@ -79,7 +80,7 @@ export function UsageRoomLive({ initial }: { initial: UsageLiveSnapshot }) {
       />
       <Provider
         title="Gemini / Antigravity"
-        about="Subscrição do Google usada no Antigravity. O número vem do comando «agy usage» (manual), que só corre no computador onde a conta tem sessão."
+        about="Subscrição do Google usada no Antigravity (janela de 5 horas e semanal). Os números vêm de «agy usage» via Sala ou formulário."
         provider="antigravity_gemini"
         records={snapshot.records}
         nowDate={nowDate}
@@ -125,8 +126,7 @@ export function UsageRoomLive({ initial }: { initial: UsageLiveSnapshot }) {
       </section>
 
       <p className="muted usage-rules">
-        Um registo manual fica «desatualizado» quando a janela renova ou quando passam {STALE_HOURS['5h']} h (janela de 5 horas), {STALE_HOURS.diario} h (diário), {STALE_HOURS.semanal} h (semanal) ou{' '}
-        {STALE_HOURS.sem_periodo} h (sem período) desde que foi visto.
+        Quando uma janela renova, o valor anterior deixa de ser mostrado como atual e passa a «a aguardar leitura» até entrar uma leitura nova. Registos dentro da janela mantêm o valor com a idade da última leitura ao segundo.
       </p>
     </>
   )

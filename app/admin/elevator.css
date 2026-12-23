@@ -1,0 +1,14 @@
+/* Mudança de piso pelo elevador 3D: o site desvanece, a paleta inverte e o outro piso aparece.
+   Sem portas em ecrã inteiro nem aba fora da cena — só um véu suave na cor do piso de destino. */
+.floor-fade{position:fixed;inset:0;z-index:200;display:grid;place-items:end center;padding-bottom:34px;pointer-events:auto}
+.floor-fade.to-trading{background:radial-gradient(120% 90% at 50% 0%,rgba(13,27,51,.92),rgba(5,11,24,.97))}
+.floor-fade.to-etsy{background:radial-gradient(120% 90% at 50% 0%,rgba(245,239,228,.92),rgba(233,222,203,.97))}
+.floor-fade.fading{animation:floor-fade-in .42s ease both}
+.floor-fade.arriving{animation:floor-fade-out .65s ease both;pointer-events:none}
+@keyframes floor-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes floor-fade-out{from{opacity:1}to{opacity:0}}
+.floor-fade-pill{font-size:12px;font-weight:800;letter-spacing:.18em;padding:7px 16px;border-radius:999px;animation:floor-pill .42s ease both}
+.floor-fade.to-trading .floor-fade-pill{color:#a5f3fc;border:1px solid rgba(34,211,238,.45);background:rgba(7,17,33,.75)}
+.floor-fade.to-etsy .floor-fade-pill{color:#6b4f22;border:1px solid rgba(160,116,52,.45);background:rgba(255,251,242,.8)}
+@keyframes floor-pill{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.floor-fade{display:none}}

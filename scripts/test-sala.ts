@@ -5,9 +5,10 @@
 import assert from 'node:assert/strict'
 import {
   agentFromRequest, antonioMayPost, checkAgentPost, checkPresencePost, currentSyncSlot, DEFAULT_SETTINGS, parseMentions, roomSettings,
-  hasActiveTask, shownPresence, SHORT_TASKS, STATE_TTL_MIN, tokenProblem, agentPostSchema, meetingFor, isMeetingSlot, type AgentPost,
+  hasActiveTask, isSameFreshPresence, postPresence, QUEUE_TASK, shownPresence, SHORT_TASKS, STATE_TTL_MIN, tokenProblem, TOUCH_THROTTLE_MS, touchPresence, agentPostSchema, meetingFor, isMeetingSlot,
+  type AgentPost, type PresencePostDeps, type TouchPresenceDeps,
 } from '../lib/team'
-import { AGENTS, type Presence, type State } from '../lib/team-shared'
+import { AGENTS, type Agent, type Presence, type State } from '../lib/team-shared'
 import { CLAUDE_ART, CLAUDE_PLANTS, CLAUDE_RUGS, CLAUDE_STUDIO, DESKS, GEMINI_ART, GEMINI_FLOOR_LAMP, GEMINI_PLANTS, GEMINI_RUGS, GEMINI_STUDIO, MUSE_PLANTS, MUSE_RUGS, MUSE_STUDIO, ROOMS, pathBetween, roomOf, targetFor, daylight, type BoxZone } from '../app/admin/office/layout-map'
 import { placeFor, routeBetween, smoothPath } from '../app/admin/office/3d/places'
 
@@ -152,6 +153,196 @@ for (const agent of AGENTS) {
     assert.equal(hasActiveTask({ state: 'a_trabalhar', task: 'Fallback Gemini' }), true)
   })
 }
+
+t('touchPresence: atividade renova dentro do TTL e respeita throttle de 5 min por agente', async () => {
+  const t0 = at('10:00').getTime()
+  const store = new Map<Agent, Presence>([
+    ['muse', { agent: 'muse', state: 'a_trabalhar', task: 'Rever PR #47', ref_type: 'pr', ref_id: '47', updated_at: new Date(t0).toISOString(), origin: null, set_by: null, expires_at: null }],
+    ['claude', { agent: 'claude', state: 'a_rever', task: 'Testes finais', ref_type: null, ref_id: null, updated_at: new Date(t0).toISOString(), origin: null, set_by: null, expires_at: null }],
+    ['gemini', { agent: 'gemini', state: 'a_trabalhar', task: 'Estados renovação', ref_type: null, ref_id: null, updated_at: new Date(t0).toISOString(), origin: 'antigravity', set_by: 'muse', expires_at: new Date(t0 + STATE_TTL_MIN * 60e3).toISOString() }],
+  ])
+  const lastChecked = new Map<Agent, number>()
+  let reads = 0
+  let writes = 0
+  let nowMs = t0
+  const deps: TouchPresenceDeps = {
+    now: () => new Date(nowMs),
+    throttleMs: TOUCH_THROTTLE_MS,
+    ttlMin: STATE_TTL_MIN,
+    lastChecked,
+    read: async (agent) => { reads++; return store.get(agent) ?? null },
+    update: async (agent, _cur, patch) => {
+      writes++
+      const next = { ...store.get(agent)!, ...patch }
+      store.set(agent, next)
+      return next
+    },
+  }
+
+  // +10 min: dentro do TTL -> renova updated_at
+  nowMs = t0 + 10 * 60e3
+  const r1 = await touchPresence('muse', deps)
+  assert.equal(r1.touched, true)
+  assert.equal(store.get('muse')!.updated_at, new Date(nowMs).toISOString())
+  assert.deepEqual([reads, writes], [1, 1])
+  // agora vale até t0 + 40 min
+  assert.equal(shownPresence('muse', store.get('muse'), new Date(t0 + 40 * 60e3)).signal, 'vivo')
+
+  // +12 min (2 min depois da última verificação < 5 min): throttled, 0 leituras/escritas
+  nowMs = t0 + 12 * 60e3
+  const r2 = await touchPresence('muse', deps)
+  assert.deepEqual(r2, { touched: false, reason: 'throttled' })
+  assert.deepEqual([reads, writes], [1, 1])
+
+  // throttle é por agente: claude e gemini (com origin antigravity) renovam normalmente aos +12 min
+  const rc = await touchPresence('claude', deps)
+  assert.equal(rc.touched, true)
+  assert.equal(store.get('claude')!.updated_at, new Date(nowMs).toISOString())
+  const rg = await touchPresence('gemini', deps)
+  assert.equal(rg.touched, true)
+  assert.equal(store.get('gemini')!.updated_at, new Date(nowMs).toISOString())
+  assert.equal(store.get('gemini')!.expires_at, new Date(nowMs + STATE_TTL_MIN * 60e3).toISOString())
+  assert.deepEqual([reads, writes], [3, 3])
+
+  // +15 min (5 min depois da verificação anterior do muse): volta a verificar e renovar
+  nowMs = t0 + 15 * 60e3
+  const r3 = await touchPresence('muse', deps)
+  assert.equal(r3.touched, true)
+  assert.equal(store.get('muse')!.updated_at, new Date(nowMs).toISOString())
+  assert.deepEqual([reads, writes], [4, 4])
+})
+
+t('touchPresence: nunca ressuscita expirado, parado, sem tarefa, reunião nem erro de leitura', async () => {
+  const t0 = at('10:00').getTime()
+  const cases: { label: string; row: Presence | null; nowMin: number; reason: 'missing' | 'inactive' | 'expired' }[] = [
+    { label: 'sem linha', row: null, nowMin: 1, reason: 'missing' },
+    { label: 'parado', row: { agent: 'muse', state: 'parado', task: 'Online na Sala', ref_type: null, ref_id: null, updated_at: new Date(t0).toISOString() }, nowMin: 1, reason: 'inactive' },
+    { label: 'a_trabalhar sem tarefa', row: { agent: 'claude', state: 'a_trabalhar', task: '   ', ref_type: null, ref_id: null, updated_at: new Date(t0).toISOString() }, nowMin: 1, reason: 'inactive' },
+    { label: 'em_reuniao', row: { agent: 'muse', state: 'em_reuniao', task: 'Reunião das 06:30', ref_type: null, ref_id: null, updated_at: new Date(t0).toISOString() }, nowMin: 5, reason: 'inactive' },
+    { label: 'tarefa curta', row: { agent: 'gemini', state: 'a_trabalhar', task: SHORT_TASKS[0], ref_type: null, ref_id: null, updated_at: new Date(t0).toISOString() }, nowMin: 1, reason: 'inactive' },
+    { label: 'tarefa de fila', row: { agent: 'gemini', state: 'a_trabalhar', task: `${QUEUE_TASK}Capa`, ref_type: null, ref_id: null, updated_at: new Date(t0).toISOString() }, nowMin: 1, reason: 'inactive' },
+    { label: 'expirado > 30 min', row: { agent: 'muse', state: 'a_trabalhar', task: 'Tarefa antiga', ref_type: null, ref_id: null, updated_at: new Date(t0).toISOString() }, nowMin: STATE_TTL_MIN + 1, reason: 'expired' },
+    {
+      label: 'antigravity expirado por expires_at',
+      row: { agent: 'gemini', state: 'a_trabalhar', task: 'Pesquisa', ref_type: null, ref_id: null, updated_at: new Date(t0).toISOString(), origin: 'antigravity', set_by: 'muse', expires_at: new Date(t0 + 10 * 60e3).toISOString() },
+      nowMin: 11,
+      reason: 'expired',
+    },
+  ]
+
+  for (const c of cases) {
+    let writes = 0
+    const res = await touchPresence(c.row?.agent ?? 'muse', {
+      now: () => new Date(t0 + c.nowMin * 60e3),
+      lastChecked: new Map(),
+      read: async () => c.row,
+      update: async () => { writes++; return c.row },
+    })
+    assert.deepEqual(res, { touched: false, reason: c.reason }, c.label)
+    assert.equal(writes, 0, `${c.label}: não pode escrever`)
+    if (c.row && c.reason === 'expired') {
+      assert.equal(shownPresence(c.row.agent, c.row, new Date(t0 + c.nowMin * 60e3)).signal, 'descanso')
+    }
+  }
+
+  // erro de BD é apanhado e não derruba o pedido
+  const errRes = await touchPresence('muse', {
+    now: () => new Date(t0),
+    lastChecked: new Map(),
+    read: async () => { throw new Error('supabase offline') },
+    update: async () => null,
+  })
+  assert.deepEqual(errRes, { touched: false, reason: 'error' })
+})
+
+t('POST /api/sala/estado (postPresence): renovação igual sem evento nem teto; mudança real com evento e teto', async () => {
+  const t0 = at('10:00').getTime()
+  let nowMs = t0
+  let row: Presence | null = null
+  const events: { agent: Agent; state: State; task: string | null }[] = []
+  let renewCalls = 0
+  let saveCalls = 0
+  let changesReads = 0
+  let changesOverride: number | null = null
+  let settingsOverride: Partial<typeof DEFAULT_SETTINGS> = {}
+  const lastChecked = new Map<Agent, number>()
+
+  const deps: PresencePostDeps = {
+    now: () => new Date(nowMs),
+    ttlMin: STATE_TTL_MIN,
+    lastChecked,
+    settings: async () => ({ ...DEFAULT_SETTINGS, ...settingsOverride }),
+    changesLastHour: async () => { changesReads++; return changesOverride ?? events.length },
+    current: async () => row,
+    renew: async (updatedAt) => {
+      renewCalls++
+      row = { ...row!, updated_at: updatedAt }
+      return row
+    },
+    save: async (next) => {
+      saveCalls++
+      row = next
+      return next
+    },
+    audit: async (ev) => { events.push(ev) },
+  }
+
+  const base = { estado: 'a_trabalhar' as const, tarefa: 'Implementar renovação', referencia: { tipo: 'pr' as const, id: '47' } }
+
+  // 1) Arranque inicial: mudança real -> grava + regista evento + consulta teto
+  const r0 = await postPresence('muse', base, deps)
+  assert.equal(r0.ok, true)
+  assert.equal(r0.ok && r0.mudou, true)
+  assert.deepEqual([saveCalls, renewCalls, events.length, changesReads], [1, 0, 1, 1])
+
+  // 2) Renovações iguais dentro do TTL (mesmo no teto de 20/hora): só atualiza updated_at, sem evento e sem esbarrar no teto
+  changesOverride = DEFAULT_SETTINGS.maxStatePerHour
+  for (let i = 1; i <= 25; i++) {
+    nowMs = t0 + i * 20 * 60e3
+    assert.equal(isSameFreshPresence(row, base, new Date(nowMs)), true)
+    const ri = await postPresence('muse', base, deps)
+    assert.equal(ri.ok, true)
+    assert.equal(ri.ok && ri.mudou, false)
+    assert.equal(row!.updated_at, new Date(nowMs).toISOString())
+    assert.equal(shownPresence('muse', row!, new Date(nowMs)).signal, 'vivo')
+  }
+  assert.deepEqual([saveCalls, renewCalls, events.length, changesReads], [1, 25, 1, 1])
+
+  // 3) Mesmo em renovação igual, kill switch (pausa / agente desligado) continua a bloquear
+  settingsOverride = { paused: true }
+  const rPaused = await postPresence('muse', base, deps)
+  assert.equal(rPaused.ok, false)
+  assert.equal(!rPaused.ok && rPaused.status, 423)
+  settingsOverride = {}
+
+  // 4) Mudança real no teto por hora é bloqueada com 429
+  const rCap = await postPresence('muse', { ...base, tarefa: 'Nova tarefa' }, deps)
+  assert.equal(rCap.ok, false)
+  assert.equal(!rCap.ok && rCap.status, 429)
+  assert.equal(events.length, 1)
+
+  // 5) Mudança real abaixo do teto regista evento (mudar tarefa, referência ou estado)
+  changesOverride = null
+  nowMs += 5 * 60e3
+  const rTask = await postPresence('muse', { ...base, tarefa: 'Rever deploy' }, deps)
+  assert.equal(rTask.ok && rTask.mudou, true)
+  const rRef = await postPresence('muse', { estado: 'a_trabalhar', tarefa: 'Rever deploy', referencia: { tipo: 'pr', id: '48' } }, deps)
+  assert.equal(rRef.ok && rRef.mudou, true)
+  const rState = await postPresence('muse', { estado: 'a_rever', tarefa: 'Rever deploy', referencia: { tipo: 'pr', id: '48' } }, deps)
+  assert.equal(rState.ok && rState.mudou, true)
+  assert.equal(events.length, 4)
+
+  // 6) Mesmo estado+tarefa+referência DEPOIS de expirar (> 30 min) conta como novo arranque (regista evento e respeita teto)
+  nowMs += (STATE_TTL_MIN + 1) * 60e3
+  assert.equal(isSameFreshPresence(row, { estado: 'a_rever', tarefa: 'Rever deploy', referencia: { tipo: 'pr', id: '48' } }, new Date(nowMs)), false)
+  changesOverride = DEFAULT_SETTINGS.maxStatePerHour
+  const rExpCap = await postPresence('muse', { estado: 'a_rever', tarefa: 'Rever deploy', referencia: { tipo: 'pr', id: '48' } }, deps)
+  assert.equal(!rExpCap.ok && rExpCap.status, 429)
+  changesOverride = null
+  const rExpOk = await postPresence('muse', { estado: 'a_rever', tarefa: 'Rever deploy', referencia: { tipo: 'pr', id: '48' } }, deps)
+  assert.equal(rExpOk.ok && rExpOk.mudou, true)
+  assert.equal(events.length, 5)
+})
 
 t('caminhos passam pelas portas e pelo corredor', () => {
   const from = targetFor('claude', 'a_trabalhar').pos

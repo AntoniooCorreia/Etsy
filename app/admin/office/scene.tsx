@@ -13,6 +13,7 @@ import { CLAUDE_ART, CLAUDE_PLANTS, CLAUDE_RUGS, CLAUDE_STUDIO, FLOOR, GEMINI_AR
 import type { OfficeData } from './types'
 import { REST_MS, restOf, restSlot } from './rest'
 import { useTeamLive, type TeamLink } from './use-team-live'
+import { requestElevatorRide } from '../elevator-bus'
 
 /** A cena 3D só é descarregada quando é mesmo usada (o three.js não entra no resto do painel). */
 const Office3D = dynamic(() => import('./office3d'), { ssr: false, loading: () => <div className="office-loading">A montar o escritório…</div> })
@@ -41,9 +42,9 @@ function autoMode(): Mode {
 
 const LINK_TEXT: Record<TeamLink, [string, string]> = {
   a_ligar: ['A ligar…', 'A abrir a ligação em tempo real.'],
-  ao_vivo: ['Ao vivo', 'Estados lidos de segundo a segundo.'],
-  falha: ['Sem ligação ao vivo', 'A tentar de novo. Entretanto os estados atualizam de 20 em 20 s.'],
-  espera: ['Em espera', 'Sem atividade há 15 minutos: mexe na página para voltar ao tempo real. Entretanto os estados atualizam de 20 em 20 s.'],
+  ao_vivo: ['Ao vivo', 'Estados lidos de 15 em 15 s.'],
+  falha: ['Sem ligação ao vivo', 'A tentar de novo. Entretanto os estados atualizam de 2 em 2 min.'],
+  espera: ['Em espera', 'Sem atividade há 5 minutos: mexe na página para voltar ao tempo real. Entretanto os estados atualizam de 2 em 2 min.'],
 }
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Lisbon' })
 
@@ -334,14 +335,25 @@ function Office2D({ data, slot, open, onPick }: { data: OfficeData } & Picking) 
         {!data.usage ? <small>sem leitura</small> : data.usage.rows.map((r) => (
           <span key={r.key} className="usage2d-row">
             <b>{r.label}</b>
-            {r.cells.every((c) => c.empty) ? <small>sem registo</small> : r.cells.filter((c) => !c.empty).map((c) => (
-              <span key={c.period} className={c.stale ? 'old' : ''}><small>{PERIOD_SHORT[c.period]}{c.stale ? ' · desatualizado' : ''}</small>{c.text}</span>
+            {r.cells.every((c) => c.empty) ? <small>a aguardar leitura</small> : r.cells.filter((c) => !c.empty).map((c) => (
+              <span key={c.period}><small>{PERIOD_SHORT[c.period]}</small>{c.text}</span>
             ))}
           </span>
         ))}
         <span className="short">Uso de cada um</span>
         <span className="go">Abrir</span>
       </Link>
+      <button
+        type="button"
+        className="elev2d"
+        style={{ ...px({ x: FLOOR.minX + 0.12, z: -0.92 }), height: `${(1.84 / H) * 100}%` }}
+        onClick={() => requestElevatorRide('etsy')}
+        aria-label="Elevador ao lado do escritório do Muse: subir ao Trading Floor"
+        title="▲ Subir ao Trading Floor"
+      >
+        <b>▲</b>
+        <span>Elevador</span>
+      </button>
       {data.presence.map((p) => (
         <Walker key={p.agent} p={p} data={data} slot={slot} open={open} onPick={onPick} />
       ))}

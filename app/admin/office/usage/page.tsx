@@ -19,7 +19,7 @@ export default async function UsagePage({ searchParams }: { searchParams: Promis
       <div className="page-head">
         <div>
           <h1>Usage</h1>
-          <p>Usado e restante separados, por semana, dia e janela de 5 horas, atualizados ao segundo sem gastar créditos de IA. Horas de Lisboa.</p>
+          <p>Usado e restante separados nas janelas reais de cada agente (e contador diário automático da API Gemini da app), com relógio ao segundo sem gastar créditos de IA. Horas de Lisboa.</p>
         </div>
       </div>
       <Flash ok={sp.ok} error={sp.error} />

@@ -58,7 +58,7 @@ export default async function Reunioes({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <LiveRefresh active={selected === today} interval={20000} />
+      <LiveRefresh active={selected === today} interval={60000} />
       <div className="page-head">
         <div>
           <h1>Reuniões</h1>

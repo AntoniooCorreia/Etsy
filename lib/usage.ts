@@ -1,8 +1,15 @@
 import { db } from './db'
 import { callsToday, geminiMode } from './gemini'
-import { buildUsageSnapshot, type ApiUsage, type NewRecord, type UsageLiveSnapshot, type UsageRecord } from './usage-shared'
+import {
+  USAGE_SERVER_CACHE_MS,
+  buildUsageSnapshot,
+  type ApiUsage,
+  type NewRecord,
+  type UsageLiveSnapshot,
+  type UsageRecord,
+} from './usage-shared'
 
-/** Uso das subscrições: registos manuais (shop.usage_records) e o contador automático da API do Gemini. Só servidor, sem chamadas a modelos de IA. */
+/** Uso das subscrições: registos (shop.usage_records) e o contador automático da API do Gemini. Só servidor, sem chamadas a modelos de IA. */
 
 /** O registo que vale para cada fornecedor e período. */
 export async function currentUsage(): Promise<UsageRecord[]> {
@@ -17,10 +24,16 @@ export async function usageHistory(limit = 30): Promise<UsageRecord[]> {
   return (data ?? []) as UsageRecord[]
 }
 
-/** Quem chama já confirmou a sessão do António. */
-export async function addUsageRecord(r: NewRecord): Promise<void> {
-  const { error } = await db().from('usage_records').insert({ ...r, recorded_by: 'antonio' })
+/** Grava um registo de usage e invalida a cache partilhada do servidor. */
+export async function addUsageRecord(r: NewRecord, recordedBy: 'muse' | 'antonio' = 'antonio'): Promise<UsageRecord> {
+  const { data, error } = await db()
+    .from('usage_records')
+    .insert({ ...r, recorded_by: recordedBy })
+    .select('*')
+    .single()
   if (error) throw error
+  invalidateUsageCache()
+  return data as UsageRecord
 }
 
 /** Chamadas desta app à API do Gemini, contadas pela própria app antes de cada chamada (falhadas incluídas). */
@@ -34,8 +47,8 @@ export async function apiUsage(now = new Date()): Promise<ApiUsage> {
   return { day, dayCap: mode.daily_cap, last5h, last7d, readAt: now.toISOString() }
 }
 
-/** Leitura leve e direta da nossa base de dados para o cartão do Office e para a sala Usage. Nunca chama IA. */
-export async function readUsageSnapshot(options: { includeHistory?: boolean; now?: Date } = {}): Promise<UsageLiveSnapshot> {
+/** Leitura direta da base de dados (sem cache). Nunca chama IA. */
+export async function fetchUsageSnapshotUncached(options: { includeHistory?: boolean; now?: Date } = {}): Promise<UsageLiveSnapshot> {
   const now = options.now ?? new Date()
   const includeHistory = !!options.includeHistory
   const [recordsRes, apiRes, historyRes] = await Promise.all([
@@ -68,4 +81,86 @@ export async function readUsageSnapshot(options: { includeHistory?: boolean; now
     ...(includeHistory ? { history: historyRes.data ?? null, historyError: historyRes.error } : {}),
     serverNow: now.toISOString(),
   })
+}
+
+type CacheKey = 'base' | 'history'
+type CacheSlot = { snapshot: UsageLiveSnapshot; readAtMs: number }
+
+/**
+ * Cache partilhada no servidor (~15 s) com deduplicação de pedidos em curso.
+ * Protege a quota do Supabase (~4 leituras/min por instância independentemente de viewers/polling)
+ * mantendo serverNow com a hora real da leitura na BD (sem fingir frescura).
+ */
+export function createUsageSnapshotCache(
+  loader: (options: { includeHistory: boolean; now: Date }) => Promise<UsageLiveSnapshot>,
+  ttlMs = USAGE_SERVER_CACHE_MS,
+) {
+  const slots: Partial<Record<CacheKey, CacheSlot>> = {}
+  const inFlight: Partial<Record<CacheKey, Promise<UsageLiveSnapshot>>> = {}
+  let generation = 0
+
+  const invalidate = () => {
+    generation++
+    delete slots.base
+    delete slots.history
+  }
+
+  const get = async (options: { includeHistory?: boolean; now?: Date } = {}): Promise<UsageLiveSnapshot> => {
+    const includeHistory = !!options.includeHistory
+    const now = options.now ?? new Date()
+    const nowMs = now.getTime()
+    const key: CacheKey = includeHistory ? 'history' : 'base'
+
+    const cached = slots[key]
+    if (cached && nowMs - cached.readAtMs < ttlMs) {
+      return cached.snapshot
+    }
+
+    const pending = inFlight[key]
+    if (pending) {
+      return pending
+    }
+
+    const myGen = generation
+    const promise = loader({ includeHistory, now })
+      .then((snap) => {
+        if (myGen === generation && !snap.recordsError && !snap.apiError && !snap.historyError) {
+          const readAtMs = Date.parse(snap.serverNow)
+          const stamp = Number.isNaN(readAtMs) ? nowMs : readAtMs
+          slots[key] = { snapshot: snap, readAtMs: stamp }
+          if (includeHistory) {
+            slots.base = {
+              snapshot: buildUsageSnapshot({
+                records: snap.records,
+                recordsError: snap.recordsError,
+                api: snap.api,
+                apiError: snap.apiError,
+                serverNow: snap.serverNow,
+              }),
+              readAtMs: stamp,
+            }
+          }
+        }
+        return snap
+      })
+      .finally(() => {
+        if (inFlight[key] === promise) delete inFlight[key]
+      })
+
+    inFlight[key] = promise
+    return promise
+  }
+
+  return { get, invalidate }
+}
+
+const serverCache = createUsageSnapshotCache(fetchUsageSnapshotUncached, USAGE_SERVER_CACHE_MS)
+
+export function invalidateUsageCache(): void {
+  serverCache.invalidate()
+}
+
+/** Leitura leve com cache partilhada (~15 s) e deduplicação no servidor. Nunca chama IA. */
+export async function readUsageSnapshot(options: { includeHistory?: boolean; now?: Date } = {}): Promise<UsageLiveSnapshot> {
+  return serverCache.get(options)
 }

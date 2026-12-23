@@ -11,6 +11,7 @@ import { placeFor } from './places'
 import { claudeChair, claudeRoom } from './claude-office'
 import { geminiChair, geminiRoom } from './gemini-office'
 import { museChair, museRoom } from './muse-office'
+import { buildElevator3D } from './elevator3d'
 
 /**
  * Edifício e mobiliário do Office. Tudo o que não mexe é juntado no fim num punhado de malhas
@@ -400,7 +401,7 @@ function kpiBoard(g: THREE.Group, mats: Mats) {
   return draw
 }
 
-/** Quadro da sala Usage: os mesmos textos do cartão (o que não tem registo diz "sem registo"). */
+/** Quadro da sala Usage: os mesmos textos do cartão (sem leitura atual diz "a aguardar leitura"). */
 function usageBoard3d(g: THREE.Group, mats: Mats) {
   const len = USAGE_WALL.x1 - USAGE_WALL.x0
   const h = 2.5
@@ -427,8 +428,8 @@ function usageBoard3d(g: THREE.Group, mats: Mats) {
       text(r.label, 40, y, 32, '#e3b517')
       r.cells.forEach((cell, k) => {
         const x = 40 + k * 322
-        text(`${PERIOD_SHORT[cell.period]}${cell.stale ? ' · desatualizado' : ''}`, x, y + 34, 22, '#b9c0e6', 600, 300)
-        text(cell.text, x, y + 72, 34, cell.empty || cell.stale ? '#b9c0e6' : '#ffffff', 700, 300)
+        text(PERIOD_SHORT[cell.period], x, y + 34, 22, '#b9c0e6', 600, 300)
+        text(cell.text, x, y + 72, 34, cell.empty ? '#b9c0e6' : '#ffffff', 700, 300)
       })
     })
     p.tex.needsUpdate = true
@@ -544,6 +545,11 @@ export function buildWorld() {
   world.add(claude.dynamicGroup)
   for (const b of boards) world.add(b)
 
+  // elevador 3D no topo oeste do corredor, encostado ao escritório do Muse (sem colisões com mobiliário ou caminhos)
+  const elevator = buildElevator3D({ theme: 'etsy', position: [FLOOR.minX + 1.48, 0, 0] })
+  elevator.group.scale.set(0.94, 1, 0.8) // dentro da laje, no fim do corredor encostado ao escritório do Muse
+  world.add(elevator.group)
+
   // ecrãs dos monitores: acendem quando o agente está a trabalhar (estado real)
   const geminiTex = screenUI('lab')
   mats.tex.push(geminiTex)
@@ -577,6 +583,8 @@ export function buildWorld() {
   world.add(ant)
 
   const dispose = () => {
+    world.remove(elevator.group)
+    elevator.dispose()
     world.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose()
@@ -591,6 +599,7 @@ export function buildWorld() {
 
   return {
     world,
+    elevator,
     screens,
     chairs,
     drawKpi,

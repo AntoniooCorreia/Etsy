@@ -1,6 +1,6 @@
 /**
  * Uso das subscrições e dos contadores da app (sala Usage do Office). Sem acesso a dados: serve o servidor, o browser e os testes.
- * Regra: nenhum número sem fonte e data. O que não tem registo aparece como "sem registo"; o que é calculado diz que é derivado.
+ * Regra: nenhum número sem fonte e data. Sem leitura atual aparece «a aguardar leitura»; o que é calculado diz que é derivado.
  */
 
 export const USAGE_PROVIDERS = ['muse', 'claude', 'antigravity_gemini', 'antigravity_outros'] as const
@@ -16,6 +16,14 @@ export const PERIODS = ['5h', 'diario', 'semanal'] as const
 export type UsagePeriod = (typeof PERIODS)[number] | 'sem_periodo'
 export const PERIOD_LABEL: Record<UsagePeriod, string> = { '5h': 'Janela de 5 horas', diario: 'Diário', semanal: 'Semanal', sem_periodo: 'Período não indicado' }
 export const PERIOD_SHORT: Record<UsagePeriod, string> = { '5h': '5 h', diario: 'Dia', semanal: 'Semana', sem_periodo: 'Sem período' }
+
+/** Só janelas reais por fornecedor (sem células diárias vazias). */
+export const PROVIDER_PERIODS: Record<UsageProvider, readonly UsagePeriod[]> = {
+  muse: ['semanal'],
+  claude: ['5h', 'semanal'],
+  antigravity_gemini: ['5h', 'semanal'],
+  antigravity_outros: ['5h', 'semanal'],
+}
 
 export type Measure = 'usado' | 'restante' | 'indefinido' | 'anulado'
 
@@ -40,7 +48,12 @@ export const PERIOD_MS: Partial<Record<UsagePeriod, number>> = { '5h': 5 * HOUR,
 export const STALE_HOURS: Record<UsagePeriod, number> = { '5h': 2, diario: 12, semanal: 48, sem_periodo: 24 }
 
 export type UsageCell =
-  | { state: 'sem_registo'; period: UsagePeriod }
+  | {
+      state: 'aguardar'
+      period: UsagePeriod
+      /** Quando a janela já renovou: guarda a última leitura anterior apenas como referência (nunca como valor atual). */
+      lastRecord?: UsageRecord & { pct: number }
+    }
   | {
       state: 'manual'
       period: UsagePeriod
@@ -49,32 +62,32 @@ export type UsageCell =
       derived: { label: 'usado' | 'restante'; pct: number } | null
       /** percentagem usada, para a barra (null quando não se sabe) */
       used: number | null
-      /** porque está desatualizado; null = ainda atual */
-      stale: string | null
+      /** true quando passou mais do que STALE_HOURS dentro da janela (mantém o valor com idade ao segundo) */
+      old: boolean
     }
 
 export const round2 = (n: number) => Math.round(n * 100) / 100
 
 export function usageCell(period: UsagePeriod, r: UsageRecord | undefined, now: Date): UsageCell {
-  if (!r || r.measure === 'anulado' || r.pct === null) return { state: 'sem_registo', period }
+  if (!r || r.measure === 'anulado' || r.pct === null) return { state: 'aguardar', period }
   const pct = Number(r.pct)
+  const record = { ...r, pct }
+  if (r.resets_at && Date.parse(r.resets_at) <= now.getTime()) {
+    return { state: 'aguardar', period, lastRecord: record }
+  }
   const derived = r.measure === 'usado' ? { label: 'restante' as const, pct: round2(100 - pct) } : r.measure === 'restante' ? { label: 'usado' as const, pct: round2(100 - pct) } : null
   const age = now.getTime() - Date.parse(r.observed_at)
-  const stale =
-    r.resets_at && Date.parse(r.resets_at) <= now.getTime()
-      ? 'a janela já renovou depois deste registo'
-      : age > STALE_HOURS[period] * HOUR
-        ? `visto há mais de ${STALE_HOURS[period]} h`
-        : null
-  return { state: 'manual', period, record: { ...r, pct }, derived, used: r.measure === 'usado' ? pct : (derived?.pct ?? null), stale }
+  const old = age > STALE_HOURS[period] * HOUR
+  return { state: 'manual', period, record, derived, used: r.measure === 'usado' ? pct : (derived?.pct ?? null), old }
 }
 
 /** Contador automático: chamadas desta app à API do Gemini. Não é a quota do Antigravity. */
 export type ApiUsage = { day: number; dayCap: number; last5h: number; last7d: number; readAt: string }
 
-/** Polling leve ao nosso servidor (sem IA): intervalo, backoff máximo e timeout. */
-export const USAGE_POLL_MS = 3_000
-export const USAGE_POLL_MAX_BACKOFF_MS = 60_000
+/** Polling leve ao nosso servidor (sem IA) e cache partilhada no servidor (~15 s) para proteger quota Supabase. */
+export const USAGE_POLL_MS = 5_000
+export const USAGE_SERVER_CACHE_MS = 15_000
+export const USAGE_POLL_MAX_BACKOFF_MS = 300_000
 export const USAGE_POLL_TIMEOUT_MS = 12_000
 
 export type UsageSide = {
@@ -95,10 +108,10 @@ export type UsageSplit = {
 export const callsWord = (n: number) => (n === 1 ? 'chamada' : 'chamadas')
 
 export function usageSplit(cell: UsageCell): UsageSplit {
-  if (cell.state === 'sem_registo') {
+  if (cell.state === 'aguardar') {
     return {
-      used: { text: 'sem registo', derived: false, empty: true },
-      remaining: { text: 'sem registo', derived: false, empty: true },
+      used: { text: 'a aguardar leitura', derived: false, empty: true },
+      remaining: { text: 'a aguardar leitura', derived: false, empty: true },
     }
   }
   const { record, derived } = cell
@@ -178,9 +191,9 @@ export function formatDurationSeconds(totalSeconds: number): string {
 }
 
 export function formatAgeSeconds(iso: string | null, nowMs: number): string {
-  if (!iso) return 'sem registo'
+  if (!iso) return 'a aguardar leitura'
   const ts = Date.parse(iso)
-  if (Number.isNaN(ts)) return 'sem registo'
+  if (Number.isNaN(ts)) return 'a aguardar leitura'
   const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000))
   return `há ${formatDurationSeconds(diffSec)}`
 }
@@ -296,15 +309,14 @@ export function buildUsageSnapshot(input: Omit<UsageLiveSnapshot, 'v'>): UsageLi
 }
 
 /** Um quadro por pessoa: as mesmas linhas no Office (2D, 3D e cartão). */
-export type BoardRow = { key: string; label: string; cells: { period: UsagePeriod; text: string; split: UsageSplit; stale: boolean; empty: boolean }[] }
+export type BoardRow = { key: string; label: string; cells: { period: UsagePeriod; text: string; split: UsageSplit; old: boolean; empty: boolean }[] }
 export type UsageBoard = { rows: BoardRow[]; api: ApiUsage | null }
 
 export const pctText = (n: number) => `${n.toLocaleString('pt-PT', { maximumFractionDigits: 2 })}%`
 export const measureText = (r: { measure: Measure; pct: number }) => (r.measure === 'indefinido' ? pctText(r.pct) : `${pctText(r.pct)} ${r.measure}`)
 
 export function cellsFor(records: UsageRecord[], provider: UsageProvider, now: Date): UsageCell[] {
-  const periods: UsagePeriod[] = provider === 'antigravity_outros' ? ['sem_periodo'] : [...PERIODS]
-  return periods.map((p) => usageCell(p, records.find((r) => r.provider === provider && r.period === p), now))
+  return PROVIDER_PERIODS[provider].map((p) => usageCell(p, records.find((r) => r.provider === provider && r.period === p), now))
 }
 
 export function usageBoard(records: UsageRecord[], api: ApiUsage | null, now: Date): UsageBoard {
@@ -314,9 +326,9 @@ export function usageBoard(records: UsageRecord[], api: ApiUsage | null, now: Da
       key: p,
       label: PROVIDER_LABEL[p],
       cells: cellsFor(records, p, now).map((c) =>
-        c.state === 'sem_registo'
-          ? { period: c.period, text: 'sem registo', split: usageSplit(c), stale: false, empty: true }
-          : { period: c.period, text: measureText(c.record), split: usageSplit(c), stale: !!c.stale, empty: false },
+        c.state === 'aguardar'
+          ? { period: c.period, text: 'a aguardar leitura', split: usageSplit(c), old: false, empty: true }
+          : { period: c.period, text: measureText(c.record), split: usageSplit(c), old: c.old, empty: false },
       ),
     })),
   }
@@ -357,10 +369,9 @@ export function parseUsageForm(get: (k: string) => string, now: Date): Parsed {
   const period = clean('periodo') as UsagePeriod
   const measure = clean('medida') as Measure
   if (!USAGE_PROVIDERS.includes(provider)) return no('Fornecedor desconhecido.')
-  const allowed: UsagePeriod[] = provider === 'antigravity_outros' ? ['sem_periodo'] : [...PERIODS]
+  const allowed = PROVIDER_PERIODS[provider]
   if (!allowed.includes(period)) return no('Esse período não existe para este fornecedor.')
-  // "indefinido" só onde não se sabe o período; nos outros o número tem de dizer se é usado ou restante
-  const measures: Measure[] = period === 'sem_periodo' ? ['usado', 'restante', 'indefinido', 'anulado'] : ['usado', 'restante', 'anulado']
+  const measures: Measure[] = ['usado', 'restante', 'anulado']
   if (!measures.includes(measure)) return no('Diz se a percentagem é usada ou restante.')
 
   const source = clean('fonte')

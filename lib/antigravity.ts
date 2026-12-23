@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { db } from './db'
-import { agentFromRequest, checkPresencePost, countPresenceChanges, externalActive, listPresence, roomSettings, type Presence, type RoomSettings } from './team'
+import { agentFromRequest, checkPresencePost, countPresenceChanges, externalActive, listPresence, roomSettings, touchPresence, type Agent, type Presence, type RoomSettings } from './team'
 
 /**
  * Estado do Gemini quando trabalha via Antigravity, fora do servidor.
@@ -35,6 +35,7 @@ export type MarkDeps = {
   current: () => Promise<Presence | undefined>
   audit: (e: Event) => Promise<void>
   save: (row: Row) => Promise<void>
+  touchPresence?: (agent: Agent) => Promise<unknown>
 }
 
 const realDeps: MarkDeps = {
@@ -50,6 +51,7 @@ const realDeps: MarkDeps = {
     const { error } = await db().from('team_presence').upsert(row)
     if (error) throw error
   },
+  touchPresence: (agent) => touchPresence(agent),
 }
 
 export type MarkResult = { ok: true; estado: Presence | null; mudou: boolean } | { ok: false; status: number; error: string }
@@ -100,7 +102,7 @@ export async function handleMark(req: Request, deps: MarkDeps = realDeps): Promi
     return Response.json({ error: 'Pedido inválido.', detalhes: parsed.error.issues.map((i) => ({ campo: i.path.join('.'), motivo: i.message })) }, { status: 400 })
   }
   try {
-    const r = await markGemini('muse', parsed.data, deps)
+    const [r] = await Promise.all([markGemini('muse', parsed.data, deps), deps.touchPresence?.(agent)])
     return r.ok ? Response.json({ estado: r.estado, mudou: r.mudou }) : Response.json({ error: r.error }, { status: r.status })
   } catch {
     console.error('sala antigravity POST: não consegui gravar')

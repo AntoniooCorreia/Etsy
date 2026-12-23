@@ -6,8 +6,8 @@ import { POLL_MS, type Live, type LiveSame } from '@/lib/kpis-live-shared'
 export type Link = 'ligado' | 'falha' | 'sem_sessao' | 'pausa'
 
 /**
- * Pergunta ao nosso servidor de 5 em 5 s, um pedido de cada vez. Pára com o separador escondido e recomeça logo
- * que volta. Se falhar, espera 10, 20, 40, 60 s; se a sessão terminou, não insiste.
+ * Pergunta ao nosso servidor de 30 em 30 s (proteção da quota Supabase), um pedido de cada vez. Pára com o separador escondido e recomeça logo
+ * que volta. Se falhar, espera cada vez mais, até 5 min; se a sessão terminou, não insiste.
  */
 export function useLive(initial: Live) {
   const [live, setLive] = useState(initial)
@@ -59,7 +59,7 @@ export function useLive(initial: Live) {
         if (mine !== request) return
         failures++
         setLink('falha')
-        wait = Math.max(Number.isFinite(wait) ? wait : 0, Math.min(POLL_MS * 2 ** failures, 60_000))
+        wait = Math.max(Number.isFinite(wait) ? wait : 0, Math.min(POLL_MS * 2 ** failures, 300_000))
       } finally {
         clearTimeout(limit)
       }

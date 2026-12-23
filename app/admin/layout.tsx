@@ -6,6 +6,7 @@ import { countByStatus } from '@/lib/listings'
 import { signOut } from '../login/actions'
 import { Nav } from './nav'
 import { Sidebar } from './sidebar'
+import { ElevatorTransitionHost } from './elevator'
 import './admin.css'
 import './mobile.css'
 
@@ -42,6 +43,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         </div>
       </Sidebar>
       <div className="content">{children}</div>
+      <ElevatorTransitionHost />
     </div>
   )
 }

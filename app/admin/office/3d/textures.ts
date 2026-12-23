@@ -263,3 +263,59 @@ export function screenUI(kind: 'gestao' | 'producao' | 'lab', w = 256, h = 160) 
   t.colorSpace = THREE.SRGBColorSpace
   return t
 }
+
+/** Metal escovado (portas de elevador, frigorífico, detalhes arquitetónicos): risco fino direcional + relevo. */
+export function brushedMetal(base = '#7c766b', n = 256) {
+  return make(n, 89, 2.2, (c, h, n, r) => {
+    c.fillStyle = base
+    c.fillRect(0, 0, n, n)
+    for (let y = 0; y < n; y++) {
+      const v = (r() - 0.5) * 26
+      c.fillStyle = v > 0 ? `rgba(255,255,255,${(v / 255).toFixed(3)})` : `rgba(0,0,0,${(-v / 255).toFixed(3)})`
+      c.fillRect(0, y, n, 1)
+      const hv = Math.round(128 + v * 1.4)
+      h.fillStyle = `rgb(${hv},${hv},${hv})`
+      h.fillRect(0, y, n, 1)
+    }
+    // micro-estrias horizontais mais finas
+    for (let i = 0; i < 600; i++) {
+      const y = r() * n
+      const x = r() * n
+      const w = 18 + r() * 70
+      c.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.07)'
+      c.fillRect(x, y, w, 1)
+    }
+  })
+}
+
+/** Pedra escura amaciada (ardósia / basalto para o portal do elevador e piso trading). */
+export function darkStone(base = '#262930', n = 256) {
+  return make(n, 103, 2.0, (c, h, n, r) => {
+    c.fillStyle = base
+    c.fillRect(0, 0, n, n)
+    for (let i = 0; i < 45; i++) {
+      const g = c.createRadialGradient(r() * n, r() * n, 0, r() * n, r() * n, 24 + r() * 58)
+      g.addColorStop(0, r() < 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.12)')
+      g.addColorStop(1, 'rgba(0,0,0,0)')
+      c.fillStyle = g
+      c.fillRect(0, 0, n, n)
+    }
+    // veios minerais subtis
+    for (let i = 0; i < 14; i++) {
+      c.strokeStyle = `rgba(200,195,185,${0.03 + r() * 0.04})`
+      c.lineWidth = 0.7 + r() * 1.2
+      c.beginPath()
+      let x = r() * n
+      let y = r() * n
+      c.moveTo(x, y)
+      for (let s = 0; s < 6; s++) {
+        x += (r() - 0.35) * 44
+        y += (r() - 0.5) * 28
+        c.lineTo(x, y)
+      }
+      c.stroke()
+    }
+    noise(c, n, r, 2400, 1.4, 0.14, '#101216', '#565c68')
+    noise(h, n, r, 2400, 1.4, 0.45, '#686868', '#989898')
+  })
+}

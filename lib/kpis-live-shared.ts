@@ -8,22 +8,22 @@ import type { Reconciliation } from './reconciliation'
  * uma vez para todos os espectadores. Nenhum passo chama um modelo de IA.
  */
 
-export const POLL_MS = 5_000
+export const POLL_MS = 30_000
 /** No mesmo servidor, pedidos dentro deste tempo partilham a mesma leitura da base de dados. */
-export const SHARE_MS = 4_000
+export const SHARE_MS = 25_000
 
 export const SOURCE_KEYS = ['orders', 'shop', 'tracked', 'ledger', 'listings'] as const
 export type SourceKey = (typeof SOURCE_KEYS)[number]
 
 /**
- * Cadência de cada fonte e pedidos ao Etsy por leitura. O pior caso (alguém a olhar 24 h seguidas) dá ~5 800 pedidos
+ * Cadência de cada fonte e pedidos ao Etsy por leitura. O pior caso (alguém a olhar 24 h seguidas) dá ~2 160 pedidos
  * por dia, medido em scripts/test-kpis-vivo.ts; sem ninguém a olhar são zero.
  */
 export const SOURCES: Record<SourceKey, { every: number; requests: number; label: string; what: string }> = {
-  orders: { every: 30, requests: 1, label: 'Encomendas e receita', what: 'só as encomendas novas ou alteradas; leitura completa de 6 em 6 horas' },
-  shop: { every: 120, requests: 1, label: 'Totais da loja', what: 'favoritos da loja, vendas totais e anúncios ativos' },
-  tracked: { every: 120, requests: 2, label: 'Vencedores e produtos do motor', what: 'views e favoritos de cada um. O Etsy só conta as views uma vez por dia' },
-  ledger: { every: 300, requests: 1, label: 'Saldo e contas do Etsy Payments', what: 'livro de movimentos da conta de pagamentos (ledger-entries): só os movimentos novos, juntos aos do mês já guardados' },
+  orders: { every: 120, requests: 1, label: 'Encomendas e receita', what: 'só as encomendas novas ou alteradas; leitura completa de 6 em 6 horas' },
+  shop: { every: 300, requests: 1, label: 'Totais da loja', what: 'favoritos da loja, vendas totais e anúncios ativos' },
+  tracked: { every: 300, requests: 2, label: 'Vencedores e produtos do motor', what: 'views e favoritos de cada um. O Etsy só conta as views uma vez por dia' },
+  ledger: { every: 900, requests: 1, label: 'Saldo e contas do Etsy Payments', what: 'livro de movimentos da conta de pagamentos (ledger-entries): só os movimentos novos, juntos aos do mês já guardados' },
   listings: { every: 1800, requests: 10, label: 'Views e favoritos da loja', what: 'todos os anúncios ativos. O Etsy só conta as views uma vez por dia, por isso ler mais vezes não as torna mais recentes' },
 }
 
