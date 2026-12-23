@@ -1,7 +1,7 @@
 import { NextResponse, after } from 'next/server'
 import { mayAddTaskByToken } from '@/lib/gemini'
 import { addTask, listTasks, runQueue } from '@/lib/gemini-producao'
-import { agentFromRequest } from '@/lib/team'
+import { agentFromRequest, touchPresence } from '@/lib/team'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -13,7 +13,8 @@ export async function GET(req: Request) {
   if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   if (agent === 'gemini') return NextResponse.json({ error: 'O Gemini não lê a fila por token.' }, { status: 403 })
   try {
-    return NextResponse.json({ tarefas: await listTasks() })
+    const [tarefas] = await Promise.all([listTasks(), touchPresence(agent)])
+    return NextResponse.json({ tarefas })
   } catch {
     console.error('gemini tarefas GET')
     return NextResponse.json({ error: 'Não consegui ler a fila.' }, { status: 500 })
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
   const json = await req.json().catch(() => null)
   if (!json) return NextResponse.json({ error: 'Corpo JSON inválido.' }, { status: 400 })
   try {
-    const r = await addTask(json, agent)
+    const [r] = await Promise.all([addTask(json, agent), touchPresence(agent)])
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status })
     if (!r.repetida) after(() => runQueue())
     return NextResponse.json({ id: r.id, id_tarefa: r.key, estado: r.state, repetida: r.repetida }, { status: r.repetida ? 200 : 201 })

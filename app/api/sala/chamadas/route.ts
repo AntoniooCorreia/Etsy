@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { agentFromRequest, pendingCalls, roomSettings } from '@/lib/team'
+import { agentFromRequest, pendingCalls, roomSettings, touchPresence } from '@/lib/team'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   const agent = agentFromRequest(req)
   if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   try {
-    const [settings, chamadas] = await Promise.all([roomSettings(), pendingCalls(agent)])
+    const [settings, chamadas] = await Promise.all([roomSettings(), pendingCalls(agent), touchPresence(agent)])
     return NextResponse.json({ agente: agent, pausa: settings.paused, ligado: settings.agents[agent], chamadas })
   } catch (e) {
     console.error('sala chamadas', e)

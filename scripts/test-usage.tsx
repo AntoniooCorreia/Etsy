@@ -351,6 +351,7 @@ async function main() {
   await t('endpoint /api/sala/usage: auth, permissões por provider, validação, prefixo e invalidação de cache', async () => {
     const saved: UsageRecord[] = []
     let invalidations = 0
+    const touched: string[] = []
     const makeDeps = (agent: 'muse' | 'claude' | 'gemini' | null): SalaUsageDeps => ({
       agentFromRequest: () => agent,
       listCurrent: async () => [...GIVEN, ...saved],
@@ -367,6 +368,9 @@ async function main() {
       invalidateCache: () => {
         invalidations++
       },
+      touchPresence: async (a) => {
+        touched.push(a)
+      },
       now: () => NOW,
     })
 
@@ -378,10 +382,12 @@ async function main() {
       makeDeps(null),
     )
     assert.equal(p401.status, 401)
+    assert.deepEqual(touched, [])
 
-    // GET com token -> 200 com registos atuais
+    // GET com token -> 200 com registos atuais e toca presença
     const g200 = await handleSalaUsageGet(new Request('http://localhost/api/sala/usage'), makeDeps('muse'))
     assert.equal(g200.status, 200)
+    assert.deepEqual(touched, ['muse'])
     const gBody = (await g200.json()) as { registos: UsageRecord[] }
     assert.equal(gBody.registos.length, GIVEN.length)
 

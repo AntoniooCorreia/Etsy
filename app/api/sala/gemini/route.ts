@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { isPresenceCall, mayCallByToken, runGeminiPresence, type GeminiOutcome } from '@/lib/gemini'
-import { agentFromRequest, pendingCalls } from '@/lib/team'
+import { agentFromRequest, pendingCalls, touchPresence } from '@/lib/team'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -19,7 +19,8 @@ export async function POST(req: Request) {
   if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   if (!mayCallByToken(agent)) return NextResponse.json({ error: 'Só o António (no Office) ou o Muse podem chamar o Gemini.' }, { status: 403 })
   try {
-    const call = (await pendingCalls('gemini')).filter(isPresenceCall).at(-1)
+    const [calls] = await Promise.all([pendingCalls('gemini'), touchPresence(agent)])
+    const call = calls.filter(isPresenceCall).at(-1)
     if (!call) return NextResponse.json({ error: 'Não há nenhum pedido de presença do António ao Gemini por atender no Geral.' }, { status: 409 })
     const r = await runGeminiPresence(call)
     return NextResponse.json({ resultado: r.outcome, ...(r.detail ? { error: r.detail } : {}) }, { status: STATUS[r.outcome] })

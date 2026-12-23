@@ -1,5 +1,5 @@
 import { after } from 'next/server'
-import { agentFromRequest } from '@/lib/team'
+import { agentFromRequest, touchPresence } from '@/lib/team'
 import { getLive, refreshLive } from '@/lib/kpis-live'
 import { handleWinner } from '@/lib/winners'
 
@@ -9,9 +9,10 @@ export const maxDuration = 60
 
 /** Vencedores apontados e a prova de cada um, como no quadro do Office. Qualquer agente com token pode ler. */
 export async function GET(req: Request) {
-  if (!agentFromRequest(req)) return Response.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
+  const agent = agentFromRequest(req)
+  if (!agent) return Response.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   try {
-    const { live, due } = await getLive()
+    const [{ live, due }] = await Promise.all([getLive(), touchPresence(agent)])
     // como no painel: responde já e, se alguma fonte estiver na hora, lê o Etsy a seguir (sempre um só leitor)
     if (due) after(() => refreshLive().catch((e) => console.error('kpis ao vivo: leitura falhou', e)))
     return Response.json({ vencedores: live.winners, copia_vendas: live.salesCopyAt, fontes: live.sources })
