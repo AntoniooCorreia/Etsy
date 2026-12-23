@@ -15,7 +15,7 @@ export type UsageLink = 'ligado' | 'falha' | 'sem_sessao' | 'pausa'
  * Polling leve ao nosso servidor (/api/admin/office/usage) + relógio local de 1 em 1 s.
  * - Zero pedidos a modelos de IA: lê apenas a nossa BD.
  * - Um pedido de cada vez, só com separador visível.
- * - Backoff exponencial em falha (até 60 s); pára de imediato se a sessão expirar (401).
+ * - Backoff exponencial em falha (até 5 min); pára de imediato se a sessão expirar (401).
  * - Sem router.refresh() da página inteira.
  */
 export function useUsageLive(initial: UsageLiveSnapshot, options: { includeHistory?: boolean; endpoint?: string } = {}) {

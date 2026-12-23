@@ -46,7 +46,7 @@ function Status({ live, link, now }: { live: Live; link: Conn; now: number }) {
         <span>{ok ? `Atualizado ${ago(live.now, now)}` : `${LINK[link]} Última resposta ${ago(live.now, now)}.`}</span>
         <u>Fontes e frequência</u>
       </summary>
-      <p>O quadro pergunta ao painel de 5 em 5 segundos. O painel lê o Etsy ao ritmo abaixo, uma só vez para todos os que estiverem a ver, e só quando alguém está a ver. Não usa IA.</p>
+      <p>O quadro pergunta ao painel de 30 em 30 segundos. O painel lê o Etsy ao ritmo abaixo, uma só vez para todos os que estiverem a ver, e só quando alguém está a ver. Não usa IA.</p>
       <table className="stack">
         <thead><tr><th>Fonte (API do Etsy)</th><th>Lê o Etsy</th><th>Última leitura</th><th>Estado</th></tr></thead>
         <tbody>

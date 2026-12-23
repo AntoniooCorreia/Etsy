@@ -4,7 +4,7 @@ import { mock } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { act } from 'react'
 import { AGENTS, shownPresence, type Presence } from '../lib/team-shared'
-import { FULL_MS, LIFE_MS, teamStream } from '../lib/team-stream'
+import { FULL_MS, LIFE_MS, TICK_MS, teamStream } from '../lib/team-stream'
 import type { OfficeData, TeamLive } from '../app/admin/office/types'
 
 const { window } = new JSDOM('<!doctype html><body><div id="app"></div></body>', { url: 'http://localhost/admin/office' })
@@ -46,30 +46,30 @@ async function server() {
   const names = () => c.events.map((e) => e[0]).join(' ')
   await settle()
   assert.equal(names(), 'estado')
-  await wait(3000)
+  await wait(TICK_MS * 3)
   assert.equal(names(), 'estado hora hora hora')
   assert.equal(full, 1)
   state = 'a_trabalhar'
-  await wait(1000)
+  await wait(TICK_MS)
   assert.equal(c.events.at(-1)![0], 'estado')
   assert.equal(c.events.at(-1)![1].s, 'a_trabalhar')
-  console.log('ok servidor: envia tudo ao ligar, depois só a hora, e a mudança no segundo seguinte')
+  console.log('ok servidor: envia tudo ao ligar, depois só a hora, e a mudança na leitura seguinte (15 s)')
 
   job = 'B'
   await wait(FULL_MS)
   assert.equal(c.events.filter((e) => e[0] === 'estado').at(-1)![1].job, 'B')
-  console.log('ok servidor: um trabalho novo sem mudança de estado chega em 5 s')
+  console.log('ok servidor: um trabalho novo sem mudança de estado chega em 60 s')
 
   const errors = mock.method(console, 'error', () => {})
   broken = true
-  await wait(2000)
+  await wait(TICK_MS * 2)
   assert.deepEqual(c.events.slice(-2).map((e) => e[0]), ['falha', 'falha'])
   broken = false
-  await wait(1000)
+  await wait(TICK_MS)
   assert.notEqual(c.events.at(-1)![0], 'falha')
   assert.equal(c.closed, false)
   broken = true
-  await wait(5000)
+  await wait(TICK_MS * 5)
   assert.equal(c.closed, true)
   assert.match(c.raw, /retry: 15000/)
   errors.mock.restore()
@@ -78,11 +78,11 @@ async function server() {
 
   const stop2 = new AbortController()
   const gone = open(stop2.signal)
-  await wait(2000)
+  await wait(TICK_MS * 2)
   stop2.abort()
   await settle()
   const reads = quick
-  await wait(5000)
+  await wait(TICK_MS * 5)
   assert.equal(quick, reads)
   console.log('ok servidor: quando o browser sai, pára de ler a base de dados', gone.events.length > 0)
 
@@ -159,10 +159,10 @@ async function browser() {
   assert.equal(FakeSource.all.length, n)
   await FakeSource.last.fail(2)
   assert.equal(pill(), 'Sem ligação ao vivo')
-  await tick(2000)
+  await tick(15000)
   assert.equal(FakeSource.all.length, n + 1)
   await FakeSource.last.fail(2)
-  await tick(4000)
+  await tick(29000)
   assert.equal(FakeSource.all.length, n + 1)
   await tick(1000)
   assert.equal(FakeSource.all.length, n + 2)
@@ -172,9 +172,9 @@ async function browser() {
   assert.equal(FakeSource.open, 0)
   await show(true)
   assert.equal(FakeSource.open, 1)
-  await tick(14 * 60_000)
+  await tick(4 * 60_000)
   await act(async () => void window.dispatchEvent(new window.Event('pointermove')))
-  await tick(14 * 60_000)
+  await tick(4 * 60_000)
   assert.equal(FakeSource.open, 1)
   await tick(60_000)
   assert.equal(FakeSource.open, 0)
@@ -183,7 +183,7 @@ async function browser() {
   assert.equal(FakeSource.open, 1)
   await act(async () => root.unmount())
   assert.equal(FakeSource.open, 0)
-  console.log('ok browser: fecha com o separador escondido e após 15 min parado; uma só ligação de cada vez')
+  console.log('ok browser: fecha com o separador escondido e após 5 min parado; uma só ligação de cada vez')
 }
 
 server().then(browser).then(() => { console.log('tudo certo'); process.exit(0) }, (e) => { console.error(e); process.exit(1) })

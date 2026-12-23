@@ -6,12 +6,12 @@ import type { OfficeData, TeamLive } from './types'
 export type TeamLink = 'a_ligar' | 'ao_vivo' | 'falha' | 'espera'
 
 /** Sem rato, teclado ou toque durante este tempo, a ligação fecha: um separador esquecido não gasta o servidor o dia todo. */
-export const IDLE_MS = 15 * 60_000
-const RETRY_MS = [2_000, 5_000, 15_000, 60_000]
+export const IDLE_MS = 5 * 60_000
+const RETRY_MS = [15_000, 30_000, 60_000, 120_000]
 const ACTIVITY = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'] as const
 
 /**
- * Estados da equipa ao segundo. Junta-os aos dados da página, que continua a atualizar-se sozinha de 20 em 20 s:
+ * Estados da equipa de 15 em 15 s (proteção da quota Supabase). Junta-os aos dados da página, que continua a atualizar-se sozinha de 2 em 2 min:
  * ganha sempre a leitura mais recente, por isso, sem ligação, o Office fica como era.
  */
 export function useTeamLive(data: OfficeData): { data: OfficeData; link: TeamLink; at: string | null } {

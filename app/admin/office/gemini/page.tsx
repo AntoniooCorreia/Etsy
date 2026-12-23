@@ -28,7 +28,7 @@ export default async function GeminiPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <LiveRefresh active={!!running && !sp.nova} interval={8000} />
+      <LiveRefresh active={!!running && !sp.nova} interval={30000} />
       <div className="crumbs"><Link href="/admin/office">Office</Link> / Gemini em produção</div>
       <div className="page-head">
         <div>

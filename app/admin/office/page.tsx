@@ -104,7 +104,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
   return (
     <>
       {/* a ler mensagens antigas não se atualiza sozinho, para não saltar a página */}
-      <LiveRefresh active={!before} interval={20000} />
+      <LiveRefresh active={!before} interval={120000} />
       <div className="page-head">
         <div>
           <h1>Office</h1>

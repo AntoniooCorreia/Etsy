@@ -4,7 +4,7 @@ import { mock } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { act } from 'react'
 import { buildBoard } from '../lib/kpis'
-import { SOURCE_KEYS, SOURCES, type Live } from '../lib/kpis-live-shared'
+import { POLL_MS, SOURCE_KEYS, SOURCES, type Live } from '../lib/kpis-live-shared'
 import { reconcile, summarize } from '../lib/reconciliation'
 import { MOVES, ORDERS } from './dezembro-2026'
 
@@ -45,11 +45,11 @@ async function main() {
   await flush()
 
   assert.equal(calls.length, 1)
-  await wait(20)
+  await wait((POLL_MS / 1000) * 4)
   assert.equal(calls.length, 5)
   await wait(3)
   assert.match(status(), /Atualizado há 3 s/)
-  console.log('ok pergunta de 5 em 5 s e conta os segundos')
+  console.log('ok pergunta de 30 em 30 s e conta os segundos')
 
   assert.match(text(), /Visitasindisponível/)
   assert.match(text(), /Conversãoindisponível/)
@@ -67,13 +67,13 @@ async function main() {
 
   const more = live({ v: 'b', balance: null, today: { orders: 2, items: 2, revenue: 18, discount: 0, label: '' }, winners: [{ listing_id: 11, name: 'Fundo de Natal', active: true, views: 44, views7: null, favorers: 4, sales30: 3, orders30: 2, salesAll: 6, statsAt: new Date().toISOString(), by: 'muse', markedAt: '2026-12-22T09:00:00Z', note: 'vende todos os anos' }] })
   answer = () => ({ status: 200, body: more })
-  await wait(5)
+  await wait(POLL_MS / 1000)
   assert.match(text(), /Encomendas hoje2/)
   assert.match(bank(), /Saldo total no Etsy Paymentsindisponível/)
   const row = window.document.querySelector('.winners tbody tr')!.textContent!
   assert.match(row, /Fundo de Natal.*Apontado por Muse a 22 dez: vende todos os anos.*3 \(2 enc\.\)6 *44indisponível4/)
   answer = () => ({ status: 200, body: { same: true, v: 'b', now: new Date().toISOString(), sources: live().sources, quota: null } })
-  await wait(5)
+  await wait(POLL_MS / 1000)
   assert.match(calls.at(-1)!, /v=b/)
   assert.match(text(), /Encomendas hoje2/)
   console.log('ok número novo aparece sozinho; "nada mudou" mantém o quadro')
@@ -88,10 +88,10 @@ async function main() {
 
   answer = () => ({ status: 500, body: {} })
   const at = calls.length
-  await wait(5)
+  await wait(POLL_MS / 1000)
   assert.equal(calls.length, at + 1)
   assert.match(status(), /Sem ligação ao painel.*Última resposta há/)
-  await wait(9)
+  await wait(59)
   assert.equal(calls.length, at + 1)
   await wait(1)
   assert.equal(calls.length, at + 2)
@@ -99,20 +99,20 @@ async function main() {
   assert.ok(calls.length <= at + 9, `${calls.length - at} pedidos em 5 min de falha`)
   assert.match(text(), /Encomendas hoje2/) // os números ficam, com o aviso
   answer = () => ({ status: 200, body: { same: true, v: 'b', now: new Date().toISOString(), sources: live().sources, quota: null } })
-  await wait(60)
+  await wait(300)
   assert.match(status(), /Atualizado há/)
   console.log('ok falha: avisa, mantém os números, espera cada vez mais e recupera')
 
   const old = live().sources.map((s) => (s.key === 'orders' ? { ...s, readAt: new Date(Date.now() - 600_000).toISOString() } : s.key === 'ledger' ? { ...s, error: 'o Etsy recusou o acesso (403)' } : s.key === 'shop' ? { ...s, error: 'o Etsy pediu para abrandar (limite de pedidos)', nextAt: new Date(Date.now() + 600_000).toISOString() } : s))
   answer = () => ({ status: 200, body: { same: true, v: 'b', now: new Date().toISOString(), sources: old, quota: null } })
-  await wait(5)
+  await wait(POLL_MS / 1000)
   assert.match(text(), /desatualizado: lido há 10 min/)
   assert.match(text(), /erro: o Etsy pediu para abrandar.*Nova tentativa daqui a 10 min/)
   assert.match(bank(), /erro: o Etsy recusou o acesso \(403\)\. Valor de há/)
   console.log('ok fonte atrasada diz desatualizado; fonte com erro diz porquê e quando volta a tentar')
 
   answer = () => ({ status: 401, body: {} })
-  await wait(5)
+  await wait(POLL_MS / 1000)
   const end = calls.length
   await wait(120)
   await show(false)

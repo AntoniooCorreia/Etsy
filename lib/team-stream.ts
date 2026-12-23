@@ -1,12 +1,12 @@
 /**
- * Canal em tempo real do Office (server-sent events): lê os estados de segundo a segundo e só envia o que mudou.
+ * Canal em tempo real do Office (server-sent events): lê os estados de 15 em 15 s (proteção da quota Supabase) e só envia o que mudou.
  * Eventos: "estado" (dados completos), "hora" (leitura sem mudanças) e "falha" (não se conseguiu ler).
  * Não sabe de onde vêm os dados, para se poder testar sem base de dados.
  */
 
-export const TICK_MS = 1000
+export const TICK_MS = 15_000
 /** Os trabalhos (histórico, chamadas e fila) mudam menos: leem-se quando um estado muda e, no mínimo, a esta cadência. */
-export const FULL_MS = 5000
+export const FULL_MS = 60_000
 /** Cada ligação fecha aqui e o browser volta a ligar: confirma a sessão de novo e fica abaixo do maxDuration da rota. */
 export const LIFE_MS = 240_000
 const MAX_FAILURES = 5
@@ -39,7 +39,7 @@ export function teamStream<S, T extends { now: string }>(o: {
         let sent: string | null = null
         let fullAt = 0
         let failures = 0
-        write('retry: 1000\n\n')
+        write('retry: 15000\n\n')
         while (!stopped && Date.now() - began < LIFE_MS) {
           const t0 = Date.now()
           const now = new Date(t0)
