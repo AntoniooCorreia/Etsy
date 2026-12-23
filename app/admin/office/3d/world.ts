@@ -400,7 +400,7 @@ function kpiBoard(g: THREE.Group, mats: Mats) {
   return draw
 }
 
-/** Quadro da sala Usage: os mesmos textos do cartão (o que não tem registo diz "sem registo"). */
+/** Quadro da sala Usage: os mesmos textos do cartão (sem leitura atual diz "a aguardar leitura"). */
 function usageBoard3d(g: THREE.Group, mats: Mats) {
   const len = USAGE_WALL.x1 - USAGE_WALL.x0
   const h = 2.5
@@ -427,8 +427,8 @@ function usageBoard3d(g: THREE.Group, mats: Mats) {
       text(r.label, 40, y, 32, '#e3b517')
       r.cells.forEach((cell, k) => {
         const x = 40 + k * 322
-        text(`${PERIOD_SHORT[cell.period]}${cell.stale ? ' · desatualizado' : ''}`, x, y + 34, 22, '#b9c0e6', 600, 300)
-        text(cell.text, x, y + 72, 34, cell.empty || cell.stale ? '#b9c0e6' : '#ffffff', 700, 300)
+        text(PERIOD_SHORT[cell.period], x, y + 34, 22, '#b9c0e6', 600, 300)
+        text(cell.text, x, y + 72, 34, cell.empty ? '#b9c0e6' : '#ffffff', 700, 300)
       })
     })
     p.tex.needsUpdate = true

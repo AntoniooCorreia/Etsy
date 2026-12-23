@@ -26,7 +26,6 @@ export function useUsageLive(initial: UsageLiveSnapshot, options: { includeHisto
   const [link, setLink] = useState<UsageLink>('ligado')
   // arranca na hora do servidor (igual no SSR e no cliente) e depois mexe de 1 em 1 s localmente
   const [nowMs, setNowMs] = useState<number>(() => Date.parse(initial.serverNow))
-  const skew = useRef<number | null>(null)
   const cur = useRef<UsageLiveSnapshot>(initial)
 
   const take = useCallback((next: UsageLiveSnapshot) => {
@@ -38,8 +37,6 @@ export function useUsageLive(initial: UsageLiveSnapshot, options: { includeHisto
   useEffect(() => {
     if (Date.parse(initial.serverNow) > Date.parse(cur.current.serverNow)) {
       take(initial)
-      const serverTs = Date.parse(initial.serverNow)
-      if (!Number.isNaN(serverTs)) setNowMs(serverTs)
     }
   }, [initial, take])
 
@@ -82,11 +79,6 @@ export function useUsageLive(initial: UsageLiveSnapshot, options: { includeHisto
         const body = (await res.json()) as UsageLiveResponse
         if (mine !== request) return
         failures = 0
-        const serverTs = Date.parse(body.serverNow)
-        if (!Number.isNaN(serverTs)) {
-          skew.current = serverTs - Date.now()
-          setNowMs(serverTs)
-        }
         setLink('ligado')
         if ('same' in body && body.same) {
           const prev = cur.current
@@ -123,13 +115,10 @@ export function useUsageLive(initial: UsageLiveSnapshot, options: { includeHisto
     }
 
     document.addEventListener('visibilitychange', onVisibility)
+    setNowMs(Date.now())
     const clock = setInterval(() => {
       if (document.visibilityState !== 'visible') return
-      if (skew.current === null) {
-        setNowMs((prev) => prev + 1000)
-      } else {
-        setNowMs(Date.now() + skew.current)
-      }
+      setNowMs(Date.now())
     }, 1000)
 
     if (document.visibilityState === 'visible') {
