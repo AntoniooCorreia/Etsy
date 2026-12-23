@@ -242,3 +242,12 @@
 /* de propósito: com table-layout fixed as larguras vêm dos th, por isso o min-width das .compact não se aplica aqui */
 .day-panel .table td.t { min-width: 0; max-width: none; }
 .table tr.row-gone td { opacity: .45; } .table tr.row-gone td.t a, .table tr.row-gone td.t b { text-decoration: line-through; }
+/* Piso 2 Trading: o site todo muda para dark trader */
+.app:has(.sidebar.trading){--p-bg:#050b18;--p-surface:#0d1526;--p-ink:#e6edf7;--p-muted:#8ea3c2;--p-line:#1e2b47;transition:background .6s ease,color .6s ease}
+.app:has(.sidebar.trading) .sidebar{background:linear-gradient(180deg,#0d1b33,#050b18);border-right:1px solid #22d3ee33}
+.app:has(.sidebar.trading) .brand-mark{background:#22d3ee;color:#04202b}
+.app:has(.sidebar.trading) .brand small{color:#67e8f9}
+.app:has(.sidebar.trading) .nav a{color:#a8bdd8}
+.app:has(.sidebar.trading) .nav a.on{background:#22d3ee22;color:#a5f3fc}
+.app:has(.sidebar.trading) .nav-label{color:#22d3ee99}
+.app:has(.sidebar.trading) .content{max-width:1400px}

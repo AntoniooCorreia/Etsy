@@ -39,11 +39,25 @@ export default function TradingFloor() {
       </header>
 
       <nav className="td-tabs" aria-label="Secções do trading">
-        <a href="#piso">Piso</a><a href="#estrategias">Estratégias</a><a href="#backtests">Backtests</a>
+        <a href="#piso">Piso</a><a href="#painel">Painel Bottrading</a><a href="#estrategias">Estratégias</a><a href="#backtests">Backtests</a>
         <a href="#prop-firms">Prop Firms</a><a href="#reunioes">Reuniões</a>
       </nav>
 
       <TradingScene />
+
+      <section id="painel" className="td-panel" aria-label="Painel Bottrading">
+        <div className="td-panel-head">
+          <div>
+            <h2>Bottrading · Painel</h2>
+            <p>O site de trading completo, dentro do piso — conta demo / paper trading, dados ao vivo.</p>
+          </div>
+          <a href="https://bottrading-pink.vercel.app/" target="_blank" rel="noreferrer">Abrir em ecrã inteiro ↗</a>
+        </div>
+        <div className="td-fields" aria-label="Campos do painel">
+          {['Visão geral','Carteira','Calendário','Meses e semanas','Trades','Índices','Revisão de trades','Estudo','Diário do agente','Plano e ideias','Estratégias','Ranking prop firm','Testes / Backtesting','Ao vivo'].map((f) => <span key={f}>{f}</span>)}
+        </div>
+        <iframe src="https://bottrading-pink.vercel.app/" title="Bottrading — painel de trading" loading="lazy" />
+      </section>
 
       <section id="piso" className="td-plan" aria-label="Planta do piso de trading">
         <article className="td-room td-boss">

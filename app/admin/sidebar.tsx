@@ -14,7 +14,7 @@ export function Sidebar({ brand, children }: { brand: React.ReactNode; children:
   const open = openAt === path
   return (
     <aside
-      className={`sidebar ${open ? 'open' : ''}`}
+      className={`sidebar ${open ? 'open' : ''} ${path.startsWith('/admin/trading') ? 'trading' : ''}`}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || !open) return
         setOpenAt(null)
