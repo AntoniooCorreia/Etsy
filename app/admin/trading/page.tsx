@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import { Elevator } from '../elevator'
 import './trading.css'
 
 export const metadata = { title: 'Piso Trading' }
@@ -34,7 +34,7 @@ export default function TradingFloor() {
           <h1>Trading Floor</h1>
           <p>Bot de trading e fórmula de estratégia para prop firms — testes, backtests e reuniões de revisão.</p>
         </div>
-        <Link className="td-down" href="/admin/office">↓ Descer ao piso Etsy</Link>
+        <Elevator current="trading" />
       </header>
 
       <nav className="td-tabs" aria-label="Secções do trading">
