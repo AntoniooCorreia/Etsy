@@ -22,6 +22,7 @@ function Pending() {
 
 const TRADING_LINKS = [
   { href: '/admin/trading', label: 'Piso Trading', exact: true },
+  { href: '/admin/trading#painel', label: 'Painel Bottrading' },
   { href: '/admin/trading#estrategias', label: 'Estratégias' },
   { href: '/admin/trading#backtests', label: 'Backtests' },
   { href: '/admin/trading#prop-firms', label: 'Prop Firms' },
