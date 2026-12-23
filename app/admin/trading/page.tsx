@@ -1,4 +1,5 @@
 import { Elevator } from '../elevator'
+import { TradingScene } from './scene'
 import './trading.css'
 
 export const metadata = { title: 'Piso Trading' }
@@ -41,6 +42,8 @@ export default function TradingFloor() {
         <a href="#piso">Piso</a><a href="#estrategias">Estratégias</a><a href="#backtests">Backtests</a>
         <a href="#prop-firms">Prop Firms</a><a href="#reunioes">Reuniões</a>
       </nav>
+
+      <TradingScene />
 
       <section id="piso" className="td-plan" aria-label="Planta do piso de trading">
         <article className="td-room td-boss">
