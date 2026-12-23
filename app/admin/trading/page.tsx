@@ -1,4 +1,3 @@
-import { Elevator } from '../elevator'
 import { TradingScene } from './scene'
 import './trading.css'
 
@@ -69,7 +68,6 @@ export default function TradingFloor() {
           <h1>Trading Floor</h1>
           <p>Bot de trading e fórmula de estratégia para prop firms — clica no elevador 3D ao lado do Maurício para descer ao piso Etsy.</p>
         </div>
-        <Elevator current="trading" />
       </header>
 
       <nav className="td-tabs" aria-label="Secções do trading">

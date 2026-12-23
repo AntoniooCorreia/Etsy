@@ -346,13 +346,13 @@ function Office2D({ data, slot, open, onPick }: { data: OfficeData } & Picking) 
       <button
         type="button"
         className="elev2d"
-        style={{ ...px({ x: FLOOR.minX + 0.15, z: -0.95 }), height: `${(1.9 / H) * 100}%` }}
+        style={{ ...px({ x: FLOOR.minX + 0.12, z: -0.92 }), height: `${(1.84 / H) * 100}%` }}
         onClick={() => requestElevatorRide('etsy')}
         aria-label="Elevador ao lado do escritório do Muse: subir ao Trading Floor"
         title="▲ Subir ao Trading Floor"
       >
         <b>▲</b>
-        <span>Trading</span>
+        <span>Elevador</span>
       </button>
       {data.presence.map((p) => (
         <Walker key={p.agent} p={p} data={data} slot={slot} open={open} onPick={onPick} />

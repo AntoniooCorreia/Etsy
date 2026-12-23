@@ -1,60 +1,14 @@
-/* Elevador ao lado dos KPIs: subir/descer de piso */
-.kpi-elevator-row{display:flex;gap:18px;align-items:stretch;margin-bottom:18px}
-.kpi-elevator-row>*:first-child{flex:1;min-width:0}
-.kpi-elevator-row .chalkboard{margin-bottom:0;height:100%}
-.elevator{width:190px;flex:none;display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 14px;border-radius:14px;color:#f5ead2;background:linear-gradient(180deg,#3a2c1c,#241a10 55%,#191007);border:3px solid #8a6240;box-shadow:inset 0 0 0 2px #c9a35c55,inset 0 18px 30px #0008,0 10px 24px #0003;text-align:center}
-.elevator.trading{background:linear-gradient(180deg,#0d1b33,#081426 55%,#050b18);border-color:#22d3ee88;color:#e6edf7;box-shadow:inset 0 0 0 2px #22d3ee44,inset 0 18px 30px #000a,0 0 22px #22d3ee33}
-.el-sign{font-size:11px;font-weight:900;letter-spacing:.32em;color:#f0d684}
-.elevator.trading .el-sign{color:#22d3ee}
-.el-display{display:flex;align-items:center;gap:10px;background:#120c05;border:1px solid #c9a35c66;border-radius:999px;padding:4px 14px;font-weight:900}
-.elevator.trading .el-display{background:#020617;border-color:#22d3ee66}
-.el-display span{opacity:.35}.el-display span.on{opacity:1;color:#ffd75e;text-shadow:0 0 10px #ffd75e}
-.elevator.trading .el-display span.on{color:#22d3ee;text-shadow:0 0 10px #22d3ee}
-.el-display i{font-style:normal;color:#f0d684;animation:el-bob 1.6s ease-in-out infinite}
-.elevator.trading .el-display i{color:#22d3ee}
-@keyframes el-bob{0%,100%{transform:translateY(1px)}50%{transform:translateY(-2px)}}
-.el-doors{display:flex;width:118px;height:150px;border:3px solid #c9a35c;border-radius:8px 8px 3px 3px;overflow:hidden;background:#0f0a04;box-shadow:inset 0 0 24px #000}
-.elevator.trading .el-doors{border-color:#22d3ee99;background:#020617}
-.el-doors span{flex:1;background:linear-gradient(90deg,#6b5636,#a8834f 45%,#57452a);border-right:2px solid #2a1e0e;transition:transform .45s ease}
-.el-doors span:last-child{border-right:0;background:linear-gradient(270deg,#6b5636,#a8834f 45%,#57452a)}
-.elevator.trading .el-doors span{background:linear-gradient(90deg,#12314f,#1e5f7a 45%,#0d2438);border-right-color:#22d3ee55}
-.elevator.trading .el-doors span:last-child{background:linear-gradient(270deg,#12314f,#1e5f7a 45%,#0d2438)}
-.elevator:hover .el-doors span:first-child{transform:translateX(-72%)}
-.elevator:hover .el-doors span:last-child{transform:translateX(72%)}
-.el-here{margin:0;font-size:13px;font-weight:700;opacity:.9}
-.el-btn{display:flex;align-items:center;gap:8px;background:linear-gradient(180deg,#ffd75e,#e0a92e);color:#241a05!important;font-weight:900;text-decoration:none;padding:11px 16px;border-radius:999px;box-shadow:0 4px 0 #8a6414,0 8px 18px #0006}
-.el-btn:hover{filter:brightness(1.07)}.el-btn:active{transform:translateY(3px);box-shadow:0 1px 0 #8a6414}
-.elevator.trading .el-btn{background:linear-gradient(180deg,#67e8f9,#0891b2);color:#04202b!important;box-shadow:0 4px 0 #155e75,0 8px 18px #0008}
-.el-floors{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:700;opacity:.85}
-.el-floors span.on{color:#ffd75e}.elevator.trading .el-floors span.on{color:#22d3ee}
-@media(max-width:900px){.kpi-elevator-row{flex-direction:column}.elevator{width:auto}.el-doors{height:96px}}
-@media(prefers-reduced-motion:reduce){.el-display i{animation:none}.el-doors span{transition:none}}
-/* Viagem de elevador: portas fecham, cor do site transforma-se, portas abrem no outro piso */
-.el-ride{position:fixed;inset:0;z-index:200;display:grid;place-items:center;pointer-events:auto;overflow:hidden}
-.el-ride.opening{pointer-events:none}
-.el-ride-door{position:absolute;top:0;bottom:0;width:51%;will-change:transform}
-.el-ride-door.left{left:0;border-right:2px solid rgba(201,163,92,.45)}
-.el-ride-door.right{right:0;border-left:2px solid rgba(201,163,92,.45)}
-.el-ride.to-trading .el-ride-door.left{border-right-color:rgba(34,211,238,.45)}
-.el-ride.to-trading .el-ride-door.right{border-left-color:rgba(34,211,238,.45)}
-.el-ride.closing .el-ride-door.left{animation:el-door-l .46s cubic-bezier(.25,.9,.3,1) forwards}
-.el-ride.closing .el-ride-door.right{animation:el-door-r .46s cubic-bezier(.25,.9,.3,1) forwards}
-.el-ride.opening .el-ride-door.left{animation:el-door-l-open .56s cubic-bezier(.4,0,.2,1) forwards}
-.el-ride.opening .el-ride-door.right{animation:el-door-r-open .56s cubic-bezier(.4,0,.2,1) forwards}
-.el-ride.to-trading .el-ride-door{background:linear-gradient(90deg,#050b18,#0d2438 72%,#155e75)}
-.el-ride.to-trading .el-ride-door.right{background:linear-gradient(270deg,#050b18,#0d2438 72%,#155e75)}
-.el-ride.to-etsy .el-ride-door{background:linear-gradient(90deg,#191007,#3a2c1c 72%,#8a6240)}
-.el-ride.to-etsy .el-ride-door.right{background:linear-gradient(270deg,#191007,#3a2c1c 72%,#8a6240)}
-@keyframes el-door-l{from{transform:translateX(-102%)}to{transform:translateX(0)}}
-@keyframes el-door-r{from{transform:translateX(102%)}to{transform:translateX(0)}}
-@keyframes el-door-l-open{from{transform:translateX(0)}to{transform:translateX(-102%)}}
-@keyframes el-door-r-open{from{transform:translateX(0)}to{transform:translateX(102%)}}
-.el-ride-core{position:relative;text-align:center;color:#e6edf7;display:flex;flex-direction:column;gap:6px;transition:opacity .28s ease,transform .28s ease}
-.el-ride.closing .el-ride-core{animation:el-core .42s ease .18s both}
-.el-ride.opening .el-ride-core{opacity:0;transform:translateY(-10px)}
-.el-ride.to-etsy .el-ride-core{color:#f5ead2}
-.el-ride-floor{font-size:15px;font-weight:900;letter-spacing:.3em;opacity:.85}
-.el-ride-core b{font-size:34px;letter-spacing:-.02em}
-.el-ride-core small{opacity:.75;font-weight:600}
-@keyframes el-core{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){.el-ride{display:none}}
+/* Mudança de piso pelo elevador 3D: o site desvanece, a paleta inverte e o outro piso aparece.
+   Sem portas em ecrã inteiro nem aba fora da cena — só um véu suave na cor do piso de destino. */
+.floor-fade{position:fixed;inset:0;z-index:200;display:grid;place-items:end center;padding-bottom:34px;pointer-events:auto}
+.floor-fade.to-trading{background:radial-gradient(120% 90% at 50% 0%,rgba(13,27,51,.92),rgba(5,11,24,.97))}
+.floor-fade.to-etsy{background:radial-gradient(120% 90% at 50% 0%,rgba(245,239,228,.92),rgba(233,222,203,.97))}
+.floor-fade.fading{animation:floor-fade-in .42s ease both}
+.floor-fade.arriving{animation:floor-fade-out .65s ease both;pointer-events:none}
+@keyframes floor-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes floor-fade-out{from{opacity:1}to{opacity:0}}
+.floor-fade-pill{font-size:12px;font-weight:800;letter-spacing:.18em;padding:7px 16px;border-radius:999px;animation:floor-pill .42s ease both}
+.floor-fade.to-trading .floor-fade-pill{color:#a5f3fc;border:1px solid rgba(34,211,238,.45);background:rgba(7,17,33,.75)}
+.floor-fade.to-etsy .floor-fade-pill{color:#6b4f22;border:1px solid rgba(160,116,52,.45);background:rgba(255,251,242,.8)}
+@keyframes floor-pill{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.floor-fade{display:none}}
