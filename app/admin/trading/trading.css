@@ -31,3 +31,5 @@
 .td-cards p{color:var(--td-muted);font-size:14px;line-height:1.5}
 @media(max-width:1000px){.td-plan{grid-template-columns:repeat(2,1fr)}.td-cards{grid-template-columns:1fr}}
 @media(max-width:560px){.td-plan{grid-template-columns:1fr}.td-boss,.td-lounge,.td-meeting{grid-column:span 1}.trading-floor{padding:18px}}
+
+.td-3d{margin:6px 0 16px;border:1px solid #22d3ee44;border-radius:18px;overflow:hidden;background:radial-gradient(800px 420px at 70% 0,#12305e66,transparent),#050b18;min-height:420px}.td-3d canvas{display:block;width:100%}.td-3d-loading{display:grid;place-items:center;color:#8ea3c2;font-weight:700}
