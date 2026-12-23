@@ -334,8 +334,8 @@ function Office2D({ data, slot, open, onPick }: { data: OfficeData } & Picking) 
         {!data.usage ? <small>sem leitura</small> : data.usage.rows.map((r) => (
           <span key={r.key} className="usage2d-row">
             <b>{r.label}</b>
-            {r.cells.every((c) => c.empty) ? <small>sem registo</small> : r.cells.filter((c) => !c.empty).map((c) => (
-              <span key={c.period} className={c.stale ? 'old' : ''}><small>{PERIOD_SHORT[c.period]}{c.stale ? ' · desatualizado' : ''}</small>{c.text}</span>
+            {r.cells.every((c) => c.empty) ? <small>a aguardar leitura</small> : r.cells.filter((c) => !c.empty).map((c) => (
+              <span key={c.period}><small>{PERIOD_SHORT[c.period]}</small>{c.text}</span>
             ))}
           </span>
         ))}

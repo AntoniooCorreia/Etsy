@@ -6,8 +6,8 @@ import { getOverview } from '@/lib/dash'
 import { getLive } from '@/lib/kpis-live'
 import { geminiConfigured } from '@/lib/gemini'
 import { productionStatus } from '@/lib/gemini-producao'
-import { apiUsage, currentUsage } from '@/lib/usage'
-import { buildUsageSnapshot, usageBoard } from '@/lib/usage-shared'
+import { readUsageSnapshot } from '@/lib/usage'
+import { usageBoard } from '@/lib/usage-shared'
 import {
   AGENTS,
   AUTHOR_LABEL,
@@ -61,22 +61,16 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
   const viewKey = all ? 'todos' : channel
 
   const now = new Date()
-  const [{ team, rows, settings, presErr }, [messages, msgErr], [overview], [gemini], [kpis, kpisErr], [usage, usageErr], [api, apiErr]] = await Promise.all([
+  const [{ team, rows, settings, presErr }, [messages, msgErr], [overview], [gemini], [kpis, kpisErr], usageSnapshot] = await Promise.all([
     readTeam(now),
     safe(listMessages({ channel: all ? undefined : channel, before, limit: PAGE + 1 }), [] as TeamMessage[]),
     safe(getOverview(), null),
     safe(productionStatus(), null),
     safe(getLive().then((r) => r.live), null),
-    safe(currentUsage(), null),
-    safe(apiUsage(now), null),
+    readUsageSnapshot({ now }),
   ])
-  const usageSnapshot = buildUsageSnapshot({
-    records: usage,
-    recordsError: !!usageErr,
-    api,
-    apiError: !!apiErr,
-    serverNow: now.toISOString(),
-  })
+  const usage = usageSnapshot.records
+  const api = usageSnapshot.api
   // pediu-se uma a mais só para saber se há mensagens mais antigas
   const hasOlder = messages.length > PAGE
   if (hasOlder) messages.shift()
