@@ -228,6 +228,175 @@ export function buildHumanoid(agent: Agent): Rig {
   }
 }
 
+export type HumanoidProfile = {
+  skin: string
+  top: string
+  topRough?: number
+  accent: string
+  trousers: string
+  shoe: string
+  sole?: string
+  hair: string
+  hairStyle?: 'short' | 'full' | 'long'
+  beard?: boolean
+  collar?: 'blazer' | 'zip' | 'cardigan' | 'hoodie'
+  accessory?: 'watch' | 'headset' | 'glasses' | 'headphones_neck' | 'none'
+}
+
+/** Variante parametrizável do mesmo esqueleto articulado (reutilizada no Piso Trading). */
+export function buildCustomHumanoid(p: HumanoidProfile): Rig {
+  const L: THREE.Mesh[] = []
+  const skin = m(p.skin, 0.55)
+  const top = m(p.top, p.topRough ?? 0.78)
+  const accent = m(p.accent, 0.65)
+  const trousers = m(p.trousers, 0.85)
+  const shoe = m(p.shoe, 0.48)
+  const hairM = m(p.hair, 0.65)
+
+  const root = new THREE.Group()
+  const hips = joint(root, 0, HIP_STAND, 0)
+  seg(hips, L, new THREE.SphereGeometry(0.17, 18, 12), trousers, 0, -0.02, 0, 1.05, 0.62, 0.78)
+
+  const spine = joint(hips, 0, 0.05, 0)
+  const torsoProfile = [
+    new THREE.Vector2(0.0, 0), new THREE.Vector2(0.15, 0.0), new THREE.Vector2(0.165, 0.12), new THREE.Vector2(0.18, 0.28),
+    new THREE.Vector2(0.2, 0.42), new THREE.Vector2(0.19, 0.5), new THREE.Vector2(0.12, 0.56), new THREE.Vector2(0.0, 0.58),
+  ]
+  const torsoGeo = new THREE.LatheGeometry(torsoProfile, 22)
+  const chest = joint(spine, 0, 0.0, 0)
+  seg(chest, L, torsoGeo, top, 0, 0, 0, 1.12, 1, 0.68)
+  for (const s of [-1, 1]) seg(chest, L, new THREE.SphereGeometry(0.085, 14, 10), top, s * 0.2, 0.47, 0)
+
+  if (p.collar === 'blazer') {
+    // camisa clara + lapelas discretas + lenço/detalhe no peito
+    const shirt = seg(chest, L, new THREE.TorusGeometry(0.088, 0.028, 8, 18), m('#ebe6dc', 0.7), 0, 0.55, 0.012)
+    shirt.rotation.x = Math.PI / 2
+    seg(chest, L, new THREE.BoxGeometry(0.055, 0.22, 0.015), m('#ebe6dc', 0.7), 0, 0.43, 0.132)
+    seg(chest, L, new THREE.BoxGeometry(0.048, 0.018, 0.012), accent, 0.095, 0.41, 0.134)
+  } else if (p.collar === 'zip') {
+    const col = seg(chest, L, new THREE.TorusGeometry(0.095, 0.028, 8, 20), accent, 0, 0.545, 0)
+    col.rotation.x = Math.PI / 2
+    seg(chest, L, new THREE.BoxGeometry(0.014, 0.2, 0.012), accent, 0, 0.43, 0.138)
+  } else if (p.collar === 'cardigan') {
+    const bl = seg(chest, L, new THREE.TorusGeometry(0.09, 0.026, 8, 18), m('#f3ebe2', 0.72), 0, 0.55, 0.01)
+    bl.rotation.x = Math.PI / 2
+    seg(chest, L, new THREE.BoxGeometry(0.085, 0.36, 0.014), m('#f3ebe2', 0.72), 0, 0.35, 0.133)
+    for (const s of [-1, 1]) seg(chest, L, new THREE.BoxGeometry(0.014, 0.36, 0.016), accent, s * 0.05, 0.35, 0.135)
+  } else if (p.collar === 'hoodie') {
+    const hood = seg(chest, L, new THREE.TorusGeometry(0.13, 0.05, 10, 20, Math.PI * 1.2), top, 0, 0.5, -0.06)
+    hood.rotation.set(Math.PI / 2 + 0.25, 0, Math.PI * -0.1 + Math.PI)
+    for (const s of [-1, 1]) seg(chest, L, new THREE.CylinderGeometry(0.006, 0.006, 0.15, 5), accent, s * 0.04, 0.4, 0.13)
+  }
+
+  const neck = joint(chest, 0, 0.56, 0)
+  seg(neck, L, limb(0.055, 0.12), skin, 0, 0.1, 0)
+  const head = joint(neck, 0, 0.1, 0.01)
+  seg(head, L, new THREE.SphereGeometry(0.115, 24, 18), skin, 0, 0.11, 0, 0.92, 1.1, 1)
+  seg(head, L, new THREE.SphereGeometry(0.07, 14, 10), skin, 0, 0.035, 0.035, 1, 0.8, 1)
+  for (const s of [-1, 1]) seg(head, L, new THREE.SphereGeometry(0.026, 10, 8), skin, s * 0.105, 0.11, -0.005, 0.55, 1, 0.8)
+  const nose = seg(head, L, new THREE.ConeGeometry(0.018, 0.045, 8), skin, 0, 0.1, 0.112)
+  nose.rotation.x = Math.PI / 2
+  for (const s of [-1, 1]) {
+    seg(head, L, new THREE.SphereGeometry(0.019, 10, 8), m('#fafafa', 0.3), s * 0.04, 0.13, 0.095, 1, 0.8, 0.5)
+    seg(head, L, new THREE.SphereGeometry(0.011, 8, 6), m('#231a15', 0.2), s * 0.04, 0.13, 0.104)
+    seg(head, L, new THREE.BoxGeometry(0.04, 0.008, 0.01), hairM, s * 0.042, 0.162, 0.1)
+  }
+  seg(head, L, new THREE.BoxGeometry(0.04, 0.006, 0.006), m('#a25c4f', 0.5), 0, 0.055, 0.108)
+
+  if (p.hairStyle === 'long') {
+    const crown = seg(head, L, new THREE.SphereGeometry(0.126, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.62), hairM, 0, 0.125, -0.012, 1.02, 1.06, 1.1)
+    crown.rotation.x = -0.22
+    // cabelo comprido nas costas e laterais
+    seg(head, L, new THREE.CapsuleGeometry(0.095, 0.18, 8, 14), hairM, 0, -0.02, -0.065, 1.12, 1, 0.72)
+    for (const s of [-1, 1]) seg(head, L, new THREE.CapsuleGeometry(0.036, 0.15, 6, 10), hairM, s * 0.095, 0.02, -0.01)
+  } else if (p.hairStyle === 'full') {
+    const h = seg(head, L, new THREE.SphereGeometry(0.125, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.6), hairM, 0, 0.12, -0.012, 1, 1.05, 1.08)
+    h.rotation.x = -0.28
+  } else {
+    const h = seg(head, L, new THREE.SphereGeometry(0.121, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.54), hairM, 0, 0.128, -0.008, 0.96, 1.02, 1.04)
+    h.rotation.x = -0.34
+  }
+  if (p.beard) {
+    seg(head, L, new THREE.SphereGeometry(0.075, 14, 10, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.5), hairM, 0, 0.06, 0.03, 1.05, 1, 1.05)
+  }
+  if (p.accessory === 'glasses') {
+    const frame = m('#282b33', 0.25, { metalness: 0.65 })
+    for (const s of [-1, 1]) seg(head, L, new THREE.TorusGeometry(0.029, 0.0045, 6, 18), frame, s * 0.042, 0.13, 0.112)
+    seg(head, L, new THREE.BoxGeometry(0.024, 0.0045, 0.005), frame, 0, 0.133, 0.114)
+  } else if (p.accessory === 'headset') {
+    const black = m('#14171d', 0.32, { metalness: 0.45 })
+    seg(head, L, new THREE.TorusGeometry(0.126, 0.01, 8, 26, Math.PI), black, 0, 0.12, 0)
+    for (const s of [-1, 1]) {
+      const cup = seg(head, L, new THREE.CylinderGeometry(0.038, 0.038, 0.026, 14), black, s * 0.116, 0.1, 0)
+      cup.rotation.z = Math.PI / 2
+      const ring = seg(head, L, new THREE.TorusGeometry(0.026, 0.004, 6, 16), accent, s * 0.13, 0.1, 0)
+      ring.rotation.y = Math.PI / 2
+    }
+  } else if (p.accessory === 'headphones_neck') {
+    const black = m('#181c24', 0.35, { metalness: 0.5 })
+    const band = seg(chest, L, new THREE.TorusGeometry(0.11, 0.012, 8, 22, Math.PI * 1.35), black, 0, 0.545, 0.01)
+    band.rotation.set(Math.PI / 2 + 0.22, 0, -Math.PI * 0.17)
+    for (const s of [-1, 1]) seg(chest, L, new THREE.CylinderGeometry(0.032, 0.032, 0.024, 12), accent, s * 0.095, 0.52, 0.085)
+  }
+
+  const thigh: THREE.Group[] = []
+  const knee: THREE.Group[] = []
+  const ankle: THREE.Group[] = []
+  for (const s of [-1, 1]) {
+    const t = joint(hips, s * 0.095, -0.04, 0)
+    seg(t, L, limb(0.078, THIGH + 0.02), trousers)
+    const k = joint(t, 0, -THIGH, 0)
+    seg(k, L, limb(0.062, SHIN + 0.01), trousers)
+    const a = joint(k, 0, -SHIN, 0)
+    seg(a, L, new THREE.BoxGeometry(0.1, 0.07, 0.25), shoe, 0, -0.035, 0.05)
+    seg(a, L, new THREE.BoxGeometry(0.102, 0.018, 0.252), m(p.sole ?? '#2a2f3a', 0.6), 0, -0.064, 0.05)
+    thigh.push(t)
+    knee.push(k)
+    ankle.push(a)
+  }
+
+  const shoulder: THREE.Group[] = []
+  const elbow: THREE.Group[] = []
+  const wrist: THREE.Group[] = []
+  for (const s of [-1, 1]) {
+    const sj = joint(chest, s * 0.215, 0.46, 0)
+    seg(sj, L, limb(0.058, 0.3), top)
+    const e = joint(sj, 0, -0.29, 0)
+    seg(e, L, limb(0.048, 0.26), top)
+    seg(e, L, new THREE.CylinderGeometry(0.05, 0.05, 0.028, 12), p.collar === 'blazer' ? m('#ebe6dc', 0.7) : top, 0, -0.245, 0)
+    if (p.accessory === 'watch' && s === -1) {
+      seg(e, L, new THREE.CylinderGeometry(0.052, 0.052, 0.018, 14), m('#cfa155', 0.25, { metalness: 0.85 }), 0, -0.23, 0)
+    }
+    const w = joint(e, 0, -0.26, 0)
+    seg(w, L, new THREE.SphereGeometry(0.048, 12, 10), skin, 0, -0.045, 0.005, 0.75, 1.1, 1)
+    const thumb = seg(w, L, limb(0.015, 0.05), skin, 0, -0.02, 0.03)
+    thumb.rotation.x = 0.6
+    shoulder.push(sj)
+    elbow.push(e)
+    wrist.push(w)
+  }
+
+  const blob = new THREE.Mesh(
+    new THREE.CircleGeometry(0.42, 28),
+    new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.24, depthWrite: false }),
+  )
+  blob.rotation.x = -Math.PI / 2
+  blob.position.y = 0.012
+  root.add(blob)
+
+  return {
+    root, hips, spine, chest, neck, head,
+    thigh: thigh as [THREE.Group, THREE.Group],
+    knee: knee as [THREE.Group, THREE.Group],
+    ankle: ankle as [THREE.Group, THREE.Group],
+    shoulder: shoulder as [THREE.Group, THREE.Group],
+    elbow: elbow as [THREE.Group, THREE.Group],
+    wrist: wrist as [THREE.Group, THREE.Group],
+    blob,
+    meshes: L,
+  }
+}
+
 /* ------------------------------ poses ------------------------------ */
 
 export type Pose = {

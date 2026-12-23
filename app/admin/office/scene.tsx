@@ -13,6 +13,7 @@ import { CLAUDE_ART, CLAUDE_PLANTS, CLAUDE_RUGS, CLAUDE_STUDIO, FLOOR, GEMINI_AR
 import type { OfficeData } from './types'
 import { REST_MS, restOf, restSlot } from './rest'
 import { useTeamLive, type TeamLink } from './use-team-live'
+import { requestElevatorRide } from '../elevator-bus'
 
 /** A cena 3D só é descarregada quando é mesmo usada (o three.js não entra no resto do painel). */
 const Office3D = dynamic(() => import('./office3d'), { ssr: false, loading: () => <div className="office-loading">A montar o escritório…</div> })
@@ -342,6 +343,17 @@ function Office2D({ data, slot, open, onPick }: { data: OfficeData } & Picking) 
         <span className="short">Uso de cada um</span>
         <span className="go">Abrir</span>
       </Link>
+      <button
+        type="button"
+        className="elev2d"
+        style={{ ...px({ x: FLOOR.minX + 0.15, z: -0.95 }), height: `${(1.9 / H) * 100}%` }}
+        onClick={() => requestElevatorRide('etsy')}
+        aria-label="Elevador ao lado do escritório do Muse: subir ao Trading Floor"
+        title="▲ Subir ao Trading Floor"
+      >
+        <b>▲</b>
+        <span>Trading</span>
+      </button>
       {data.presence.map((p) => (
         <Walker key={p.agent} p={p} data={data} slot={slot} open={open} onPick={onPick} />
       ))}
