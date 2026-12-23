@@ -478,7 +478,7 @@ async function main() {
     assert.match(cardText(), /visto há 8m 2s/)
     assert.match(cardText(), /renova em 2h 49m 58s/)
 
-    // ao 3º segundo (USAGE_POLL_MS = 3s): novo pedido leve apanha contador da API Gemini atualizado (2 de 4)
+    // aos 30 s (USAGE_POLL_MS): novo pedido leve apanha contador da API Gemini atualizado (2 de 4)
     answer = () => ({ status: 200, body: makeSnap(2) })
     await waitSec(USAGE_POLL_MS / 1000 - 2)
     assert.equal(calls.length, 2)
@@ -500,21 +500,21 @@ async function main() {
     await show(true)
     assert.equal(calls.length, pausedCalls + 1)
 
-    // falha 500 -> backoff (6s na 1ª falha, não pergunta antes) e mantém valores
+    // falha 500 -> backoff (60s na 1ª falha, não pergunta antes) e mantém valores
     answer = () => ({ status: 500, body: { error: 'erro' } })
     const beforeFail = calls.length
-    await waitSec(3)
+    await waitSec(USAGE_POLL_MS / 1000)
     assert.equal(calls.length, beforeFail + 1)
     assert.match(cardText(), /Sem ligação ao servidor/)
     assert.match(cardText(), /2 de 4 chamadas/)
-    await waitSec(5)
+    await waitSec(59)
     assert.equal(calls.length, beforeFail + 1)
     await waitSec(1)
     assert.equal(calls.length, beforeFail + 2)
 
     // 401 sessão expirada -> pára em definitivo mesmo mudando visibilidade
     answer = () => ({ status: 401, body: { error: 'Não autenticado' } })
-    await waitSec(12)
+    await waitSec(120)
     const stoppedCalls = calls.length
     assert.match(cardText(), /Sessão terminada/)
     await waitSec(30)
@@ -559,7 +559,7 @@ async function main() {
     assert.match(cardText(), /renovou há 0s/)
     assert.match(cardText(), /a janela já renovou/)
 
-    // 1 segundo depois (3s): poll apanha novo registo manual no histórico sem reload
+    // no poll seguinte (30s): apanha novo registo manual no histórico sem reload
     const freshRec = rec({
       id: 100,
       provider: 'muse',
@@ -571,7 +571,7 @@ async function main() {
       source: 'Registo manual teste',
     })
     answer = () => ({ status: 200, body: makeSnap(1, [soonReset, freshRec], true) })
-    await waitSec(1)
+    await waitSec(USAGE_POLL_MS / 1000 - 2)
     assert.equal(calls.length, 2)
     assert.match(cardText(), /Usado20%derivado: 100 − restante/)
     assert.match(cardText(), /Restante80%registado/)

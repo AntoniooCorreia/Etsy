@@ -41,9 +41,9 @@ function autoMode(): Mode {
 
 const LINK_TEXT: Record<TeamLink, [string, string]> = {
   a_ligar: ['A ligar…', 'A abrir a ligação em tempo real.'],
-  ao_vivo: ['Ao vivo', 'Estados lidos de segundo a segundo.'],
-  falha: ['Sem ligação ao vivo', 'A tentar de novo. Entretanto os estados atualizam de 20 em 20 s.'],
-  espera: ['Em espera', 'Sem atividade há 15 minutos: mexe na página para voltar ao tempo real. Entretanto os estados atualizam de 20 em 20 s.'],
+  ao_vivo: ['Ao vivo', 'Estados lidos de 15 em 15 s.'],
+  falha: ['Sem ligação ao vivo', 'A tentar de novo. Entretanto os estados atualizam de 2 em 2 min.'],
+  espera: ['Em espera', 'Sem atividade há 5 minutos: mexe na página para voltar ao tempo real. Entretanto os estados atualizam de 2 em 2 min.'],
 }
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Lisbon' })
 

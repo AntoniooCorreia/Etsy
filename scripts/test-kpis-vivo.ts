@@ -102,13 +102,13 @@ async function main() {
     const v = () => w.row('orders').value as Values['orders']
     assert.deepEqual(v().orders.map((o) => o.id), [1, 2])
     const changed = w.row('orders').changed_at
-    w.now += 31_000
+    w.now += 121_000
     w.calls = []
     await tick(w.deps)
     assert.match(w.calls[0], /min_last_modified=/)
     assert.equal(w.row('orders').changed_at, changed) // nada mudou: a versão fica
     assert.equal(w.row('orders').read_at, iso(w.now))
-    w.now += 31_000
+    w.now += 121_000
     w.receipts = [receipt(2, '2026-12-20T10:00:00Z', 9, 1, 'Canceled'), receipt(3, '2026-12-22T11:00:10Z', 5)]
     await tick(w.deps)
     assert.deepEqual(v().orders.map((o) => o.id), [1, 3])
@@ -125,7 +125,7 @@ async function main() {
     assert.deepEqual([v().cents, v().currency, v().entryAt], [2500, 'EUR', iso(T0)])
     assert.equal(v().book!.closing, 2500)
     assert.equal(w.calls.filter((c) => c.includes('ledger')).length, 3)
-    w.now += 300_000
+    w.now += 901_000
     w.calls = []
     w.entries.push(entry(251, iso(w.now), -2600, -100))
     await tick(w.deps)
@@ -155,7 +155,7 @@ async function main() {
     }
     // o último movimento conhecido desapareceu: fica o valor anterior, com erro
     w.entries = []
-    w.now += 300_000
+    w.now += 901_000
     await tick(w.deps)
     assert.match(w.row('ledger').error!, /não devolveu movimentos/)
     assert.equal((w.row('ledger').value as Values['ledger']).cents, 4321)
@@ -220,7 +220,7 @@ async function main() {
 
   await t('quota: abaixo de metade abranda, abaixo de 20% quase pára; espera respeita o retry-after', () => {
     const q = (remaining: number) => ({ limit: 10_000, remaining })
-    assert.deepEqual([null, q(9000), q(4000), q(1000)].map((x) => nextDelay('orders', x)), [30, 30, 120, 1800])
+    assert.deepEqual([null, q(9000), q(4000), q(1000)].map((x) => nextDelay('orders', x)), [120, 120, 480, 3600])
     assert.equal(nextDelay('listings', q(1000)), 3600)
     assert.deepEqual([backoff(1), backoff(3), backoff(20), backoff(1, 5000)], [60, 240, 1800, 5000])
   })

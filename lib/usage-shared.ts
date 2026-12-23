@@ -73,8 +73,8 @@ export function usageCell(period: UsagePeriod, r: UsageRecord | undefined, now: 
 export type ApiUsage = { day: number; dayCap: number; last5h: number; last7d: number; readAt: string }
 
 /** Polling leve ao nosso servidor (sem IA): intervalo, backoff máximo e timeout. */
-export const USAGE_POLL_MS = 3_000
-export const USAGE_POLL_MAX_BACKOFF_MS = 60_000
+export const USAGE_POLL_MS = 30_000
+export const USAGE_POLL_MAX_BACKOFF_MS = 300_000
 export const USAGE_POLL_TIMEOUT_MS = 12_000
 
 export type UsageSide = {
