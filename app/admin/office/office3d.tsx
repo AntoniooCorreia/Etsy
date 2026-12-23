@@ -14,6 +14,7 @@ import type { OfficeData } from './types'
 import { buildWorld, type Chair } from './3d/world'
 import { buildHumanoid, disposeHumanoidMaterials, pose, type Rig } from './3d/humanoid'
 import { isStanding, placeFor, routeBetween, sampleAt, smoothPath, strollStop, type Place } from './3d/places'
+import { requestElevatorRide } from '../elevator-bus'
 
 /**
  * Office em 3D (AntonioLabHQ): materiais PBR com texturas geradas no browser, luz de ambiente,
@@ -50,10 +51,12 @@ const KPI_CORNERS = [[1, KPI_WALL.z0], [1, KPI_WALL.z1], [-1, KPI_WALL.z1], [-1,
   ([up, z]) => new THREE.Vector3(KPI_WALL.x + 0.6, 1.55 + (up * KPI_H) / 2, z),
 )
 
-/** Pontos que têm de caber na janela no computador: a laje, o topo das paredes, a estante do Muse e os dois quadros. */
+/** Pontos que têm de caber na janela no computador: a laje, o topo das paredes, o elevador, a estante do Muse e os dois quadros. */
 const FIT_POINTS = [
   ...[FLOOR.minX - 0.4, FLOOR.maxX + 0.4].flatMap((x) => [FLOOR.minZ - 0.4, FLOOR.maxZ + 0.4].flatMap((z) => [-0.4, 1.1].map((y) => new THREE.Vector3(x, y, z)))),
   ...KPI_CORNERS,
+  new THREE.Vector3(FLOOR.minX - 1.7, 2.95, -1.25),
+  new THREE.Vector3(FLOOR.minX - 1.7, 2.95, 1.25),
   new THREE.Vector3(FLOOR.minX, 2.3, FLOOR.minZ),
   new THREE.Vector3(-10.5, 2.3, FLOOR.minZ),
   new THREE.Vector3(USAGE_WALL.x0, 3.2, USAGE_WALL.z + 0.2),
@@ -208,8 +211,9 @@ export default function Office3D({ data, slot, quality = 'auto', open, onPick }:
       new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
       new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
       new THREE.PointLight('#ffd7a8', 0, 11, 1.6),
+      new THREE.PointLight('#ffcf87', 0, 9, 1.6),
     ]
-    const lampAt: [number, number, number][] = [[-7.4, 2.25, -4.8], [0, 2.3, -4.5], [8, 2.3, -4.5], [0, 2.3, 4.5], [8, 2.3, 5.2]]
+    const lampAt: [number, number, number][] = [[-7.4, 2.25, -4.8], [0, 2.3, -4.5], [8, 2.3, -4.5], [0, 2.3, 4.5], [8, 2.3, 5.2], [FLOOR.minX + 0.7, 2.35, 0]]
     lamps.forEach((l, i) => {
       l.position.set(...lampAt[i])
       scene.add(l)
@@ -273,10 +277,47 @@ export default function Office3D({ data, slot, quality = 'auto', open, onPick }:
     })
     overlay.appendChild(usageLink)
     const usageAt = new THREE.Vector3((USAGE_WALL.x0 + USAGE_WALL.x1) / 2, 3.9, USAGE_WALL.z + 0.2)
+
+    // tooltip/botão HTML acessível sobre o elevador 3D (ao lado do escritório do Muse)
+    let elevHovered = false
+    let elevBtnHovered = false
+    let elevActivated = false
+    const rideToTrading = () => {
+      if (elevActivated) return
+      elevActivated = true
+      wake()
+      requestElevatorRide('etsy')
+      window.setTimeout(() => {
+        elevActivated = false
+        wake()
+      }, 1500)
+    }
+    const elevTip = document.createElement('button')
+    elevTip.type = 'button'
+    elevTip.className = 'elev3d-tip'
+    elevTip.textContent = '▲ Subir ao Trading Floor'
+    elevTip.setAttribute('aria-label', 'Elevador ao lado do escritório do Muse: subir ao Trading Floor')
+    elevTip.addEventListener('mouseenter', () => {
+      elevBtnHovered = true
+      elevTip.classList.add('on')
+      wake()
+    })
+    elevTip.addEventListener('mouseleave', () => {
+      elevBtnHovered = false
+      if (!elevHovered) elevTip.classList.remove('on')
+      wake()
+    })
+    elevTip.addEventListener('click', (e) => {
+      e.preventDefault()
+      rideToTrading()
+    })
+    overlay.appendChild(elevTip)
+
     const ray = new THREE.Raycaster()
-    const hitBoard = (e: PointerEvent): 'usage' | 'kpi' | null => {
+    const hitBoard = (e: PointerEvent): 'elevator' | 'usage' | 'kpi' | null => {
       const r = renderer.domElement.getBoundingClientRect()
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera)
+      if (ray.intersectObject(built.elevator.hitMesh).length > 0) return 'elevator'
       if (ray.intersectObject(built.usageMesh).length > 0) return 'usage'
       if (ray.intersectObject(built.museChalkboardMesh).length > 0) return 'kpi'
       return null
@@ -289,19 +330,35 @@ export default function Office3D({ data, slot, quality = 'auto', open, onPick }:
       }
       if (window.location.hash !== '#quadro-kpis') window.location.hash = '#quadro-kpis'
     }
-    // só conta como toque se o dedo ou o rato não arrastou a câmara
-    let down: { x: number; y: number } | null = null
-    renderer.domElement.addEventListener('pointerdown', (e) => (down = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : null))
+    // só conta como clique se o rato/dedo não arrastou a câmara (distância < 6px e tempo < 380ms)
+    let down: { x: number; y: number; t: number } | null = null
+    renderer.domElement.addEventListener('pointerdown', (e) => (down = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null))
     renderer.domElement.addEventListener('pointerup', (e) => {
-      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && performance.now() - down.t < 380) {
         const hit = hitBoard(e)
-        if (hit === 'usage') openUsage.current()
+        if (hit === 'elevator') rideToTrading()
+        else if (hit === 'usage') openUsage.current()
         else if (hit === 'kpi') openKpis()
       }
       down = null
     })
     renderer.domElement.addEventListener('pointermove', (e) => {
-      if (!e.buttons) renderer.domElement.style.cursor = hitBoard(e) ? 'pointer' : ''
+      if (e.buttons) return
+      const hit = hitBoard(e)
+      renderer.domElement.style.cursor = hit ? 'pointer' : ''
+      const overElev = hit === 'elevator'
+      if (overElev !== elevHovered) {
+        elevHovered = overElev
+        elevTip.classList.toggle('on', elevHovered || elevBtnHovered)
+        wake()
+      }
+    })
+    renderer.domElement.addEventListener('pointerleave', () => {
+      if (elevHovered) {
+        elevHovered = false
+        elevTip.classList.toggle('on', elevBtnHovered)
+        wake()
+      }
     })
 
     /* ---------------- qualidade ---------------- */
@@ -668,6 +725,11 @@ export default function Office3D({ data, slot, quality = 'auto', open, onPick }:
       kpiLink.style.clipPath = `polygon(${wall.map((p) => `${p.x - left}px ${p.y - top}px`).join(',')})`
       v.copy(usageAt).project(camera)
       usageLink.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`
+      v.copy(built.elevator.anchorWorld).project(camera)
+      const ex = ((v.x + 1) / 2) * w
+      const ey = ((1 - v.y) / 2) * h
+      elevTip.style.visibility = ex < -40 || ex > w + 40 ? 'hidden' : 'visible'
+      elevTip.style.transform = `translate(-50%, -100%) translate(${Math.max(82, Math.min(w - 82, ex))}px, ${Math.max(34, ey)}px)`
       const placed: { x: number; y: number }[] = []
       const pts = AGENTS.map((a) => {
         const c = ctls[a]
@@ -723,7 +785,9 @@ export default function Office3D({ data, slot, quality = 'auto', open, onPick }:
       const dt = Math.min(0.25, (now - clock) / 1000)
       clock = now
       last = now
-      const { moving, typing, next } = step(dt, now / 1000)
+      const { moving: agentsMoving, typing, next } = step(dt, now / 1000)
+      const elevMoving = built.elevator.update(dt, elevHovered || elevBtnHovered, elevActivated)
+      const moving = agentsMoving || elevMoving
       const cam = controls.update() || controlsMoving
       if (moving && TIERS[tier].avatarShadows) renderer.shadowMap.needsUpdate = true
       const t0 = performance.now()

@@ -30,18 +30,28 @@
 @media(max-width:900px){.kpi-elevator-row{flex-direction:column}.elevator{width:auto}.el-doors{height:96px}}
 @media(prefers-reduced-motion:reduce){.el-display i{animation:none}.el-doors span{transition:none}}
 /* Viagem de elevador: portas fecham, cor do site transforma-se, portas abrem no outro piso */
-.el-ride{position:fixed;inset:0;z-index:200;display:grid;place-items:center;pointer-events:none;animation:el-ride-fade 1.5s ease forwards}
-.el-ride-door{position:absolute;top:0;bottom:0;width:51%;transition:none}
-.el-ride-door.left{left:0;animation:el-door-l .45s ease forwards}
-.el-ride-door.right{right:0;animation:el-door-r .45s ease forwards}
-.el-ride.to-trading .el-ride-door{background:linear-gradient(90deg,#050b18,#0d2438 70%,#155e75)}
-.el-ride.to-trading .el-ride-door.right{background:linear-gradient(270deg,#050b18,#0d2438 70%,#155e75)}
-.el-ride.to-etsy .el-ride-door{background:linear-gradient(90deg,#191007,#3a2c1c 70%,#8a6240)}
-.el-ride.to-etsy .el-ride-door.right{background:linear-gradient(270deg,#191007,#3a2c1c 70%,#8a6240)}
+.el-ride{position:fixed;inset:0;z-index:200;display:grid;place-items:center;pointer-events:auto;overflow:hidden}
+.el-ride.opening{pointer-events:none}
+.el-ride-door{position:absolute;top:0;bottom:0;width:51%;will-change:transform}
+.el-ride-door.left{left:0;border-right:2px solid rgba(201,163,92,.45)}
+.el-ride-door.right{right:0;border-left:2px solid rgba(201,163,92,.45)}
+.el-ride.to-trading .el-ride-door.left{border-right-color:rgba(34,211,238,.45)}
+.el-ride.to-trading .el-ride-door.right{border-left-color:rgba(34,211,238,.45)}
+.el-ride.closing .el-ride-door.left{animation:el-door-l .46s cubic-bezier(.25,.9,.3,1) forwards}
+.el-ride.closing .el-ride-door.right{animation:el-door-r .46s cubic-bezier(.25,.9,.3,1) forwards}
+.el-ride.opening .el-ride-door.left{animation:el-door-l-open .56s cubic-bezier(.4,0,.2,1) forwards}
+.el-ride.opening .el-ride-door.right{animation:el-door-r-open .56s cubic-bezier(.4,0,.2,1) forwards}
+.el-ride.to-trading .el-ride-door{background:linear-gradient(90deg,#050b18,#0d2438 72%,#155e75)}
+.el-ride.to-trading .el-ride-door.right{background:linear-gradient(270deg,#050b18,#0d2438 72%,#155e75)}
+.el-ride.to-etsy .el-ride-door{background:linear-gradient(90deg,#191007,#3a2c1c 72%,#8a6240)}
+.el-ride.to-etsy .el-ride-door.right{background:linear-gradient(270deg,#191007,#3a2c1c 72%,#8a6240)}
 @keyframes el-door-l{from{transform:translateX(-102%)}to{transform:translateX(0)}}
 @keyframes el-door-r{from{transform:translateX(102%)}to{transform:translateX(0)}}
-@keyframes el-ride-fade{0%,72%{opacity:1}100%{opacity:0}}
-.el-ride-core{position:relative;text-align:center;color:#e6edf7;display:flex;flex-direction:column;gap:6px;animation:el-core .5s ease .25s both}
+@keyframes el-door-l-open{from{transform:translateX(0)}to{transform:translateX(-102%)}}
+@keyframes el-door-r-open{from{transform:translateX(0)}to{transform:translateX(102%)}}
+.el-ride-core{position:relative;text-align:center;color:#e6edf7;display:flex;flex-direction:column;gap:6px;transition:opacity .28s ease,transform .28s ease}
+.el-ride.closing .el-ride-core{animation:el-core .42s ease .18s both}
+.el-ride.opening .el-ride-core{opacity:0;transform:translateY(-10px)}
 .el-ride.to-etsy .el-ride-core{color:#f5ead2}
 .el-ride-floor{font-size:15px;font-weight:900;letter-spacing:.3em;opacity:.85}
 .el-ride-core b{font-size:34px;letter-spacing:-.02em}

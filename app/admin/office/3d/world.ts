@@ -11,6 +11,7 @@ import { placeFor } from './places'
 import { claudeChair, claudeRoom } from './claude-office'
 import { geminiChair, geminiRoom } from './gemini-office'
 import { museChair, museRoom } from './muse-office'
+import { buildElevator3D } from './elevator3d'
 
 /**
  * Edifício e mobiliário do Office. Tudo o que não mexe é juntado no fim num punhado de malhas
@@ -544,6 +545,10 @@ export function buildWorld() {
   world.add(claude.dynamicGroup)
   for (const b of boards) world.add(b)
 
+  // elevador 3D no topo oeste do corredor, encostado ao escritório do Muse (sem colisões com mobiliário ou caminhos)
+  const elevator = buildElevator3D({ theme: 'etsy', position: [FLOOR.minX, 0, 0] })
+  world.add(elevator.group)
+
   // ecrãs dos monitores: acendem quando o agente está a trabalhar (estado real)
   const geminiTex = screenUI('lab')
   mats.tex.push(geminiTex)
@@ -577,6 +582,8 @@ export function buildWorld() {
   world.add(ant)
 
   const dispose = () => {
+    world.remove(elevator.group)
+    elevator.dispose()
     world.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose()
@@ -591,6 +598,7 @@ export function buildWorld() {
 
   return {
     world,
+    elevator,
     screens,
     chairs,
     drawKpi,
