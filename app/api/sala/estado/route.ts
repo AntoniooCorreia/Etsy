@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { AGENTS, agentFromRequest, checkPresencePost, countPresenceChanges, listPresence, presenceSchema, roomSettings, setPresence, shownPresence } from '@/lib/team'
+import { activeAgent } from '@/lib/presence-activity'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -8,7 +9,8 @@ export const dynamic = 'force-dynamic'
  * Office (AntonioLabHQ): estado de cada agente.
  * GET  → estado de todos, como o Office o mostra.
  * POST → o agente do token comunica o seu estado: {"estado":"a_trabalhar"|"a_rever"|"em_reuniao"|"parado","tarefa":"…"}.
- * Quem trabalha renova o estado, com a tarefa, pelo menos de 30 em 30 min; ao acabar, comunica "parado" ou a tarefa seguinte.
+ * O estado vale 30 min. Qualquer pedido do agente à Sala prolonga-o (lib/presence-activity.ts), até 2 h depois da última vez que o comunicou;
+ * quem trabalha sem usar a Sala renova-o, com a tarefa, de 30 em 30 min. Ao acabar, comunica "parado" ou a tarefa seguinte.
  * Sem renovação, sem tarefa ou "parado", o Office mostra o agente a descansar no lounge (signal "descanso").
  * Cada agente só muda o seu próprio estado. Mudar de estado não publica nada no chat.
  * Com a sala em pausa (ou sem configuração legível) o POST é recusado; o GET continua a funcionar,
@@ -16,7 +18,7 @@ export const dynamic = 'force-dynamic'
  * Teto de mudanças por hora (settings.maxStatePerHour, 20 por omissão).
  */
 export async function GET(req: Request) {
-  if (!agentFromRequest(req)) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
+  if (!activeAgent(req)) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   try {
     const rows = await listPresence()
     const now = new Date()

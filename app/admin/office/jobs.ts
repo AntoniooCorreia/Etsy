@@ -128,7 +128,7 @@ export function buildJobs(i: {
       rows: [
         { label: 'Estado', value: STATE_LABEL[shown.state] },
         ...history(bouts, true),
-        ...(shown.since ? [{ label: 'Comunicado', value: when(shown.since) }] : []),
+        ...(shown.since ? [{ label: 'Última atividade', value: when(shown.since) }] : []),
         ...(shown.ref ? [{ label: 'Referência', value: shown.ref }] : []),
         ...marked(presence?.set_by),
         ...(presence?.expires_at ? [{ label: 'Validade', value: `sem renovação, expira ${when(presence.expires_at)}` }] : []),

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { agentFromRequest, pendingCalls, roomSettings } from '@/lib/team'
+import { pendingCalls, roomSettings } from '@/lib/team'
+import { activeAgent } from '@/lib/presence-activity'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic'
  * Responder a cada uma com POST /api/sala/mensagens, gatilho "chamado" e em_resposta_a = id.
  */
 export async function GET(req: Request) {
-  const agent = agentFromRequest(req)
+  const agent = activeAgent(req)
   if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   try {
     const [settings, chamadas] = await Promise.all([roomSettings(), pendingCalls(agent)])

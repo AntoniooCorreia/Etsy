@@ -2,7 +2,7 @@ import { NextResponse, after } from 'next/server'
 import { z } from 'zod'
 import { productionStatus, runQueue, setMode } from '@/lib/gemini-producao'
 import { mayCallByToken } from '@/lib/gemini'
-import { agentFromRequest } from '@/lib/team'
+import { activeAgent } from '@/lib/presence-activity'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -19,7 +19,7 @@ const body = z
 
 /** Estado do modo "Gemini assume produção" e contador do dia. Qualquer agente com token pode ler. */
 export async function GET(req: Request) {
-  if (!agentFromRequest(req)) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
+  if (!activeAgent(req)) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   try {
     return NextResponse.json(await productionStatus())
   } catch {
@@ -33,7 +33,7 @@ export async function GET(req: Request) {
  * Com o modo ligado, este pedido também põe a fila a andar: POST {"ativo": true} outra vez = "corre agora".
  */
 export async function POST(req: Request) {
-  const agent = agentFromRequest(req)
+  const agent = activeAgent(req)
   if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   if (!mayCallByToken(agent)) return NextResponse.json({ error: 'Só o Muse ou o António mudam este modo.' }, { status: 403 })
   const parsed = body.safeParse(await req.json().catch(() => null))

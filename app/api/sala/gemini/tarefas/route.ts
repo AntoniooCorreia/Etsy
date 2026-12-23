@@ -1,7 +1,7 @@
 import { NextResponse, after } from 'next/server'
 import { mayAddTaskByToken } from '@/lib/gemini'
 import { addTask, listTasks, runQueue } from '@/lib/gemini-producao'
-import { agentFromRequest } from '@/lib/team'
+import { activeAgent } from '@/lib/presence-activity'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -9,7 +9,7 @@ export const maxDuration = 300
 
 /** Lista de tarefas. Muse e Claude (para o Claude saber o que foi feito enquanto esteve sem uso). */
 export async function GET(req: Request) {
-  const agent = agentFromRequest(req)
+  const agent = activeAgent(req)
   if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   if (agent === 'gemini') return NextResponse.json({ error: 'O Gemini não lê a fila por token.' }, { status: 403 })
   try {
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
 
 /** Mete na fila uma tarefa autorizada, com o token do Muse ou do Claude. O resultado espera sempre pelo Muse. Repetir o mesmo pedido devolve a mesma tarefa. */
 export async function POST(req: Request) {
-  const agent = agentFromRequest(req)
+  const agent = activeAgent(req)
   if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   if (!mayAddTaskByToken(agent)) return NextResponse.json({ error: 'Só o Muse, o António ou o Claude metem tarefas.' }, { status: 403 })
   const json = await req.json().catch(() => null)

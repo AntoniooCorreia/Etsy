@@ -2,7 +2,6 @@ import { NextResponse, after } from 'next/server'
 import { geminiConfigured, runGeminiMeeting, triggersGemini } from '@/lib/gemini'
 import {
   CHANNELS,
-  agentFromRequest,
   agentPostSchema,
   checkAgentPost,
   countRecent,
@@ -15,6 +14,7 @@ import {
   roomSettings,
   type Channel,
 } from '@/lib/team'
+import { activeAgent } from '@/lib/presence-activity'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -29,7 +29,7 @@ const unauthorized = () => NextResponse.json({ error: 'Token em falta ou inváli
  * Cabeçalho: Authorization: Bearer <token do agente>
  */
 export async function GET(req: Request) {
-  const agent = agentFromRequest(req)
+  const agent = activeAgent(req)
   if (!agent) return unauthorized()
   const u = new URL(req.url)
   const canal = u.searchParams.get('canal')
@@ -62,7 +62,7 @@ export async function GET(req: Request) {
  * (responde uma vez a uma mensagem que o menciona e que não é resposta de outro agente).
  */
 export async function POST(req: Request) {
-  const agent = agentFromRequest(req)
+  const agent = activeAgent(req)
   if (!agent) return unauthorized()
 
   let json: unknown

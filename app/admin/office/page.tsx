@@ -186,7 +186,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
                 <div>
                   <b>{AUTHOR_LABEL[p.agent]}</b>
                   <small>
-                    {!data.tokens[p.agent] ? 'sem token: ainda não ligado' : p.signal === 'vivo' ? `desde ${when(p.since!)}` : p.since ? `a descansar · última atividade ${when(p.since)}` : 'a descansar'}
+                    {!data.tokens[p.agent] ? 'sem token: ainda não ligado' : p.signal === 'vivo' ? `última atividade ${when(p.since!)}` : p.since ? `a descansar · última atividade ${when(p.since)}` : 'a descansar'}
                     {data.calls[p.agent] > 0 ? ` · ${data.calls[p.agent]} chamada(s) por atender` : ''}
                   </small>
                 </div>

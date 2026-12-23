@@ -149,7 +149,7 @@ export type ShownPresence = {
   ref: string | null
   /** 'vivo' = a trabalhar, a rever ou em reunião, renovado há menos de STATE_TTL_MIN; 'descanso' = todos os outros casos */
   signal: 'vivo' | 'descanso'
-  /** última vez que o agente comunicou (não muda enquanto a tarefa ativa mantém o estado) */
+  /** última vez que o agente comunicou o estado ou usou a Sala (lib/presence-activity.ts) */
   since: string | null
 }
 

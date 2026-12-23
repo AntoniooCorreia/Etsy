@@ -1,7 +1,7 @@
 import { after } from 'next/server'
-import { agentFromRequest } from '@/lib/team'
 import { getLive, refreshLive } from '@/lib/kpis-live'
 import { handleWinner } from '@/lib/winners'
+import { activeAgent } from '@/lib/presence-activity'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -9,7 +9,7 @@ export const maxDuration = 60
 
 /** Vencedores apontados e a prova de cada um, como no quadro do Office. Qualquer agente com token pode ler. */
 export async function GET(req: Request) {
-  if (!agentFromRequest(req)) return Response.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
+  if (!activeAgent(req)) return Response.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   try {
     const { live, due } = await getLive()
     // como no painel: responde já e, se alguma fonte estiver na hora, lê o Etsy a seguir (sempre um só leitor)

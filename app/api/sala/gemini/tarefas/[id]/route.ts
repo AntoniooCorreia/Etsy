@@ -4,7 +4,7 @@ import { sendListingToEtsy } from '@/lib/etsy'
 import { mayCallByToken } from '@/lib/gemini'
 import { REVIEW_ACTIONS, getTask, rebuildFiles, reviewTask, runQueue, signedFiles } from '@/lib/gemini-producao'
 import { getListing } from '@/lib/listings'
-import { agentFromRequest } from '@/lib/team'
+import { activeAgent } from '@/lib/presence-activity'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,7 +15,7 @@ const uuid = (s: string) => z.uuid().safeParse(s).success
 
 /** Tudo sobre uma tarefa: brief, contexto enviado, resultados de cada tentativa, chamadas e links dos ficheiros (1 hora). */
 export async function GET(req: Request, { params }: Ctx) {
-  const agent = agentFromRequest(req)
+  const agent = activeAgent(req)
   if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   if (agent === 'gemini') return NextResponse.json({ error: 'O Gemini não lê a fila por token.' }, { status: 403 })
   const { id } = await params
@@ -43,7 +43,7 @@ const body = z
 
 /** Decisão do Muse: aprovar, rejeitar, refazer (gasta outra chamada) ou voltar a gerar os ficheiros. */
 export async function POST(req: Request, { params }: Ctx) {
-  const agent = agentFromRequest(req)
+  const agent = activeAgent(req)
   if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   if (!mayCallByToken(agent)) return NextResponse.json({ error: 'Só o Muse ou o António decidem.' }, { status: 403 })
   const { id } = await params

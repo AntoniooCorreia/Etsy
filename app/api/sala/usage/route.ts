@@ -1,4 +1,4 @@
-import { agentFromRequest, type Agent } from '@/lib/team'
+import { type Agent } from '@/lib/team'
 import { addUsageRecord, currentUsage, invalidateUsageCache } from '@/lib/usage'
 import {
   PERIOD_LABEL,
@@ -11,6 +11,7 @@ import {
   type UsageProvider,
   type UsageRecord,
 } from '@/lib/usage-shared'
+import { activeAgent } from '@/lib/presence-activity'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -35,7 +36,7 @@ export type SalaUsageDeps = {
 }
 
 const defaultDeps: SalaUsageDeps = {
-  agentFromRequest: (req) => agentFromRequest(req),
+  agentFromRequest: (req) => activeAgent(req),
   listCurrent: () => currentUsage(),
   saveRecord: (record) => addUsageRecord(record, 'muse'),
   invalidateCache: () => invalidateUsageCache(),
