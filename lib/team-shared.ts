@@ -141,6 +141,12 @@ export type PresenceEvent = Pick<Presence, 'agent' | 'state' | 'task' | 'set_by'
 export const externalActive = (p: Pick<Presence, 'origin' | 'expires_at'>, now: Date) =>
   p.origin === 'antigravity' && !!p.expires_at && now.getTime() <= new Date(p.expires_at).getTime()
 
+/** Presença ainda dentro do TTL (e da validade externa, quando existir). */
+export const isPresenceFresh = (p: Pick<Presence, 'updated_at' | 'expires_at'>, now: Date, ttlMin = STATE_TTL_MIN) => {
+  const ageMs = now.getTime() - new Date(p.updated_at).getTime()
+  return ageMs <= ttlMin * 60e3 && (!p.expires_at || now.getTime() <= new Date(p.expires_at).getTime())
+}
+
 /** O que o Office mostra: o trabalho comunicado, ou o agente a descansar (parado, sem tarefa, nunca falou, ou sem renovação há mais de STATE_TTL_MIN). */
 export type ShownPresence = {
   agent: Agent
@@ -155,8 +161,7 @@ export type ShownPresence = {
 
 export function shownPresence(agent: Agent, p: Presence | undefined, now: Date, ttlMin = STATE_TTL_MIN): ShownPresence {
   if (!p) return { agent, state: 'parado', task: null, ref: null, signal: 'descanso', since: null }
-  const ageMs = now.getTime() - new Date(p.updated_at).getTime()
-  const fresh = ageMs <= ttlMin * 60e3 && (!p.expires_at || now.getTime() <= new Date(p.expires_at).getTime())
+  const fresh = isPresenceFresh(p, now, ttlMin)
   const working = fresh && p.state !== 'parado' && !(WORK_STATES.includes(p.state) && !p.task?.trim())
   return {
     agent,

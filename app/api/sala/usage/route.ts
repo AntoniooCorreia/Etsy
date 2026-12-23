@@ -1,4 +1,4 @@
-import { agentFromRequest, type Agent } from '@/lib/team'
+import { agentFromRequest, touchPresence, type Agent } from '@/lib/team'
 import { addUsageRecord, currentUsage, invalidateUsageCache } from '@/lib/usage'
 import {
   PERIOD_LABEL,
@@ -31,6 +31,7 @@ export type SalaUsageDeps = {
   listCurrent: () => Promise<UsageRecord[]>
   saveRecord: (record: NewRecord) => Promise<UsageRecord>
   invalidateCache: () => void
+  touchPresence?: (agent: Agent) => Promise<unknown>
   now: () => Date
 }
 
@@ -39,6 +40,7 @@ const defaultDeps: SalaUsageDeps = {
   listCurrent: () => currentUsage(),
   saveRecord: (record) => addUsageRecord(record, 'muse'),
   invalidateCache: () => invalidateUsageCache(),
+  touchPresence: (agent) => touchPresence(agent),
   now: () => new Date(),
 }
 
@@ -48,11 +50,12 @@ const cleanText = (s: string) => s.normalize('NFC').replace(/[\p{C}\s]+/gu, ' ')
  * GET /api/sala/usage — devolve os registos atuais de usage (exige token de agente).
  */
 export async function handleSalaUsageGet(req: Request, deps: SalaUsageDeps = defaultDeps): Promise<Response> {
-  if (!deps.agentFromRequest(req)) {
+  const agent = deps.agentFromRequest(req)
+  if (!agent) {
     return Response.json({ error: 'Token em falta ou inválido.' }, { status: 401, headers: HEADERS })
   }
   try {
-    const registos = await deps.listCurrent()
+    const [registos] = await Promise.all([deps.listCurrent(), deps.touchPresence?.(agent)])
     return Response.json({ registos, server_now: deps.now().toISOString() }, { headers: HEADERS })
   } catch (e) {
     console.error('sala usage GET', e)
@@ -165,7 +168,7 @@ export async function handleSalaUsagePost(req: Request, deps: SalaUsageDeps = de
   }
 
   try {
-    const saved = await deps.saveRecord(record)
+    const [saved] = await Promise.all([deps.saveRecord(record), deps.touchPresence?.(agent)])
     deps.invalidateCache()
     return Response.json({ ok: true, registo: saved }, { status: 201, headers: HEADERS })
   } catch (e) {

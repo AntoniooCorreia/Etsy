@@ -4,7 +4,7 @@ import { sendListingToEtsy } from '@/lib/etsy'
 import { mayCallByToken } from '@/lib/gemini'
 import { REVIEW_ACTIONS, getTask, rebuildFiles, reviewTask, runQueue, signedFiles } from '@/lib/gemini-producao'
 import { getListing } from '@/lib/listings'
-import { agentFromRequest } from '@/lib/team'
+import { agentFromRequest, touchPresence } from '@/lib/team'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -20,7 +20,7 @@ export async function GET(req: Request, { params }: Ctx) {
   if (agent === 'gemini') return NextResponse.json({ error: 'O Gemini não lê a fila por token.' }, { status: 403 })
   const { id } = await params
   try {
-    const t = uuid(id) ? await getTask(id) : null
+    const [t] = await Promise.all([uuid(id) ? getTask(id) : Promise.resolve(null), touchPresence(agent)])
     if (!t) return NextResponse.json({ error: 'Tarefa não encontrada.' }, { status: 404 })
     const resultados = await Promise.all(t.outputs.map(async (o) => ({ ...o, files: await signedFiles(o.files) })))
     return NextResponse.json({ tarefa: t.task, resultados, chamadas: t.calls })
@@ -51,7 +51,7 @@ export async function POST(req: Request, { params }: Ctx) {
   if (!uuid(id) || !parsed.success) return NextResponse.json({ error: `Pedido inválido: acao (${REVIEW_ACTIONS.join(', ')}), registo, nota, rascunho_etsy.` }, { status: 400 })
   const p = parsed.data
   try {
-    const r = await reviewTask('muse', { id, ...p })
+    const [r] = await Promise.all([reviewTask('muse', { id, ...p }), touchPresence(agent)])
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status })
     if (p.acao === 'refazer') after(() => runQueue())
     if (p.acao === 'ficheiros') after(() => rebuildFiles(id))

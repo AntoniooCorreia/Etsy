@@ -13,6 +13,7 @@ import {
   listMessages,
   parseMentions,
   roomSettings,
+  touchPresence,
   type Channel,
 } from '@/lib/team'
 
@@ -42,13 +43,16 @@ export async function GET(req: Request) {
   if (reuniao && !isMeetingSlot(reuniao)) return NextResponse.json({ error: '"reuniao" é "AAAA-MM-DD 06:30" ou "AAAA-MM-DD 20:30".' }, { status: 400 })
   const limite = Number(u.searchParams.get('limite') ?? 50) || 50
   try {
-    const mensagens = await listMessages({
-      channel: (canal as Channel) || undefined,
-      since: desde ? new Date(desde).toISOString() : undefined,
-      before: antes ? new Date(antes).toISOString() : undefined,
-      meeting: reuniao,
-      limit: limite,
-    })
+    const [mensagens] = await Promise.all([
+      listMessages({
+        channel: (canal as Channel) || undefined,
+        since: desde ? new Date(desde).toISOString() : undefined,
+        before: antes ? new Date(antes).toISOString() : undefined,
+        meeting: reuniao,
+        limit: limite,
+      }),
+      touchPresence(agent),
+    ])
     return NextResponse.json({ agente: agent, mensagens })
   } catch (e) {
     console.error('sala GET', e)
@@ -77,13 +81,14 @@ export async function POST(req: Request) {
 
   try {
     if (post.id_cliente) {
-      const dup = await findByClientId(agent, post.id_cliente)
+      const [dup] = await Promise.all([findByClientId(agent, post.id_cliente), touchPresence(agent)])
       if (dup) return NextResponse.json({ mensagem: dup, repetido: true })
     }
     const [settings, sentLastHour, parent] = await Promise.all([
       roomSettings(),
       countRecent(agent),
       post.em_resposta_a ? getMessage(post.em_resposta_a) : Promise.resolve(null),
+      touchPresence(agent),
     ])
     const decision = checkAgentPost({ agent, post, now: new Date(), settings, sentLastHour, parent })
     if (!decision.ok) return NextResponse.json({ error: decision.error }, { status: decision.status })

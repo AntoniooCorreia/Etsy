@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { db } from './db'
-import { agentFromRequest, roomSettings, type RoomSettings } from './team'
+import { agentFromRequest, roomSettings, touchPresence, type Agent, type RoomSettings } from './team'
 
 /**
  * Produtos vencedores apontados pela equipa: três colunas em shop.inventory (winner_at, winner_by, winner_note).
@@ -41,10 +41,17 @@ const postSchema = z
   })
   .strict()
 
-export type WinnerDeps = { settings: () => Promise<RoomSettings>; set: typeof setWinner }
+export type WinnerDeps = {
+  settings: () => Promise<RoomSettings>
+  set: typeof setWinner
+  touchPresence?: (agent: Agent) => Promise<unknown>
+}
 
 /** POST /api/sala/vencedores: só com o token do Muse. Respeita a pausa da sala. */
-export async function handleWinner(req: Request, deps: WinnerDeps = { settings: () => roomSettings(), set: setWinner }): Promise<Response> {
+export async function handleWinner(
+  req: Request,
+  deps: WinnerDeps = { settings: () => roomSettings(), set: setWinner, touchPresence: (agent) => touchPresence(agent) },
+): Promise<Response> {
   const fail = (status: number, error: string) => Response.json({ error }, { status })
   const agent = agentFromRequest(req)
   if (!agent) return fail(401, 'Token em falta ou inválido.')
@@ -58,7 +65,7 @@ export async function handleWinner(req: Request, deps: WinnerDeps = { settings: 
   const parsed = postSchema.safeParse(json)
   if (!parsed.success) return fail(400, `Pedido inválido: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`)
   try {
-    const s = await deps.settings()
+    const [s] = await Promise.all([deps.settings(), deps.touchPresence?.(agent)])
     if (s.readError) return fail(503, `Sala fechada: ${s.readError}.`)
     if (s.paused) return fail(423, 'Sala em pausa pelo António.')
     if (!s.agents.muse) return fail(403, 'O Muse está desligado na sala.')

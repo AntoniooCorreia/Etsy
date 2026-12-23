@@ -2,7 +2,7 @@ import { NextResponse, after } from 'next/server'
 import { z } from 'zod'
 import { productionStatus, runQueue, setMode } from '@/lib/gemini-producao'
 import { mayCallByToken } from '@/lib/gemini'
-import { agentFromRequest } from '@/lib/team'
+import { agentFromRequest, touchPresence } from '@/lib/team'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -19,9 +19,11 @@ const body = z
 
 /** Estado do modo "Gemini assume produção" e contador do dia. Qualquer agente com token pode ler. */
 export async function GET(req: Request) {
-  if (!agentFromRequest(req)) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
+  const agent = agentFromRequest(req)
+  if (!agent) return NextResponse.json({ error: 'Token em falta ou inválido.' }, { status: 401 })
   try {
-    return NextResponse.json(await productionStatus())
+    const [status] = await Promise.all([productionStatus(), touchPresence(agent)])
+    return NextResponse.json(status)
   } catch {
     console.error('gemini producao GET')
     return NextResponse.json({ error: 'Não consegui ler o estado.' }, { status: 500 })
@@ -39,7 +41,7 @@ export async function POST(req: Request) {
   const parsed = body.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Pedido inválido: ativo (true/false), teto_dia, teto_tarefas, nota.' }, { status: 400 })
   try {
-    const r = await setMode('muse', parsed.data)
+    const [r] = await Promise.all([setMode('muse', parsed.data), touchPresence(agent)])
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status })
     if (r.modo.active) after(() => runQueue())
     return NextResponse.json(await productionStatus())

@@ -2,8 +2,8 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { db, getSetting, setSetting } from './db'
 import {
-  AGENTS, CHANNELS, DECISION_KINDS, KINDS, isMeetingSlot, KINDS_BY_CHANNEL, REF_TYPES, STATES,
-  externalActive, openCalls, type Agent, type Author, type Channel, type Kind, type Presence, type PresenceEvent, type TeamMessage,
+  AGENTS, CHANNELS, DECISION_KINDS, KINDS, isMeetingSlot, KINDS_BY_CHANNEL, REF_TYPES, STATES, STATE_TTL_MIN,
+  externalActive, hasActiveTask, isPresenceFresh, openCalls, type Agent, type Author, type Channel, type Kind, type Presence, type PresenceEvent, type TeamMessage,
 } from './team-shared'
 
 /**
@@ -412,20 +412,218 @@ export async function listPresenceEvents(agent: Agent, since: Date, limit = 100)
   return (data ?? []) as PresenceEvent[]
 }
 
+const PRESENCE_COLS = 'agent,state,task,ref_type,ref_id,updated_at,origin,set_by,expires_at'
+
 export async function listPresence(): Promise<Presence[]> {
-  const { data, error } = await db().from('team_presence').select('agent,state,task,ref_type,ref_id,updated_at,origin,set_by,expires_at')
+  const { data, error } = await db().from('team_presence').select(PRESENCE_COLS)
   if (error) throw error
   return (data ?? []) as Presence[]
+}
+
+export async function getPresence(agent: Agent): Promise<Presence | null> {
+  const { data, error } = await db().from('team_presence').select(PRESENCE_COLS).eq('agent', agent).maybeSingle()
+  if (error) throw error
+  return (data as Presence | null) ?? null
+}
+
+/** Intervalo mínimo entre verificações de renovação automática por atividade (por agente, por instância). */
+export const TOUCH_THROTTLE_MS = 5 * 60e3
+const touchThrottle = new Map<Agent, number>()
+
+export type TouchPresenceResult =
+  | { touched: true; row: Presence }
+  | { touched: false; reason: 'throttled' | 'missing' | 'inactive' | 'expired' | 'error' }
+
+export type TouchPresenceDeps = {
+  now: () => Date
+  throttleMs: number
+  ttlMin: number
+  lastChecked: Map<Agent, number>
+  read: (agent: Agent) => Promise<Presence | null>
+  update: (agent: Agent, cur: Presence, patch: { updated_at: string; expires_at?: string }) => Promise<Presence | null>
+}
+
+async function defaultTouchUpdate(
+  agent: Agent,
+  cur: Presence,
+  patch: { updated_at: string; expires_at?: string },
+): Promise<Presence | null> {
+  const { data, error } = await db()
+    .from('team_presence')
+    .update(patch)
+    .eq('agent', agent)
+    .eq('updated_at', cur.updated_at)
+    .select(PRESENCE_COLS)
+    .maybeSingle()
+  if (error) throw error
+  return (data as Presence | null) ?? null
+}
+
+/**
+ * Renovação automática por atividade real na Sala:
+ * se o agente estiver em estado de trabalho com tarefa e ainda dentro do TTL, atualiza updated_at
+ * (e expires_at quando marcado via Antigravity) sem inserir evento nem mexer no teto por hora.
+ * Nunca ressuscita tarefa expirada nem estado parado. Throttle em memória: máx. 1 verificação/5 min/agente.
+ */
+export async function touchPresence(agent: Agent, deps: Partial<TouchPresenceDeps> = {}): Promise<TouchPresenceResult> {
+  const now = (deps.now ?? (() => new Date()))()
+  const nowMs = now.getTime()
+  const throttleMs = deps.throttleMs ?? TOUCH_THROTTLE_MS
+  const ttlMin = deps.ttlMin ?? STATE_TTL_MIN
+  const lastChecked = deps.lastChecked ?? touchThrottle
+
+  const prev = lastChecked.get(agent)
+  if (prev !== undefined && nowMs - prev < throttleMs) {
+    return { touched: false, reason: 'throttled' }
+  }
+  lastChecked.set(agent, nowMs)
+
+  try {
+    const cur = await (deps.read ?? getPresence)(agent)
+    if (!cur) return { touched: false, reason: 'missing' }
+    if (!hasActiveTask(cur)) return { touched: false, reason: 'inactive' }
+    if (!isPresenceFresh(cur, now, ttlMin)) return { touched: false, reason: 'expired' }
+
+    const patch: { updated_at: string; expires_at?: string } = { updated_at: now.toISOString() }
+    if (cur.origin === 'antigravity' && cur.expires_at) {
+      patch.expires_at = new Date(nowMs + ttlMin * 60e3).toISOString()
+    }
+    const updated = await (deps.update ?? defaultTouchUpdate)(agent, cur, patch)
+    if (!updated) return { touched: false, reason: 'inactive' }
+    return { touched: true, row: updated }
+  } catch (e) {
+    console.error('touchPresence', agent, e)
+    return { touched: false, reason: 'error' }
+  }
+}
+
+export type PresenceInput = z.infer<typeof presenceSchema>
+
+/** Mesmo estado + tarefa + referência ainda fresco (sem origem externa): é renovação, não mudança. */
+export function isSameFreshPresence(
+  cur: Presence | null | undefined,
+  next: PresenceInput,
+  now: Date,
+  ttlMin = STATE_TTL_MIN,
+): boolean {
+  if (!cur || cur.origin) return false
+  if (!isPresenceFresh(cur, now, ttlMin)) return false
+  const nextTask = next.tarefa?.trim() || null
+  const nextRefType = next.referencia?.tipo ?? null
+  const nextRefId = next.referencia?.id?.trim() || null
+  return (
+    cur.state === next.estado &&
+    (cur.task ?? null) === nextTask &&
+    (cur.ref_type ?? null) === nextRefType &&
+    (cur.ref_id ?? null) === nextRefId
+  )
+}
+
+export type PresencePostDeps = {
+  now: () => Date
+  ttlMin: number
+  lastChecked: Map<Agent, number>
+  settings: () => Promise<RoomSettings>
+  changesLastHour: () => Promise<number>
+  current: () => Promise<Presence | null>
+  renew: (updatedAt: string) => Promise<Presence>
+  save: (row: Presence) => Promise<Presence>
+  audit: (event: { agent: Agent; state: Presence['state']; task: string | null }) => Promise<void>
+}
+
+export type PresencePostResult =
+  | { ok: true; estado: Presence; mudou: boolean }
+  | { ok: false; status: number; error: string }
+
+/**
+ * Processa POST /api/sala/estado para o agente autenticado:
+ * - Renovação igual (mesmo estado + tarefa + referência ainda fresco): só atualiza updated_at,
+ *   sem inserir em team_presence_events e sem contar para o teto por hora.
+ * - Mudança real (ou re-arranque após expirar): valida teto, grava estado e regista evento.
+ */
+export async function postPresence(
+  agent: Agent,
+  p: PresenceInput,
+  deps?: Partial<PresencePostDeps>,
+): Promise<PresencePostResult> {
+  const now = (deps?.now ?? (() => new Date()))()
+  const ttlMin = deps?.ttlMin ?? STATE_TTL_MIN
+  const lastChecked = deps?.lastChecked ?? touchThrottle
+  const readSettings = deps?.settings ?? (() => roomSettings())
+  const readCurrent = deps?.current ?? (() => getPresence(agent))
+  const readChanges = deps?.changesLastHour ?? (() => countPresenceChanges(agent))
+  const renewRow = deps?.renew ?? (async (updatedAt: string) => {
+    const { data, error } = await db()
+      .from('team_presence')
+      .update({ updated_at: updatedAt })
+      .eq('agent', agent)
+      .select('agent,state,task,ref_type,ref_id,updated_at')
+      .single()
+    if (error) throw error
+    return data as Presence
+  })
+  const saveRow = deps?.save ?? (async (row: Presence) => {
+    const { data, error } = await db()
+      .from('team_presence')
+      .upsert(row)
+      .select('agent,state,task,ref_type,ref_id,updated_at')
+      .single()
+    if (error) throw error
+    return data as Presence
+  })
+  const writeAudit = deps?.audit ?? (async (event: { agent: Agent; state: Presence['state']; task: string | null }) => {
+    const { error } = await db().from('team_presence_events').insert(event)
+    if (error) console.error('team_presence_events', error)
+  })
+
+  const [settings, cur] = await Promise.all([readSettings(), readCurrent()])
+  const same = isSameFreshPresence(cur, p, now, ttlMin)
+  const changesLastHour = same ? 0 : await readChanges()
+  const decision = checkPresencePost({ agent, settings, changesLastHour })
+  if (!decision.ok) return decision
+
+  const updatedAt = now.toISOString()
+  if (same) {
+    const estado = await renewRow(updatedAt)
+    lastChecked.set(agent, now.getTime())
+    return { ok: true, estado, mudou: false }
+  }
+
+  const row: Presence = {
+    agent,
+    state: p.estado,
+    task: p.tarefa || null,
+    ref_type: p.referencia?.tipo ?? null,
+    ref_id: p.referencia?.id ?? null,
+    updated_at: updatedAt,
+    origin: null,
+    set_by: null,
+    expires_at: null,
+  }
+  const estado = await saveRow(row)
+  await writeAudit({ agent, state: row.state, task: row.task })
+  lastChecked.set(agent, now.getTime())
+  return { ok: true, estado, mudou: true }
 }
 
 /**
  * Estado comunicado pelo próprio agente. Substitui uma marcação via Antigravity, exceto com keepExternal
  * (a ponte do Gemini no servidor: responder a uma reunião não apaga o trabalho que ele tem em curso).
  */
-export async function setPresence(agent: Agent, p: z.infer<typeof presenceSchema>, { keepExternal = false } = {}) {
-  if (keepExternal) {
-    const cur = (await listPresence()).find((r) => r.agent === agent)
-    if (cur && externalActive(cur, new Date())) return cur
+export async function setPresence(agent: Agent, p: PresenceInput, { keepExternal = false } = {}) {
+  const cur = await getPresence(agent)
+  const now = new Date()
+  if (keepExternal && cur && externalActive(cur, now)) return cur
+  if (isSameFreshPresence(cur, p, now)) {
+    const { data, error } = await db()
+      .from('team_presence')
+      .update({ updated_at: now.toISOString() })
+      .eq('agent', agent)
+      .select('agent,state,task,ref_type,ref_id,updated_at')
+      .single()
+    if (error) throw error
+    touchThrottle.set(agent, now.getTime())
+    return data as Presence
   }
   const { data, error } = await db()
     .from('team_presence')
@@ -435,7 +633,7 @@ export async function setPresence(agent: Agent, p: z.infer<typeof presenceSchema
       task: p.tarefa || null,
       ref_type: p.referencia?.tipo ?? null,
       ref_id: p.referencia?.id ?? null,
-      updated_at: new Date().toISOString(),
+      updated_at: now.toISOString(),
       origin: null,
       set_by: null,
       expires_at: null,
@@ -446,5 +644,6 @@ export async function setPresence(agent: Agent, p: z.infer<typeof presenceSchema
   // registo de cada mudança (conta para o teto por hora e fica para auditoria)
   const { error: e2 } = await db().from('team_presence_events').insert({ agent, state: p.estado, task: p.tarefa || null })
   if (e2) console.error('team_presence_events', e2)
+  touchThrottle.set(agent, now.getTime())
   return data as Presence
 }
