@@ -1438,7 +1438,8 @@ export function buildTradingWorld() {
   }
 
   // elevador 3D ao lado do escritório do Maurício (espelho exato do piso Etsy, descendo ao piso 1)
-  const elevator = buildElevator3D({ theme: 'trading', position: [TD_FLOOR.minX, 0, 0] })
+  const elevator = buildElevator3D({ theme: 'trading', position: [TD_FLOOR.minX + 1.48, 0, 0] })
+  elevator.group.scale.set(0.94, 1, 0.8) // dentro da laje, encostado ao escritório do Maurício
   world.add(elevator.group)
 
   const dispose = () => {

@@ -546,7 +546,8 @@ export function buildWorld() {
   for (const b of boards) world.add(b)
 
   // elevador 3D no topo oeste do corredor, encostado ao escritório do Muse (sem colisões com mobiliário ou caminhos)
-  const elevator = buildElevator3D({ theme: 'etsy', position: [FLOOR.minX, 0, 0] })
+  const elevator = buildElevator3D({ theme: 'etsy', position: [FLOOR.minX + 1.48, 0, 0] })
+  elevator.group.scale.set(0.94, 1, 0.8) // dentro da laje, no fim do corredor encostado ao escritório do Muse
   world.add(elevator.group)
 
   // ecrãs dos monitores: acendem quando o agente está a trabalhar (estado real)

@@ -36,7 +36,6 @@ import { callGemini, postAsAntonio, toggleAgent, togglePause } from './actions'
 import { ProductionSwitch } from './gemini/parts'
 import { readTeam, safe } from './team-live'
 import { UsageCard } from './usage/board'
-import { Elevator } from '../elevator'
 import type { OfficeData } from './types'
 import './office.css'
 import './kpi-board.css'
@@ -120,10 +119,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
 
       <OfficeScene data={data} />
 
-      <div className="kpi-elevator-row">
-        {kpis ? <KpiLive initial={kpis} fontClass={chalk.className} /> : <p className="bad-text">Não consegui ler os KPIs da loja: {kpisErr}</p>}
-        <Elevator current="etsy" />
-      </div>
+      {kpis ? <KpiLive initial={kpis} fontClass={chalk.className} /> : <p className="bad-text">Não consegui ler os KPIs da loja: {kpisErr}</p>}
       <UsageCard initial={usageSnapshot} />
 
       <div className="office-grid">

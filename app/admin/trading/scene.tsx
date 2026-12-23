@@ -2,7 +2,6 @@
 
 import dynamic from 'next/dynamic'
 import { useEffect, useState } from 'react'
-import { requestElevatorRide } from '../elevator-bus'
 import type { TradingQuality } from './trading3d'
 
 const Trading3D = dynamic(() => import('./trading3d'), {
@@ -60,9 +59,6 @@ export function TradingScene() {
               ))}
             </select>
           </label>
-          <button type="button" className="td-elev-shortcut" onClick={() => requestElevatorRide('trading')}>
-            ▼ Descer ao Etsy
-          </button>
         </div>
       </div>
       <Trading3D quality={quality} />

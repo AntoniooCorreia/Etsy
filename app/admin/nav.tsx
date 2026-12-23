@@ -40,14 +40,11 @@ export function Nav({ readyBadge }: { readyBadge?: React.ReactNode }) {
         {TRADING_LINKS.map((l) => (
           <Link key={l.href} href={l.href} className={on(l.href.split('#')[0], l.exact) ? 'on' : ''}>{l.label}<Pending /></Link>
         ))}
-        <div className="nav-label">Piso 1</div>
-        <Link href="/admin/office">↓ Descer ao piso Etsy<Pending /></Link>
       </nav>
     )
   }
   return (
     <nav className="nav">
-      <Link href="/admin/trading">⬆ Piso Trading<Pending /></Link>
       {LINKS.map((l) => (
         <Link key={l.href} href={l.href} className={on(l.href, l.exact) ? 'on' : ''}>
           {l.label}
