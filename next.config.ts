@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
     '/admin/office/gemini': GEMINI_FILES,
     '/api/sala/gemini/**': GEMINI_FILES,
     '/api/cron/gemini': GEMINI_FILES,
+    '/api/sala/imagens': ['./assets/anuncios/**/*'],
   },
   experimental: {
     // voltar a um separador visto há menos de 30 s é instantâneo (as ações continuam a revalidar)
