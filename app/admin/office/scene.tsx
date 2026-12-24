@@ -340,6 +340,13 @@ function Office2D({ data, slot, open, onPick }: { data: OfficeData } & Picking) 
             ))}
           </span>
         ))}
+        {data.usage && (
+          <span className="usage2d-row">
+            <b>Alura{data.usage.alura.plan && ` · ${data.usage.alura.plan}`}</b>
+            <span>{data.usage.alura.credits}</span>
+            {data.usage.alura.meta && <small>{data.usage.alura.meta}</small>}
+          </span>
+        )}
         <span className="short">Uso de cada um</span>
         <span className="go">Abrir</span>
       </Link>

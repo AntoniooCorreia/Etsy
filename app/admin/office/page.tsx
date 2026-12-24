@@ -92,7 +92,7 @@ export default async function Office({ searchParams }: { searchParams: Promise<{
           syncedAt: kpis?.sources.find((s) => s.key === 'listings')?.readAt ?? overview.shop.synced_at,
         }
       : null,
-    usage: usage && usageBoard(usage, api, now),
+    usage: usage && usageBoard(usage, api, now, usageSnapshot.alura),
   }
 
   return (

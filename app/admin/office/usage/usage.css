@@ -44,6 +44,7 @@
 .usage-cell dl > div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; padding: 2px 0; }
 .usage-cell dt { color: var(--p-muted); font-weight: 700; }
 .usage-cell dd { margin: 0; overflow-wrap: anywhere; }
+.usage-cell .usage-alura-dl > div { grid-template-columns: 116px minmax(0, 1fr); }
 .usage-edit { margin-top: 10px; border-top: 1px solid var(--p-line); }
 .usage-edit summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--p-teal); }
 .usage-edit summary::after { content: '▾'; margin-left: 6px; }

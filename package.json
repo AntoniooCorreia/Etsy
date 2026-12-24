@@ -14,6 +14,7 @@
     "test:tempo-real": "tsx scripts/test-tempo-real.tsx",
     "test:trabalhos": "tsx scripts/test-trabalhos.tsx",
     "test:usage": "tsx scripts/test-usage.tsx",
+    "test:alura": "tsx scripts/test-alura.tsx",
     "test:telemovel": "tsx scripts/test-telemovel.tsx",
     "test:gemini": "tsx scripts/test-gemini.ts",
     "test:kpis": "tsx scripts/test-kpis.ts",

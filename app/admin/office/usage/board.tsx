@@ -16,6 +16,7 @@ import {
   usageSplit,
   type UsageLiveSnapshot,
 } from '@/lib/usage-shared'
+import { AluraRow } from './alura'
 import { useUsageLive, type UsageLink } from './use-usage-live'
 
 const CACHE_SEC = Math.round(USAGE_SERVER_CACHE_MS / 1000)
@@ -53,7 +54,7 @@ export function UsageCard({ initial }: { initial: UsageLiveSnapshot }) {
         </span>
       </span>
       <span className="usage-card-honest">
-        Só a API do Gemini (app) é automática; Muse, Claude e Antigravity atualizam quando entra uma leitura nova.
+        A API do Gemini (app) é automática; Muse, Claude, Antigravity e Alura mostram a última leitura, com a hora.
       </span>
 
       <span className="usage-card-rows">
@@ -150,6 +151,7 @@ export function UsageCard({ initial }: { initial: UsageLiveSnapshot }) {
             <span className="usage-card-cell none">Não consegui ler o contador da app.</span>
           )}
         </span>
+        <AluraRow alura={snapshot.alura} error={snapshot.aluraError} nowMs={nowMs} />
       </span>
     </Link>
   )

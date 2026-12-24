@@ -3,6 +3,8 @@
  * Regra: nenhum número sem fonte e data. Sem leitura atual aparece «a aguardar leitura»; o que é calculado diz que é derivado.
  */
 
+import { aluraBoardRow, type AluraBoardRow, type AluraUsage } from './alura-shared'
+
 export const USAGE_PROVIDERS = ['muse', 'claude', 'antigravity_gemini', 'antigravity_outros'] as const
 export type UsageProvider = (typeof USAGE_PROVIDERS)[number]
 export const PROVIDER_LABEL: Record<UsageProvider, string> = {
@@ -256,6 +258,8 @@ export type UsageLiveSnapshot = {
   recordsError: boolean
   api: ApiUsage | null
   apiError: boolean
+  alura?: AluraUsage | null
+  aluraError?: boolean
   history?: UsageRecord[] | null
   historyError?: boolean
 }
@@ -288,6 +292,8 @@ export function usageVersion(input: {
   recordsError: boolean
   api: ApiUsage | null
   apiError: boolean
+  alura?: AluraUsage | null
+  aluraError?: boolean
   history?: UsageRecord[] | null
   historyError?: boolean
 }): string {
@@ -298,6 +304,8 @@ export function usageVersion(input: {
       .sort((a, b) => Number(a[0]) - Number(b[0])),
     ae: input.apiError,
     a: input.api ? [input.api.day, input.api.dayCap, input.api.last5h, input.api.last7d] : null,
+    al: input.alura ?? null,
+    ale: input.aluraError ?? false,
     he: input.historyError ?? false,
     h: input.history === undefined ? undefined : (input.history ?? []).map((r) => r.id),
   }
@@ -310,7 +318,7 @@ export function buildUsageSnapshot(input: Omit<UsageLiveSnapshot, 'v'>): UsageLi
 
 /** Um quadro por pessoa: as mesmas linhas no Office (2D, 3D e cartão). */
 export type BoardRow = { key: string; label: string; cells: { period: UsagePeriod; text: string; split: UsageSplit; old: boolean; empty: boolean }[] }
-export type UsageBoard = { rows: BoardRow[]; api: ApiUsage | null }
+export type UsageBoard = { rows: BoardRow[]; api: ApiUsage | null; alura: AluraBoardRow }
 
 export const pctText = (n: number) => `${n.toLocaleString('pt-PT', { maximumFractionDigits: 2 })}%`
 export const measureText = (r: { measure: Measure; pct: number }) => (r.measure === 'indefinido' ? pctText(r.pct) : `${pctText(r.pct)} ${r.measure}`)
@@ -319,9 +327,10 @@ export function cellsFor(records: UsageRecord[], provider: UsageProvider, now: D
   return PROVIDER_PERIODS[provider].map((p) => usageCell(p, records.find((r) => r.provider === provider && r.period === p), now))
 }
 
-export function usageBoard(records: UsageRecord[], api: ApiUsage | null, now: Date): UsageBoard {
+export function usageBoard(records: UsageRecord[], api: ApiUsage | null, now: Date, alura: AluraUsage | null = null): UsageBoard {
   return {
     api,
+    alura: aluraBoardRow(alura, now),
     rows: USAGE_PROVIDERS.map((p) => ({
       key: p,
       label: PROVIDER_LABEL[p],

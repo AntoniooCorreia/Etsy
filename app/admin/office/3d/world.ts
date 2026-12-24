@@ -424,14 +424,20 @@ function usageBoard3d(g: THREE.Group, mats: Mats) {
     text('Usage', 40, 70, 48, '#ffffff', 800)
     if (!b) text('não consegui ler os registos', 40, 170, 40, '#b9c0e6')
     b?.rows.forEach((r, i) => {
-      const y = 145 + i * 122
-      text(r.label, 40, y, 32, '#e3b517')
+      const y = 122 + i * 96
+      text(r.label, 40, y, 30, '#e3b517')
       r.cells.forEach((cell, k) => {
         const x = 40 + k * 322
-        text(PERIOD_SHORT[cell.period], x, y + 34, 22, '#b9c0e6', 600, 300)
-        text(cell.text, x, y + 72, 34, cell.empty ? '#b9c0e6' : '#ffffff', 700, 300)
+        text(PERIOD_SHORT[cell.period], x, y + 26, 20, '#b9c0e6', 600, 300)
+        text(cell.text, x, y + 58, 32, cell.empty ? '#b9c0e6' : '#ffffff', 700, 300)
       })
     })
+    if (b) {
+      const y = 122 + b.rows.length * 96
+      text(b.alura.plan ? `Alura · ${b.alura.plan}` : 'Alura', 40, y, 30, '#e3b517')
+      text(b.alura.credits, 40, y + 42, 32, b.alura.empty ? '#b9c0e6' : '#ffffff', 700, 420)
+      text(b.alura.meta, 480, y + 42, 26, '#b9c0e6', 600, 500)
+    }
     p.tex.needsUpdate = true
   }
   return { draw, mesh: p.mesh }
