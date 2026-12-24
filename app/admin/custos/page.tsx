@@ -1,6 +1,8 @@
 import { getCosts, LISTING_FEE_USD, TRANSACTION_RATE } from '@/lib/costs'
+import { getMonthlyPnl } from '@/lib/pnl'
 import { num } from '../charts'
 import { GeminiCalls } from '../office/gemini/parts'
+import { Pnl } from './pnl'
 
 const usd = (n: number) => `$${n.toFixed(2)}`
 const eur = (n: number) => `€${n.toFixed(2)}`
@@ -8,7 +10,7 @@ const fmtDay = (d: string | null) =>
   d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—'
 
 export default async function Custos() {
-  const { rows, error, missing } = await getCosts()
+  const [{ rows, error, missing }, month] = await Promise.all([getCosts(), getMonthlyPnl()])
   const published = rows.filter((r) => r.listing_fees_usd > 0)
   const fees = rows.reduce((a, r) => a + r.listing_fees_usd, 0)
   const tx = rows.reduce((a, r) => a + r.transaction_fees_eur, 0)
@@ -21,9 +23,10 @@ export default async function Custos() {
       <div className="page-head">
         <div>
           <h1>Custos</h1>
-          <p>Taxas acumuladas de cada produto publicado pelo motor (desde o primeiro lote, 9 dez), e o total.</p>
+          <p>Resultado do mês e taxas acumuladas de cada produto publicado pelo motor (desde o primeiro lote, 9 dez).</p>
         </div>
       </div>
+      <Pnl {...month} />
       {error && <p className="bad-text">Não consegui ler o registo: {error}</p>}
       {missing.length > 0 && (
         <div className="alert info">
