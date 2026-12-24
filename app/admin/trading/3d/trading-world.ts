@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { brushedMetal, carpet, concrete, darkStone, fabric, plaster, tiles, woodFloor, woodPanel } from '../../office/3d/textures'
 import { buildElevator3D } from '../../office/3d/elevator3d'
-import { TD_FLOOR, TD_ROOMS, TD_TRADERS, type TradingRoomId } from './trading-layout'
+import { TD_FLOOR, TD_ROOMS, TD_TRADERS, type TraderId, type TradingRoomId } from './trading-layout'
 
 /**
  * Construção arquitetónica realista do Piso 2 — Trading Floor.
@@ -723,6 +723,7 @@ function addMonitor(
   rotY: number,
   tex: THREE.CanvasTexture,
   textures: THREE.Texture[],
+  screenBucket?: THREE.MeshStandardMaterial[],
 ) {
   textures.push(tex)
   const frame = new THREE.Group()
@@ -741,6 +742,7 @@ function addMonitor(
     emissiveIntensity: 1.05,
   })
   sm.userData.board = true
+  screenBucket?.push(sm)
   const scrWrap = new THREE.Group()
   scrWrap.position.set(x, y, z)
   scrWrap.rotation.y = rotY
@@ -930,7 +932,7 @@ function buildWalls(g: THREE.Group, dynG: THREE.Group, m: Mats) {
 
 /* ---------------- escritório do Maurício (Coordenador — maior e mais detalhado) ---------------- */
 
-function buildMauricioOffice(g: THREE.Group, dynG: THREE.Group, m: Mats) {
+function buildMauricioOffice(g: THREE.Group, dynG: THREE.Group, m: Mats, screenBucket: THREE.MeshStandardMaterial[]) {
   // tapetes
   g.add(darkRugMesh(-8.1, -5.85, 3.9, 2.9, '#192233', '#c89b54', m.tex))
   g.add(darkRugMesh(-12.45, -3.45, 2.55, 3.05, '#1b2436', '#9c5f38', m.tex))
@@ -998,6 +1000,7 @@ function buildMauricioOffice(g: THREE.Group, dynG: THREE.Group, m: Mats) {
       s.rot,
       tradingChartTexture({ title: s.title, accent: s.accent, mode: s.mode, seed: s.seed }),
       m.tex,
+      screenBucket,
     )
   }
   deskLamp(g, m, -9.45, 0.77, -6.58)
@@ -1045,6 +1048,7 @@ function buildTraderOffice(
     accentMat: THREE.Material
     mode: 'rafael' | 'ines' | 'tomas'
     seed: number
+    screenBucket: THREE.MeshStandardMaterial[]
   },
 ) {
   const { cx, x0, x1 } = cfg
@@ -1096,20 +1100,20 @@ function buildTraderOffice(
   cyl(g, 0.022, 0.026, 0.56, m.matteBlack, cx, 1.04, -6.54, 10)
   if (cfg.mode === 'rafael') {
     // Rafael: 4 ecrãs (3 em curva + 1 superior de sessão NQ/ES)
-    addMonitor(g, dynG, m, cx - 0.74, 1.12, -6.42, 0.7, 0.38, 0.2, tradingChartTexture({ title: 'NQ · 1M', accent: '#22d3ee', mode: 'candles', seed: 101 }), m.tex)
-    addMonitor(g, dynG, m, cx, 1.12, -6.48, 0.76, 0.4, 0, tradingChartTexture({ title: 'NQ · 5M NY', accent: '#22d3ee', mode: 'candles', seed: 102 }), m.tex)
-    addMonitor(g, dynG, m, cx + 0.74, 1.12, -6.42, 0.7, 0.38, -0.2, tradingChartTexture({ title: 'ES · 5M', accent: '#38bdf8', mode: 'candles', seed: 103 }), m.tex)
-    addMonitor(g, dynG, m, cx, 1.54, -6.5, 0.92, 0.32, 0, tradingChartTexture({ title: 'SESSÃO NOVA IORQUE · ÍNDICES', accent: '#22d3ee', mode: 'overview', seed: 104 }), m.tex)
+    addMonitor(g, dynG, m, cx - 0.74, 1.12, -6.42, 0.7, 0.38, 0.2, tradingChartTexture({ title: 'NQ · 1M', accent: '#22d3ee', mode: 'candles', seed: 101 }), m.tex, cfg.screenBucket)
+    addMonitor(g, dynG, m, cx, 1.12, -6.48, 0.76, 0.4, 0, tradingChartTexture({ title: 'NQ · 5M NY', accent: '#22d3ee', mode: 'candles', seed: 102 }), m.tex, cfg.screenBucket)
+    addMonitor(g, dynG, m, cx + 0.74, 1.12, -6.42, 0.7, 0.38, -0.2, tradingChartTexture({ title: 'ES · 5M', accent: '#38bdf8', mode: 'candles', seed: 103 }), m.tex, cfg.screenBucket)
+    addMonitor(g, dynG, m, cx, 1.54, -6.5, 0.92, 0.32, 0, tradingChartTexture({ title: 'SESSÃO NOVA IORQUE · ÍNDICES', accent: '#22d3ee', mode: 'overview', seed: 104 }), m.tex, cfg.screenBucket)
   } else if (cfg.mode === 'ines') {
     // Inês: 3 ecrãs (2 panorâmicos + 1 vertical de regras & drawdown)
-    addMonitor(g, dynG, m, cx - 0.58, 1.14, -6.44, 0.78, 0.42, 0.14, tradingChartTexture({ title: 'CONTROLO DRAWDOWN', accent: '#f472b6', mode: 'risk', seed: 201 }), m.tex)
-    addMonitor(g, dynG, m, cx + 0.22, 1.14, -6.46, 0.74, 0.42, -0.06, tradingChartTexture({ title: 'CONSISTÊNCIA & RISCO', accent: '#f472b6', mode: 'overview', seed: 202 }), m.tex)
-    addMonitor(g, dynG, m, cx + 0.84, 1.2, -6.38, 0.36, 0.58, -0.24, tradingChartTexture({ title: 'PROP CHECKLIST', accent: '#f472b6', mode: 'risk', seed: 203, vertical: true }), m.tex)
+    addMonitor(g, dynG, m, cx - 0.58, 1.14, -6.44, 0.78, 0.42, 0.14, tradingChartTexture({ title: 'CONTROLO DRAWDOWN', accent: '#f472b6', mode: 'risk', seed: 201 }), m.tex, cfg.screenBucket)
+    addMonitor(g, dynG, m, cx + 0.22, 1.14, -6.46, 0.74, 0.42, -0.06, tradingChartTexture({ title: 'CONSISTÊNCIA & RISCO', accent: '#f472b6', mode: 'overview', seed: 202 }), m.tex, cfg.screenBucket)
+    addMonitor(g, dynG, m, cx + 0.84, 1.2, -6.38, 0.36, 0.58, -0.24, tradingChartTexture({ title: 'PROP CHECKLIST', accent: '#f472b6', mode: 'risk', seed: 203, vertical: true }), m.tex, cfg.screenBucket)
   } else {
     // Tomás: 3 ecrãs (2 largos + 1 vertical de código/validação) + colunas de estúdio
-    addMonitor(g, dynG, m, cx - 0.58, 1.14, -6.44, 0.78, 0.42, 0.14, tradingChartTexture({ title: 'BACKTEST · HISTÓRICO', accent: '#a3e635', mode: 'candles', seed: 301 }), m.tex)
-    addMonitor(g, dynG, m, cx + 0.22, 1.14, -6.46, 0.74, 0.42, -0.06, tradingChartTexture({ title: 'VALIDAÇÃO ESTATÍSTICA', accent: '#a3e635', mode: 'overview', seed: 302 }), m.tex)
-    addMonitor(g, dynG, m, cx + 0.84, 1.2, -6.38, 0.36, 0.58, -0.24, tradingChartTexture({ title: 'SCRIPT BACKTEST', accent: '#a3e635', mode: 'code', seed: 303, vertical: true }), m.tex)
+    addMonitor(g, dynG, m, cx - 0.58, 1.14, -6.44, 0.78, 0.42, 0.14, tradingChartTexture({ title: 'BACKTEST · HISTÓRICO', accent: '#a3e635', mode: 'candles', seed: 301 }), m.tex, cfg.screenBucket)
+    addMonitor(g, dynG, m, cx + 0.22, 1.14, -6.46, 0.74, 0.42, -0.06, tradingChartTexture({ title: 'VALIDAÇÃO ESTATÍSTICA', accent: '#a3e635', mode: 'overview', seed: 302 }), m.tex, cfg.screenBucket)
+    addMonitor(g, dynG, m, cx + 0.84, 1.2, -6.38, 0.36, 0.58, -0.24, tradingChartTexture({ title: 'SCRIPT BACKTEST', accent: '#a3e635', mode: 'code', seed: 303, vertical: true }), m.tex, cfg.screenBucket)
     for (const sx of [-1.05, 1.05]) box(g, 0.14, 0.22, 0.16, m.matteBlack, cx + sx, 0.88, -6.12, 0.012)
   }
 
@@ -1376,20 +1380,27 @@ export function buildTradingWorld() {
   const mats = makeMaterials()
   const statics = new THREE.Group()
   const dynamics = new THREE.Group()
+  const screens: Record<TraderId, THREE.MeshStandardMaterial[]> = {
+    mauricio: [],
+    rafael: [],
+    ines: [],
+    tomas: [],
+  }
 
   buildFloors(statics, mats)
   buildWalls(statics, dynamics, mats)
-  buildMauricioOffice(statics, dynamics, mats)
+  buildMauricioOffice(statics, dynamics, mats, screens.mauricio)
   buildTraderOffice(statics, dynamics, mats, {
     cx: -2.25,
     x0: -5.5,
     x1: 1.0,
     name: 'Rafael',
-    role: 'Trader · NQ / ES',
+    role: 'Procura trades NQ',
     accent: '#22d3ee',
     accentMat: mats.cyanAccent,
     mode: 'rafael',
     seed: 13,
+    screenBucket: screens.rafael,
   })
   buildTraderOffice(statics, dynamics, mats, {
     cx: 4.25,
@@ -1401,6 +1412,7 @@ export function buildTradingWorld() {
     accentMat: mats.roseAccent,
     mode: 'ines',
     seed: 29,
+    screenBucket: screens.ines,
   })
   buildTraderOffice(statics, dynamics, mats, {
     cx: 10.75,
@@ -1412,6 +1424,7 @@ export function buildTradingWorld() {
     accentMat: mats.limeAccent,
     mode: 'tomas',
     seed: 47,
+    screenBucket: screens.tomas,
   })
   buildLoungeRoom(statics, dynamics, mats)
   buildKitchenRoom(statics, dynamics, mats)
@@ -1456,5 +1469,5 @@ export function buildTradingWorld() {
     for (const v of Object.values(mats.floor)) v.dispose()
   }
 
-  return { world, elevator, dispose }
+  return { world, elevator, screens, dispose }
 }

@@ -1,5 +1,6 @@
 import type { HumanoidProfile } from '../../office/3d/humanoid'
 import type { Vec } from '../../office/layout-map'
+import type { TraderId, TraderLocation } from '@/lib/trading-activity-shared'
 
 /**
  * Planta arquitetónica do Piso 2 — Trading Floor (AntonioLabHQ), à mesma escala e rigor do Office Etsy.
@@ -15,7 +16,7 @@ import type { Vec } from '../../office/layout-map'
  */
 
 export type TradingRoomId = 'mauricio' | 'rafael' | 'ines' | 'tomas' | 'descanso' | 'cozinha' | 'reunioes'
-export type TraderId = 'mauricio' | 'rafael' | 'ines' | 'tomas'
+export type { TraderId, TraderLocation }
 
 export const TD_FLOOR = { minX: -14, maxX: 14, minZ: -8, maxZ: 8 }
 export const TD_CORRIDOR_Z = 0
@@ -24,8 +25,8 @@ export const TD_ROOMS: Record<
   TradingRoomId,
   { label: string; sub: string; x0: number; x1: number; z0: number; z1: number; door: Vec; accent: string }
 > = {
-  mauricio: { label: 'Maurício', sub: 'Coordenador', x0: -14, x1: -5.5, z0: -8, z1: -1, door: { x: -9.5, z: -1 }, accent: '#fbbf24' },
-  rafael: { label: 'Rafael', sub: 'NQ / ES', x0: -5.5, x1: 1.0, z0: -8, z1: -1, door: { x: -2.25, z: -1 }, accent: '#22d3ee' },
+  mauricio: { label: 'Maurício', sub: 'Aprova · Vê todos', x0: -14, x1: -5.5, z0: -8, z1: -1, door: { x: -9.5, z: -1 }, accent: '#fbbf24' },
+  rafael: { label: 'Rafael', sub: 'Procura trades NQ', x0: -5.5, x1: 1.0, z0: -8, z1: -1, door: { x: -2.25, z: -1 }, accent: '#22d3ee' },
   ines: { label: 'Inês', sub: 'Risco & Prop Firms', x0: 1.0, x1: 7.5, z0: -8, z1: -1, door: { x: 4.25, z: -1 }, accent: '#f472b6' },
   tomas: { label: 'Tomás', sub: 'Backtesting', x0: 7.5, x1: 14.0, z0: -8, z1: -1, door: { x: 10.75, z: -1 }, accent: '#a3e635' },
   descanso: { label: 'Descanso', sub: 'Jogos & Lounge', x0: -14, x1: -4, z0: 1, z1: 8, door: { x: -9.0, z: 1 }, accent: '#38bdf8' },
@@ -49,8 +50,8 @@ export const TD_TRADERS: Record<TraderId, TraderSpec> = {
   mauricio: {
     id: 'mauricio',
     name: 'Maurício',
-    role: 'Coordenador',
-    status: 'A coordenar testes & prop firms',
+    role: 'Aprova · Vê todos',
+    status: 'A supervisionar equipa e aprovações',
     accent: '#fbbf24',
     seat: { x: -8.2, z: -5.42 },
     face: { x: -8.2, z: -6.8 },
@@ -73,8 +74,8 @@ export const TD_TRADERS: Record<TraderId, TraderSpec> = {
   rafael: {
     id: 'rafael',
     name: 'Rafael',
-    role: 'NQ / ES',
-    status: 'A acompanhar NQ · ES',
+    role: 'Procura trades NQ',
+    status: 'A procurar setups NQ / US100',
     accent: '#22d3ee',
     seat: { x: -2.25, z: -5.22 },
     face: { x: -2.25, z: -6.6 },
@@ -144,53 +145,83 @@ export const TD_TRADERS: Record<TraderId, TraderSpec> = {
 export const TD_TRADER_IDS: readonly TraderId[] = ['mauricio', 'rafael', 'ines', 'tomas']
 
 /**
- * Percurso realista do Tomás entre o seu gabinete, a cozinha (café) e a sala de reuniões pós-teste (ecrã de resultados).
- * Cada paragem tem pontos de passagem livres pelo corredor, orientação final e tempo de pausa.
+ * Lugares reais de destino na planta 3D do piso Trading, para os 4 avatares se moverem
+ * conforme a atividade automática (gabinete, sala de reuniões pós-teste, cozinha ou lounge).
  */
-export type PatrolStop = {
-  label: string
-  way: Vec[]
+export type TradingPlace = {
+  key: string
+  room: TradingRoomId
+  seat: Vec
+  stand: Vec
   face: Vec
-  pauseS: number
-  seatAtDesk?: boolean
+  via: Vec[]
+  hipY: number
+  kind: 'desk' | 'meeting' | 'sofa' | 'standing'
 }
 
-export const TOMAS_PATROL: readonly PatrolStop[] = [
-  {
-    label: 'A ver resultados pós-teste',
-    way: [
-      { x: 10.75, z: -3.2 },
-      { x: 10.75, z: 0 },
-      { x: 8.5, z: 0 },
-      { x: 8.5, z: 2.1 },
-      { x: 5.5, z: 3.1 },
-    ],
-    face: { x: 3.1, z: 3.3 },
-    pauseS: 6.5,
-  },
-  {
-    label: 'A tirar café na cozinha',
-    way: [
-      { x: 8.5, z: 2.1 },
-      { x: 8.5, z: 0 },
-      { x: -0.5, z: 0 },
-      { x: -0.5, z: 2.6 },
-      { x: -2.2, z: 4.5 },
-    ],
-    face: { x: -3.55, z: 4.5 },
-    pauseS: 5.5,
-  },
-  {
-    label: 'A validar backtests',
-    way: [
-      { x: -0.5, z: 2.6 },
-      { x: -0.5, z: 0 },
-      { x: 10.75, z: 0 },
-      { x: 10.75, z: -3.2 },
-      { x: 10.75, z: -4.72 },
-    ],
-    face: { x: 10.75, z: -6.6 },
-    pauseS: 10,
-    seatAtDesk: true,
-  },
-]
+const MEETING_SPOTS: Record<TraderId, { seat: Vec; stand: Vec; face: Vec; via: Vec[] }> = {
+  mauricio: { seat: { x: 7.25, z: 3.37 }, stand: { x: 7.25, z: 2.75 }, face: { x: 7.25, z: 4.75 }, via: [{ x: 8.5, z: 2.2 }, { x: 7.25, z: 2.4 }] },
+  rafael: { seat: { x: 8.75, z: 3.37 }, stand: { x: 8.75, z: 2.75 }, face: { x: 8.75, z: 4.75 }, via: [{ x: 8.5, z: 2.2 }] },
+  ines: { seat: { x: 10.25, z: 3.37 }, stand: { x: 10.25, z: 2.75 }, face: { x: 10.25, z: 4.75 }, via: [{ x: 8.5, z: 2.2 }, { x: 10.25, z: 2.4 }] },
+  tomas: { seat: { x: 8.75, z: 6.13 }, stand: { x: 8.75, z: 6.75 }, face: { x: 8.75, z: 4.75 }, via: [{ x: 8.5, z: 2.2 }, { x: 5.5, z: 2.6 }, { x: 5.5, z: 6.75 }] },
+}
+
+const KITCHEN_SPOTS: Record<TraderId, { pos: Vec; face: Vec }> = {
+  mauricio: { pos: { x: -2.1, z: 3.85 }, face: { x: -3.55, z: 3.85 } },
+  rafael: { pos: { x: -2.1, z: 5.05 }, face: { x: -3.55, z: 5.05 } },
+  ines: { pos: { x: -2.2, z: 4.45 }, face: { x: -3.55, z: 4.45 } },
+  tomas: { pos: { x: -1.5, z: 3.35 }, face: { x: 0.45, z: 5.15 } },
+}
+
+const LOUNGE_SPOTS: Record<TraderId, { seat: Vec; stand: Vec; face: Vec; kind: 'sofa' | 'standing'; via: Vec[] }> = {
+  mauricio: { seat: { x: -10.35, z: 4.15 }, stand: { x: -11.0, z: 4.15 }, face: { x: -13.75, z: 5.1 }, kind: 'sofa', via: [{ x: -9.0, z: 2.4 }, { x: -11.0, z: 3.0 }] },
+  rafael: { seat: { x: -10.35, z: 5.1 }, stand: { x: -11.0, z: 5.1 }, face: { x: -13.75, z: 5.1 }, kind: 'sofa', via: [{ x: -9.0, z: 2.4 }, { x: -11.0, z: 3.4 }] },
+  ines: { seat: { x: -10.35, z: 6.05 }, stand: { x: -11.0, z: 6.05 }, face: { x: -13.75, z: 5.1 }, kind: 'sofa', via: [{ x: -9.0, z: 2.4 }, { x: -11.0, z: 3.6 }] },
+  tomas: { seat: { x: -6.3, z: 3.05 }, stand: { x: -6.3, z: 3.05 }, face: { x: -6.3, z: 4.9 }, kind: 'standing', via: [{ x: -9.0, z: 2.4 }, { x: -6.3, z: 2.4 }] },
+}
+
+export function tradingPlaceFor(id: TraderId, location: TraderLocation): TradingPlace {
+  if (location === 'reunioes') {
+    const s = MEETING_SPOTS[id]
+    return { key: `meet-${id}`, room: 'reunioes', seat: s.seat, stand: s.stand, face: s.face, via: s.via, hipY: 0.55, kind: 'meeting' }
+  }
+  if (location === 'cozinha') {
+    const s = KITCHEN_SPOTS[id]
+    return { key: `kit-${id}`, room: 'cozinha', seat: s.pos, stand: s.pos, face: s.face, via: [{ x: -0.5, z: 2.4 }], hipY: 0.55, kind: 'standing' }
+  }
+  if (location === 'descanso') {
+    const s = LOUNGE_SPOTS[id]
+    return { key: `lng-${id}`, room: 'descanso', seat: s.seat, stand: s.stand, face: s.face, via: s.via, hipY: s.kind === 'sofa' ? 0.5 : 0.55, kind: s.kind }
+  }
+  const tr = TD_TRADERS[id]
+  const doorX = TD_ROOMS[id].door.x
+  return {
+    key: `desk-${id}`,
+    room: id,
+    seat: tr.seat,
+    stand: tr.stand,
+    face: tr.face,
+    via: [{ x: doorX, z: -2.4 }, { x: tr.stand.x, z: -3.2 }],
+    hipY: 0.55,
+    kind: 'desk',
+  }
+}
+
+/** Caminho livre pelo corredor central (z=0) e portas das salas, sem atravessar paredes nem secretárias. */
+export function tradingRouteBetween(fromPos: Vec, from: TradingPlace | null, to: TradingPlace): Vec[] {
+  const pts: Vec[] = [fromPos]
+  if (from && from.room === to.room) {
+    pts.push(to.stand)
+  } else {
+    if (from) {
+      pts.push(...[...from.via].reverse())
+      const fd = TD_ROOMS[from.room].door
+      pts.push(fd, { x: fd.x, z: TD_CORRIDOR_Z })
+    } else {
+      pts.push({ x: fromPos.x, z: TD_CORRIDOR_Z })
+    }
+    const td = TD_ROOMS[to.room].door
+    pts.push({ x: td.x, z: TD_CORRIDOR_Z }, td, ...to.via, to.stand)
+  }
+  return pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) > 0.05)
+}
