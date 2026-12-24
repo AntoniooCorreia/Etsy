@@ -228,6 +228,38 @@ export function etsyDescription(raw: string) {
   return raw.trim()
 }
 
+/* ---------- criar o rascunho (transferência imediata) ---------- */
+
+/**
+ * O Etsy decide pelo when_made se um digital é "transferência imediata" ou "feito por encomenda":
+ * 'made_to_order' = por encomenda (o comprador espera que lhe enviem o ficheiro), qualquer outra época = imediata.
+ * O período atual tem o ano no nome ('2020_2026') e o Etsy muda-o quando o ano vira, em data que não anuncia:
+ * tentamos o deste ano e, se for recusado, o do ano anterior.
+ */
+export function recentlyMade(now = new Date()) {
+  const year = now.getUTCFullYear()
+  return [`2020_${year}`, `2020_${year - 1}`]
+}
+
+async function createDraft(shop: number, body: URLSearchParams) {
+  let refused: unknown
+  for (const era of recentlyMade()) {
+    body.set('when_made', era)
+    try {
+      return (await etsyFetch(`/application/shops/${shop}/listings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body,
+      })) as { listing_id: number }
+    } catch (e) {
+      // só um 400 garante que nada foi criado; noutro erro, repetir podia duplicar o rascunho
+      if (!/ → 400:/.test((e as Error).message)) throw e
+      refused ??= e
+    }
+  }
+  throw refused
+}
+
 /* ---------- enviar um anúncio da fila ---------- */
 
 async function count(path: string) {
@@ -258,18 +290,13 @@ export async function sendListingToEtsy(listing: Listing) {
         description: etsyDescription(listing.description),
         price: Number(listing.price).toFixed(2),
         who_made: 'i_did',
-        when_made: 'made_to_order',
         taxonomy_id: String(taxonomyId),
         type: 'download',
         is_supply: 'false',
         should_auto_renew: 'true', // a API cria com renovação desligada; o gestor de limpeza decide depois
       })
       for (const t of etsyTags(listing.tags)) body.append('tags[]', t)
-      const created = (await etsyFetch(`/application/shops/${shop}/listings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-      })) as { listing_id: number }
+      const created = await createDraft(shop, body)
       listingId = created.listing_id
       await updateListing(listing.id, { etsy_listing_id: listingId })
       await markTaxonomyPushed(listingId, taxonomyId)
@@ -409,18 +436,13 @@ export async function createEtsyDraft(product: Product) {
     description: etsyDescription(product.description),
     price: (product.price_cents / 100).toFixed(2),
     who_made: 'i_did',
-    when_made: 'made_to_order',
     taxonomy_id: String(taxonomyId),
     type: 'download',
     is_supply: 'false',
     should_auto_renew: 'true',
   })
   for (const t of etsyTags(product.tags)) body.append('tags[]', t)
-  const listing = (await etsyFetch(`/application/shops/${tokens.shop_id}/listings`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  })) as { listing_id: number }
+  const listing = await createDraft(tokens.shop_id, body)
 
   const { data: file, error } = await db().storage.from(FILES_BUCKET).download(product.file_path)
   if (error || !file) throw error ?? new Error('Falha a ler o ficheiro')

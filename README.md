@@ -177,6 +177,7 @@ curl -s -H "$H" -H 'content-type: application/json' -X POST "$B/estado" \
 Uma alteração (`tipo: "alteracao"`, canal `alteracoes`) leva `detalhes: {"antes","depois","porque"}` e mais nada, texto de 1 a 500 caracteres cada. Noutros tipos, `detalhes` é opcional: até 10 campos simples e 2000 caracteres. Só o Muse publica `aprovacao` e `corte`.
 
 Testes:
+- `npm run test:etsy`: rascunhos do Etsy como transferência imediata, com o Etsy e o Supabase simulados.
 - `npm run test:sala`: regras, sem base de dados.
 - `createdb salatest && psql -v ON_ERROR_STOP=1 -d salatest -f scripts/test-sala-db.sql`: a migração num Postgres LOCAL (nunca em produção).
 - `npm run test:trabalhos`: trabalhos em bullets no Office (secções «A fazer», «Por fazer» e «Já feito», resumo, detalhe, vazio, erro e recusa sem sessão). Tarefas de ensaio na fila do Gemini levam `id_tarefa` a começar por `teste-` ou `ensaio-`: ficam na fila, mas não aparecem nos bullets.
