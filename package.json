@@ -24,7 +24,8 @@
     "test:antigravity": "tsx scripts/test-antigravity.ts",
     "test:gemini-producao": "tsx scripts/test-gemini-producao.ts",
     "test:entrega-capas": "tsx scripts/test-entrega-capas.ts",
-    "test:troca-imagens": "tsx scripts/test-troca-imagens.ts"
+    "test:troca-imagens": "tsx scripts/test-troca-imagens.ts",
+    "test:trading": "tsx scripts/test-trading-atividade.tsx"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

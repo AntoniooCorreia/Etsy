@@ -4,11 +4,21 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import type { TraderId, TradingSnapshot } from '@/lib/trading-activity-shared'
 import { buildCustomHumanoid, disposeHumanoidMaterials, pose, type Rig } from '../office/3d/humanoid'
 import { sampleAt, smoothPath } from '../office/3d/places'
 import type { Vec } from '../office/layout-map'
 import { requestElevatorRide } from '../elevator-bus'
-import { TD_FLOOR, TD_ROOMS, TD_TRADER_IDS, TD_TRADERS, TOMAS_PATROL, type TraderId, type TradingRoomId } from './3d/trading-layout'
+import {
+  TD_FLOOR,
+  TD_ROOMS,
+  TD_TRADER_IDS,
+  TD_TRADERS,
+  tradingPlaceFor,
+  tradingRouteBetween,
+  type TradingPlace,
+  type TradingRoomId,
+} from './3d/trading-layout'
 import { buildTradingWorld } from './3d/trading-world'
 
 export type TradingQuality = 'auto' | 'alta' | 'media' | 'baixa'
@@ -32,39 +42,90 @@ const FIT_POINTS = [
   new THREE.Vector3(TD_FLOOR.minX, 2.3, TD_FLOOR.minZ),
   new THREE.Vector3(TD_FLOOR.maxX, 2.3, TD_FLOOR.minZ),
 ]
-const FIT_PAD = { x: 14, top: 34, bottom: 14 }
+const FIT_PAD = { x: 14, top: 38, bottom: 14 }
 const PHONE = '(max-width: 760px)'
 const WIDE_AZIMUTH = THREE.MathUtils.degToRad(29)
 const MAX_PIXELS = 4e6
 
-const WALK_SPEED = 1.18
+const WALK_SPEED = 1.25
 const STRIDE = 1.35
-const SIT_S = 0.9
+const SIT_S = 0.85
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
+const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2)
 const angTo = (from: Vec, to: Vec) => Math.atan2(to.x - from.x, to.z - from.z)
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
-type PatrolPhase = 'walking' | 'turning' | 'sitting' | 'paused' | 'rising'
+type AvatarMode = 'seated' | 'rising' | 'walking' | 'turning' | 'sitting' | 'standing'
+
+type TraderCtl = {
+  id: TraderId
+  rig: Rig
+  tag: HTMLButtonElement
+  place: TradingPlace | null
+  pending: TradingPlace | null
+  mode: AvatarMode
+  t: number
+  pos: Vec
+  heading: number
+  sit: number
+  phase: number
+  stride: number
+  speed: number
+  path: ReturnType<typeof smoothPath> | null
+  dist: number
+  typing: boolean
+  type: number
+  lean: number
+  look: number
+  lookTarget: number
+  nextLook: number
+}
+
+type Props = {
+  snapshot: TradingSnapshot
+  quality?: TradingQuality
+  selected: TraderId | null
+  onSelect: (id: TraderId) => void
+}
 
 /**
- * Piso Trading 3D com a mesma qualidade realista PBR do Office Etsy:
- *  - materiais PBR com texturas procedurais (textures.ts), RoomEnvironment, ACES tone mapping e sombras suaves
- *  - OrbitControls igual ao Office Etsy (sem prender o scroll da página)
- *  - 4 humanoides articulados (Maurício, Rafael, Inês a trabalhar nos ecrãs; Tomás a alternar entre backtests, cozinha e sala de reuniões pós-teste)
- *  - Elevador 3D clicável ao lado do escritório do Maurício com portas animadas no hover e transição suave para o piso Etsy.
+ * Piso Trading 3D ligado à atividade real automática do Claude Auto trading (Bottrading):
+ *  - Os 4 avatares (Maurício, Rafael, Inês, Tomás) movem-se entre gabinete, sala de reuniões pós-teste,
+ *    cozinha e lounge de acordo com o seu estado real.
+ *  - Os ecrãs de cada gabinete acendem ou ficam em espera consoante a atividade.
+ *  - Cada crachá sobre a cabeça é clicável e mostra o que a pessoa está exatamente a fazer.
+ *  - Elevador 3D clicável ao lado do escritório do Maurício para descer ao piso Etsy.
  */
-export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuality }) {
+export default function Trading3D({ snapshot, quality = 'auto', selected, onSelect }: Props) {
   const host = useRef<HTMLDivElement>(null)
-  const api = useRef<{ setQuality: (q: TradingQuality) => void } | null>(null)
+  const api = useRef<{
+    apply: (s: TradingSnapshot, sel: TraderId | null) => void
+    setQuality: (q: TradingQuality) => void
+    setSelected: (sel: TraderId | null) => void
+  } | null>(null)
+  const latestSnap = useRef<TradingSnapshot>(snapshot)
   const latestQ = useRef<TradingQuality>(quality)
+  const latestSel = useRef<TraderId | null>(selected)
+  const selectCb = useRef(onSelect)
+
+  useEffect(() => {
+    selectCb.current = onSelect
+  }, [onSelect])
 
   useEffect(() => {
     const el = host.current
     if (!el) return
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    } catch {
+      el.textContent = 'Vista 3D indisponível neste dispositivo — usa o painel ao vivo abaixo.'
+      el.classList.add('td-3d-loading')
+      return
+    }
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     renderer.toneMappingExposure = 1.1
@@ -106,7 +167,6 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
     controls.rotateSpeed = 0.6
     controls.zoomToCursor = true
 
-    // roda do rato solta a página quando sem zoom (igual ao Office Etsy)
     let pageScrollAt = -Infinity
     const onWheel = (e: WheelEvent) => {
       if (!el.contains(e.target as Node)) {
@@ -121,7 +181,6 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
     }
     window.addEventListener('wheel', onWheel, { capture: true, passive: true })
 
-    // iluminação dark trader: azul-noite ambiente + chave fria suave + pontos quentes nos gabinetes/cozinha/reuniões e ciano discreto no corredor
     const hemi = new THREE.HemisphereLight('#8cb4f5', '#1d2230', 0.72)
     scene.add(hemi)
     const key = new THREE.DirectionalLight('#d3e6ff', 1.85)
@@ -139,11 +198,11 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
     scene.add(key, key.target)
 
     const lamps: THREE.PointLight[] = [
-      new THREE.PointLight('#ffca7a', 3.4, 13, 1.5), // Maurício (quente)
-      new THREE.PointLight('#67e8f9', 2.4, 11, 1.6), // elevador / corredor ciano contido
-      new THREE.PointLight('#ffd08a', 2.6, 12, 1.6), // cozinha pendentes
-      new THREE.PointLight('#ffcf86', 2.8, 14, 1.6), // sala reuniões pós-teste
-      new THREE.PointLight('#52c7e8', 2.2, 12, 1.6), // descanso & jogos
+      new THREE.PointLight('#ffca7a', 3.4, 13, 1.5),
+      new THREE.PointLight('#67e8f9', 2.4, 11, 1.6),
+      new THREE.PointLight('#ffd08a', 2.6, 12, 1.6),
+      new THREE.PointLight('#ffcf86', 2.8, 14, 1.6),
+      new THREE.PointLight('#52c7e8', 2.2, 12, 1.6),
     ]
     const lampAt: [number, number, number][] = [
       [-9.2, 2.35, -4.8],
@@ -160,7 +219,6 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
     const built = buildTradingWorld()
     scene.add(built.world)
 
-    // overlays HTML limpos (rótulos discretos das salas, crachás dos 4 traders e tooltip clicável do elevador)
     const overlay = document.createElement('div')
     overlay.className = 'td3d-overlay'
     el.appendChild(overlay)
@@ -179,58 +237,48 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
       return { div, at: new THREE.Vector3((r.x0 + r.x1) / 2, 0.05, r.z1 - 0.65) }
     })
 
-    // 4 avatares articulados
-    const rigs = {} as Record<TraderId, Rig>
-    const tags = {} as Record<TraderId, HTMLDivElement>
-    const looks: Record<TraderId, { cur: number; target: number; next: number }> = {
-      mauricio: { cur: 0, target: 0, next: 2.2 },
-      rafael: { cur: 0, target: 0, next: 1.5 },
-      ines: { cur: 0, target: 0, next: 2.8 },
-      tomas: { cur: 0, target: 0, next: 3.0 },
-    }
+    // 4 controladores de avatar conduzidos pelo estado ao vivo
+    const ctls = {} as Record<TraderId, TraderCtl>
     for (const id of TD_TRADER_IDS) {
       const spec = TD_TRADERS[id]
       const rig = buildCustomHumanoid(spec.profile)
-      rig.root.position.set(spec.seat.x, 0, spec.seat.z)
-      rig.root.rotation.y = angTo(spec.seat, spec.face)
       scene.add(rig.root)
-      rigs[id] = rig
 
-      const tag = document.createElement('div')
+      const tag = document.createElement('button')
+      tag.type = 'button'
       tag.className = 'td3d-badge'
       tag.style.setProperty('--accent', spec.accent)
       tag.innerHTML = '<i></i><b></b><span></span>'
       tag.querySelector('b')!.textContent = spec.name
-      tag.querySelector('span')!.textContent = spec.role
+      tag.addEventListener('click', () => selectCb.current(id))
       overlay.appendChild(tag)
-      tags[id] = tag
+
+      ctls[id] = {
+        id,
+        rig,
+        tag,
+        place: null,
+        pending: null,
+        mode: 'seated',
+        t: 0,
+        pos: { ...spec.seat },
+        heading: angTo(spec.seat, spec.face),
+        sit: 1,
+        phase: 0,
+        stride: 0,
+        speed: 0,
+        path: null,
+        dist: 0,
+        typing: false,
+        type: 0,
+        lean: 0,
+        look: 0,
+        lookTarget: 0,
+        nextLook: 1.8 + Math.random() * 2.5,
+      }
     }
 
-    // patrulha realista do Tomás (começa a sair do gabinete em direção à sala de reuniões pós-teste, depois cozinha e volta a trabalhar)
-    const tomasStart: Vec = { x: TD_TRADERS.tomas.stand.x, z: TD_TRADERS.tomas.stand.z }
-    const tomasState = {
-      stopIdx: 0,
-      phase: 'walking' as PatrolPhase,
-      pos: { ...tomasStart },
-      heading: angTo(tomasStart, TOMAS_PATROL[0].way[0]),
-      sit: 0,
-      phaseWalk: 0,
-      stride: 0,
-      speed: 0,
-      dist: 0,
-      t: 0,
-      path: smoothPath([tomasStart, ...TOMAS_PATROL[0].way]),
-    }
-    if (reduced) {
-      // com prefers-reduced-motion: todos sentados calmamente nos seus escritórios
-      tomasState.phase = 'paused'
-      tomasState.stopIdx = TOMAS_PATROL.length - 1
-      tomasState.pos = { ...TD_TRADERS.tomas.seat }
-      tomasState.heading = angTo(TD_TRADERS.tomas.seat, TD_TRADERS.tomas.face)
-      tomasState.sit = 1
-    }
-
-    // tooltip/botão HTML acessível sobre o elevador 3D (ao lado do escritório do Maurício)
+    // elevador 3D ao lado do escritório do Maurício
     let elevHovered = false
     let elevBtnHovered = false
     let elevActivated = false
@@ -264,26 +312,36 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
     overlay.appendChild(elevTip)
 
     const ray = new THREE.Raycaster()
-    const hitElevator = (e: PointerEvent) => {
+    const hitTarget = (e: PointerEvent): 'elevator' | TraderId | null => {
       const r = renderer.domElement.getBoundingClientRect()
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera)
-      return ray.intersectObject(built.elevator.hitMesh).length > 0
+      if (ray.intersectObject(built.elevator.hitMesh).length > 0) return 'elevator'
+      for (const id of TD_TRADER_IDS) {
+        if (ray.intersectObjects(ctls[id].rig.meshes, false).length > 0) return id
+      }
+      return null
     }
     let down: { x: number; y: number; t: number } | null = null
     renderer.domElement.addEventListener('pointerdown', (e) => {
       down = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null
     })
     renderer.domElement.addEventListener('pointerup', (e) => {
-      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && performance.now() - down.t < 380 && hitElevator(e)) {
-        rideToEtsy()
-        wake()
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && performance.now() - down.t < 380) {
+        const hit = hitTarget(e)
+        if (hit === 'elevator') {
+          rideToEtsy()
+          wake()
+        } else if (hit) {
+          selectCb.current(hit)
+        }
       }
       down = null
     })
     renderer.domElement.addEventListener('pointermove', (e) => {
       if (e.buttons) return
-      const over = hitElevator(e)
-      renderer.domElement.style.cursor = over ? 'pointer' : ''
+      const hit = hitTarget(e)
+      renderer.domElement.style.cursor = hit ? 'pointer' : ''
+      const over = hit === 'elevator'
       if (over !== elevHovered) {
         elevHovered = over
         elevTip.classList.toggle('on', elevHovered || elevBtnHovered)
@@ -298,7 +356,7 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
       }
     })
 
-    /* ---------------- qualidade adaptativa (mesmo esquema do Office Etsy) ---------------- */
+    /* ---------------- qualidade adaptativa ---------------- */
     let pref: TradingQuality = latestQ.current
     let tier: Tier = pref === 'auto' ? 'alta' : pref
     const slow: number[] = []
@@ -332,8 +390,8 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
         key.shadow.map = null
       }
       for (const id of TD_TRADER_IDS) {
-        rigs[id].blob.visible = !q.avatarShadows
-        for (const m of rigs[id].meshes) m.castShadow = q.avatarShadows
+        ctls[id].rig.blob.visible = !q.avatarShadows
+        for (const m of ctls[id].rig.meshes) m.castShadow = q.avatarShadows
       }
       for (const m of materials) {
         const n = (m.userData.normal ??= m.normalMap ?? null) as THREE.Texture | null
@@ -354,117 +412,203 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
       size()
     }
 
+    /* ---------------- aplicar dados reais do Claude Auto trading ---------------- */
+    let firstApply = true
+
+    const startWalk = (c: TraderCtl, from: TradingPlace | null) => {
+      const to = c.pending!
+      c.path = smoothPath(tradingRouteBetween(c.pos, from, to))
+      c.dist = 0
+      c.mode = 'walking'
+    }
+
+    const retarget = (c: TraderCtl, target: TradingPlace) => {
+      if (c.place && target.key === c.place.key && c.mode !== 'walking' && c.mode !== 'turning') {
+        c.pending = null
+        return
+      }
+      if (reduced) {
+        c.place = target
+        c.pending = null
+        c.pos = { ...target.seat }
+        c.heading = angTo(target.seat, target.face)
+        c.mode = target.kind === 'standing' ? 'standing' : 'seated'
+        c.sit = target.kind === 'standing' ? 0 : 1
+        return
+      }
+      c.pending = target
+      if (c.mode === 'seated') {
+        c.mode = 'rising'
+        c.t = 0
+      } else if (c.mode === 'sitting') {
+        c.mode = 'rising'
+        c.t = (1 - c.sit) * SIT_S
+      } else if (c.mode === 'standing') {
+        const from = c.place
+        c.place = null
+        startWalk(c, from)
+      } else if (c.mode === 'walking' || c.mode === 'turning') {
+        startWalk(c, null)
+      }
+    }
+
+    const updateSelectedClasses = (sel: TraderId | null) => {
+      for (const id of TD_TRADER_IDS) {
+        const active = sel === id
+        ctls[id].tag.classList.toggle('selected', active)
+        ctls[id].tag.setAttribute('aria-pressed', active ? 'true' : 'false')
+      }
+    }
+
+    const applySnapshot = (snap: TradingSnapshot, sel: TraderId | null) => {
+      for (const id of TD_TRADER_IDS) {
+        const tr = snap.traders[id]
+        const c = ctls[id]
+        const activeAtDesk = tr.location === 'gabinete' && (tr.state === 'a_trabalhar' || tr.state === 'a_rever')
+        for (const sm of built.screens[id]) {
+          sm.emissiveIntensity = activeAtDesk ? 1.18 : 0.22
+        }
+        c.typing = activeAtDesk
+        c.tag.querySelector('span')!.textContent = tr.headline
+        c.tag.setAttribute('aria-label', `${tr.name} (${tr.role}): ${tr.headline}. Clica para ver detalhe.`)
+        c.tag.dataset.state = tr.state
+
+        const target = tradingPlaceFor(id, tr.location)
+        if (firstApply) {
+          c.place = target
+          c.pos = { ...target.seat }
+          c.heading = angTo(target.seat, target.face)
+          c.mode = target.kind === 'standing' ? 'standing' : 'seated'
+          c.sit = target.kind === 'standing' ? 0 : 1
+        } else if (target.key !== (c.pending ?? c.place)?.key) {
+          retarget(c, target)
+        }
+      }
+      updateSelectedClasses(sel)
+      firstApply = false
+      renderer.shadowMap.needsUpdate = true
+      wake()
+    }
+
     /* ---------------- animação dos 4 avatares ---------------- */
     function stepAvatars(dt: number, tSec: number) {
-      // Maurício, Rafael e Inês: sentados a teclar com respiração e olhares naturais entre os vários ecrãs
-      for (const id of ['mauricio', 'rafael', 'ines'] as const) {
-        const lk = looks[id]
-        if (!reduced) {
-          lk.next -= dt
-          if (lk.next <= 0) {
-            lk.target = (Math.random() - 0.5) * 0.75
-            lk.next = 2.4 + Math.random() * 3.2
-          }
-          const diff = lk.target - lk.cur
-          lk.cur += Math.sign(diff) * Math.min(Math.abs(diff), dt * 1.4)
-        }
-        pose(rigs[id], {
-          sit: 1,
-          phase: 0,
-          stride: 0,
-          type: reduced ? 0.3 : 1,
-          lean: 0,
-          hipY: 0.55,
-          t: reduced ? 0 : tSec + (id === 'rafael' ? 1.1 : id === 'ines' ? 2.3 : 0),
-          look: lk.cur,
-        })
-      }
-
-      // Tomás: passeia pelo corredor entre a sala de reuniões pós-teste, a cozinha e o seu escritório de backtesting
-      if (!reduced) {
-        const ts = tomasState
-        const stop = TOMAS_PATROL[ts.stopIdx]
-        ts.t += dt
-        if (ts.phase === 'walking') {
-          const left = ts.path.length - ts.dist
-          const want = Math.min(WALK_SPEED, Math.sqrt(2 * 1.2 * Math.max(0, left)) + 0.15)
-          ts.speed += Math.sign(want - ts.speed) * Math.min(Math.abs(want - ts.speed), 2.4 * dt)
-          ts.dist = Math.min(ts.path.length, ts.dist + ts.speed * dt)
-          const s = sampleAt(ts.path, ts.dist)
-          const lookPt = sampleAt(ts.path, Math.min(ts.path.length, ts.dist + 0.35))
-          ts.pos = s.pos
-          if (Math.hypot(lookPt.pos.x - s.pos.x, lookPt.pos.z - s.pos.z) > 0.01) {
-            const diff = wrap(angTo(s.pos, lookPt.pos) - ts.heading)
-            ts.heading += Math.sign(diff) * Math.min(Math.abs(diff), 6 * dt)
-          }
-          ts.phaseWalk += ((2 * Math.PI) / STRIDE) * ts.speed * dt
-          ts.stride = Math.min(1, ts.speed / WALK_SPEED)
-          if (ts.dist >= ts.path.length - 0.002) {
-            ts.phase = 'turning'
-            ts.t = 0
-          }
-        } else if (ts.phase === 'turning') {
-          const want = angTo(ts.pos, stop.face)
-          const diff = wrap(want - ts.heading)
-          ts.heading += Math.sign(diff) * Math.min(Math.abs(diff), 3.4 * dt)
-          ts.phaseWalk += 5 * dt
-          ts.stride = Math.max(0.15 * Math.min(1, Math.abs(diff) * 2), ts.stride - dt * 3)
-          ts.speed = 0
-          if (Math.abs(diff) < 0.04) {
-            ts.heading = want
-            ts.stride = 0
-            ts.t = 0
-            ts.phase = stop.seatAtDesk ? 'sitting' : 'paused'
-          }
-        } else if (ts.phase === 'sitting') {
-          ts.sit = clamp01(ts.t / SIT_S)
-          const stand = TD_TRADERS.tomas.stand
-          const seat = TD_TRADERS.tomas.seat
-          ts.pos = { x: stand.x + (seat.x - stand.x) * ts.sit, z: stand.z + (seat.z - stand.z) * ts.sit }
-          if (ts.sit >= 1) {
-            ts.phase = 'paused'
-            ts.t = 0
-          }
-        } else if (ts.phase === 'paused') {
-          ts.stride = Math.max(0, ts.stride - dt * 3)
-          if (ts.t >= stop.pauseS) {
-            ts.t = 0
-            if (stop.seatAtDesk) ts.phase = 'rising'
-            else {
-              ts.stopIdx = (ts.stopIdx + 1) % TOMAS_PATROL.length
-              ts.path = smoothPath([ts.pos, ...TOMAS_PATROL[ts.stopIdx].way])
-              ts.dist = 0
-              ts.phase = 'walking'
+      let anyMoving = false
+      for (const id of TD_TRADER_IDS) {
+        const c = ctls[id]
+        c.t += dt
+        switch (c.mode) {
+          case 'rising': {
+            c.sit = 1 - clamp01(c.t / SIT_S)
+            if (c.place) {
+              const k = ease(1 - c.sit)
+              c.pos = { x: c.place.seat.x + (c.place.stand.x - c.place.seat.x) * k, z: c.place.seat.z + (c.place.stand.z - c.place.seat.z) * k }
             }
+            c.type = Math.max(0, c.type - dt * 3)
+            c.lean = Math.max(0, c.lean - dt * 2)
+            anyMoving = true
+            if (c.sit <= 0) {
+              const from = c.place
+              c.place = null
+              startWalk(c, from)
+            }
+            break
           }
-        } else if (ts.phase === 'rising') {
-          ts.sit = 1 - clamp01(ts.t / SIT_S)
-          const stand = TD_TRADERS.tomas.stand
-          const seat = TD_TRADERS.tomas.seat
-          ts.pos = { x: seat.x + (stand.x - seat.x) * (1 - ts.sit), z: seat.z + (stand.z - seat.z) * (1 - ts.sit) }
-          if (ts.sit <= 0) {
-            ts.stopIdx = (ts.stopIdx + 1) % TOMAS_PATROL.length
-            ts.path = smoothPath([ts.pos, ...TOMAS_PATROL[ts.stopIdx].way])
-            ts.dist = 0
-            ts.phase = 'walking'
-            ts.t = 0
+          case 'walking': {
+            const path = c.path!
+            const left = path.length - c.dist
+            const want = Math.min(WALK_SPEED, Math.sqrt(2 * 1.2 * Math.max(0, left)) + 0.15)
+            c.speed += Math.sign(want - c.speed) * Math.min(Math.abs(want - c.speed), 2.4 * dt)
+            c.dist = Math.min(path.length, c.dist + c.speed * dt)
+            const s = sampleAt(path, c.dist)
+            const lookPt = sampleAt(path, Math.min(path.length, c.dist + 0.35))
+            c.pos = s.pos
+            if (Math.hypot(lookPt.pos.x - s.pos.x, lookPt.pos.z - s.pos.z) > 0.01) {
+              const diff = wrap(angTo(s.pos, lookPt.pos) - c.heading)
+              c.heading += Math.sign(diff) * Math.min(Math.abs(diff), 6 * dt)
+            }
+            c.phase += ((2 * Math.PI) / STRIDE) * c.speed * dt
+            c.stride = Math.min(1, c.speed / WALK_SPEED)
+            anyMoving = true
+            if (c.dist >= path.length - 0.002) {
+              c.place = c.pending
+              c.pending = null
+              c.mode = 'turning'
+              c.t = 0
+            }
+            break
+          }
+          case 'turning': {
+            const want = angTo(c.place!.seat, c.place!.face)
+            const diff = wrap(want - c.heading)
+            c.heading += Math.sign(diff) * Math.min(Math.abs(diff), 3.4 * dt)
+            c.phase += 5 * dt
+            c.stride = Math.max(0.15 * Math.min(1, Math.abs(diff) * 2), c.stride - dt * 3)
+            c.speed = 0
+            anyMoving = true
+            if (Math.abs(diff) < 0.04) {
+              c.heading = want
+              c.stride = 0
+              c.t = 0
+              c.mode = c.place!.kind === 'standing' ? 'standing' : 'sitting'
+            }
+            break
+          }
+          case 'sitting': {
+            c.sit = clamp01(c.t / SIT_S)
+            c.stride = Math.max(0, c.stride - dt * 3)
+            const p = c.place!
+            const k = ease(c.sit)
+            c.pos = { x: p.stand.x + (p.seat.x - p.stand.x) * k, z: p.stand.z + (p.seat.z - p.stand.z) * k }
+            anyMoving = true
+            if (c.sit >= 1) {
+              c.mode = 'seated'
+              c.t = 0
+            }
+            break
+          }
+          case 'seated': {
+            const p = c.place!
+            const wantType = c.typing && p.kind === 'desk' ? (reduced ? 0.25 : 1) : 0
+            const wantLean = p.kind === 'sofa' ? 1 : 0
+            c.type += Math.sign(wantType - c.type) * Math.min(Math.abs(wantType - c.type), dt * 2.5)
+            c.lean += Math.sign(wantLean - c.lean) * Math.min(Math.abs(wantLean - c.lean), dt * 1.8)
+            break
+          }
+          case 'standing': {
+            c.stride = Math.max(0, c.stride - dt * 3)
+            c.type = Math.max(0, c.type - dt * 3)
+            break
           }
         }
-      }
 
-      const tomasTyping = tomasState.phase === 'paused' && tomasState.sit > 0.9 ? (reduced ? 0.3 : 1) : 0
-      pose(rigs.tomas, {
-        sit: tomasState.sit,
-        phase: tomasState.phaseWalk,
-        stride: tomasState.stride,
-        type: tomasTyping,
-        lean: 0,
-        hipY: 0.55,
-        t: reduced ? 0 : tSec + 3.4,
-        look: tomasState.phase === 'paused' && !tomasTyping ? Math.sin(tSec * 0.9) * 0.35 : 0,
-      })
-      rigs.tomas.root.position.set(tomasState.pos.x, 0, tomasState.pos.z)
-      rigs.tomas.root.rotation.y = tomasState.heading
+        if (!reduced && (c.mode === 'seated' || c.mode === 'standing')) {
+          c.nextLook -= dt
+          if (c.nextLook <= 0) {
+            c.lookTarget = (Math.random() - 0.5) * 0.72
+            c.nextLook = 2.4 + Math.random() * 3.4
+          }
+          const diff = c.lookTarget - c.look
+          c.look += Math.sign(diff) * Math.min(Math.abs(diff), dt * 1.35)
+        } else {
+          c.look = 0
+        }
+
+        const hipY = c.place?.hipY ?? c.pending?.hipY ?? 0.55
+        const offset = id === 'rafael' ? 1.1 : id === 'ines' ? 2.2 : id === 'tomas' ? 3.3 : 0
+        pose(c.rig, {
+          sit: c.sit,
+          phase: c.phase,
+          stride: c.stride,
+          type: c.type,
+          lean: c.lean,
+          hipY,
+          t: reduced ? 0 : tSec + offset,
+          look: c.look,
+        })
+        c.rig.root.position.set(c.pos.x, 0, c.pos.z)
+        c.rig.root.rotation.y = c.heading
+      }
+      return anyMoving
     }
 
     /* ---------------- projeção & layout ---------------- */
@@ -510,16 +654,17 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
 
       const placed: { x: number; y: number }[] = []
       const pts = TD_TRADER_IDS.map((id) => {
-        rigs[id].head.getWorldPosition(v)
-        v.y += 0.44
+        ctls[id].rig.head.getWorldPosition(v)
+        v.y += 0.45
         v.project(camera)
         return { id, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h }
       }).sort((a, b) => b.y - a.y)
       for (const p of pts) {
         let y = p.y
-        while (placed.some((o) => Math.abs(o.x - p.x) < 165 && Math.abs(o.y - y) < 26)) y -= 28
+        while (placed.some((o) => Math.abs(o.x - p.x) < 210 && Math.abs(o.y - y) < 28)) y -= 30
         placed.push({ x: p.x, y })
-        tags[p.id].style.transform = `translate(-50%, -100%) translate(${p.x}px, ${y}px)`
+        const clampedX = Math.max(105, Math.min(w - 105, p.x))
+        ctls[p.id].tag.style.transform = `translate(-50%, -100%) translate(${clampedX}px, ${Math.max(32, y)}px)`
       }
     }
 
@@ -560,10 +705,10 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
       clock = now
       last = now
 
-      stepAvatars(dt, now / 1000)
+      const moving = stepAvatars(dt, now / 1000)
       const elevMoving = built.elevator.update(dt, elevHovered || elevBtnHovered, elevActivated)
       const cam = controls.update() || controlsMoving
-      if ((!reduced || elevMoving) && TIERS[tier].avatarShadows) renderer.shadowMap.needsUpdate = true
+      if ((moving || elevMoving || !reduced) && TIERS[tier].avatarShadows) renderer.shadowMap.needsUpdate = true
       const t0 = performance.now()
       renderer.render(scene, camera)
       const cpu = performance.now() - t0
@@ -579,7 +724,7 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
         }
       }
 
-      if (!reduced || elevMoving || cam) raf = requestAnimationFrame(loop)
+      if (!reduced || moving || elevMoving || cam) raf = requestAnimationFrame(loop)
       else sleeping = true
     }
 
@@ -589,6 +734,7 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
     document.addEventListener('visibilitychange', onVis)
 
     setTier(tier)
+    applySnapshot(latestSnap.current, latestSel.current)
     stepAvatars(0, 0)
     renderer.shadowMap.needsUpdate = true
     renderer.render(scene, camera)
@@ -596,10 +742,12 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
     wake()
 
     api.current = {
+      apply: applySnapshot,
       setQuality: (q) => {
         pref = q
         setTier(q === 'auto' ? 'alta' : q)
       },
+      setSelected: updateSelectedClasses,
     }
 
     return () => {
@@ -609,9 +757,9 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
       document.removeEventListener('visibilitychange', onVis)
       controls.dispose()
       for (const id of TD_TRADER_IDS) {
-        for (const m of rigs[id].meshes) m.geometry.dispose()
-        rigs[id].blob.geometry.dispose()
-        ;(rigs[id].blob.material as THREE.Material).dispose()
+        for (const m of ctls[id].rig.meshes) m.geometry.dispose()
+        ctls[id].rig.blob.geometry.dispose()
+        ;(ctls[id].rig.blob.material as THREE.Material).dispose()
       }
       disposeHumanoidMaterials()
       built.dispose()
@@ -625,6 +773,16 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
   }, [])
 
   useEffect(() => {
+    latestSnap.current = snapshot
+    api.current?.apply(snapshot, latestSel.current)
+  }, [snapshot])
+
+  useEffect(() => {
+    latestSel.current = selected
+    api.current?.setSelected(selected)
+  }, [selected])
+
+  useEffect(() => {
     latestQ.current = quality
     api.current?.setQuality(quality)
   }, [quality])
@@ -634,7 +792,7 @@ export default function Trading3D({ quality = 'auto' }: { quality?: TradingQuali
       ref={host}
       className="td-3d"
       role="region"
-      aria-label="Piso de trading em 3D realista: escritórios de Maurício, Rafael, Inês e Tomás, sala de descanso com jogos, cozinha, sala de reuniões pós-teste e elevador clicável"
+      aria-label="Piso de trading em 3D ligado ao Claude Auto trading: Maurício, Rafael, Inês e Tomás com atividade automática e elevador clicável"
     />
   )
 }
