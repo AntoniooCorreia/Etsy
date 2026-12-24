@@ -1,3 +1,4 @@
+import { currentAlura } from './alura'
 import { db } from './db'
 import { callsToday, geminiMode } from './gemini'
 import {
@@ -51,7 +52,7 @@ export async function apiUsage(now = new Date()): Promise<ApiUsage> {
 export async function fetchUsageSnapshotUncached(options: { includeHistory?: boolean; now?: Date } = {}): Promise<UsageLiveSnapshot> {
   const now = options.now ?? new Date()
   const includeHistory = !!options.includeHistory
-  const [recordsRes, apiRes, historyRes] = await Promise.all([
+  const [recordsRes, apiRes, aluraRes, historyRes] = await Promise.all([
     currentUsage()
       .then((data) => ({ data, error: false as const }))
       .catch((e) => {
@@ -62,6 +63,12 @@ export async function fetchUsageSnapshotUncached(options: { includeHistory?: boo
       .then((data) => ({ data, error: false as const }))
       .catch((e) => {
         console.error('usage: leitura do contador Gemini falhou', e)
+        return { data: null, error: true as const }
+      }),
+    currentAlura(now)
+      .then((data) => ({ data, error: false as const }))
+      .catch((e) => {
+        console.error('usage: leitura do Alura falhou', e)
         return { data: null, error: true as const }
       }),
     includeHistory
@@ -78,6 +85,8 @@ export async function fetchUsageSnapshotUncached(options: { includeHistory?: boo
     recordsError: recordsRes.error,
     api: apiRes.data,
     apiError: apiRes.error,
+    alura: aluraRes.data,
+    aluraError: aluraRes.error,
     ...(includeHistory ? { history: historyRes.data ?? null, historyError: historyRes.error } : {}),
     serverNow: now.toISOString(),
   })
@@ -124,7 +133,7 @@ export function createUsageSnapshotCache(
     const myGen = generation
     const promise = loader({ includeHistory, now })
       .then((snap) => {
-        if (myGen === generation && !snap.recordsError && !snap.apiError && !snap.historyError) {
+        if (myGen === generation && !snap.recordsError && !snap.apiError && !snap.aluraError && !snap.historyError) {
           const readAtMs = Date.parse(snap.serverNow)
           const stamp = Number.isNaN(readAtMs) ? nowMs : readAtMs
           slots[key] = { snapshot: snap, readAtMs: stamp }
@@ -135,6 +144,8 @@ export function createUsageSnapshotCache(
                 recordsError: snap.recordsError,
                 api: snap.api,
                 apiError: snap.apiError,
+                alura: snap.alura,
+                aluraError: snap.aluraError,
                 serverNow: snap.serverNow,
               }),
               readAtMs: stamp,

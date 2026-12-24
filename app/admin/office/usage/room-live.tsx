@@ -18,6 +18,7 @@ import {
   type UsageProvider,
   type UsageRecord,
 } from '@/lib/usage-shared'
+import { AluraPanel } from './alura'
 import { ManualCell, by, whenY } from './parts'
 import { useUsageLive, type UsageLink } from './use-usage-live'
 
@@ -52,7 +53,7 @@ export function UsageRoomLive({ initial }: { initial: UsageLiveSnapshot }) {
         </div>
         <p className="muted usage-live-banner-note">
           Nenhum modelo de IA é chamado aqui: relógio e idades ao segundo no browser, e dados relidos a cada ~{CACHE_SEC} s na nossa base de dados.
-          Apenas o contador da API do Gemini usada por esta app é automático; Muse, Claude e Antigravity atualizam quando entra uma leitura nova (via Sala ou formulário).
+          O contador da API do Gemini usada por esta app é automático; Muse, Claude, Antigravity e Alura atualizam quando entra uma leitura nova (via Sala ou formulário).
         </p>
       </section>
 
@@ -95,6 +96,8 @@ export function UsageRoomLive({ initial }: { initial: UsageLiveSnapshot }) {
         </p>
         {snapshot.api ? <ApiCells api={snapshot.api} nowMs={nowMs} /> : <p className="bad-text">Não consegui ler o contador de chamadas.</p>}
       </Provider>
+
+      <AluraPanel alura={snapshot.alura} error={snapshot.aluraError} nowMs={nowMs} />
 
       <section className="panel">
         <header>

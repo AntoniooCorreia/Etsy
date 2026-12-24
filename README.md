@@ -81,6 +81,7 @@ Sala no Office (`/admin/office/usage`), aberta pelo quadro da planta (2D e 3D) o
 - **Manual:** as subscrições. Só o António regista, com a sessão do painel; percentagem, fonte e hora em que foi visto são obrigatórias. Os registos só se acrescentam (`shop.usage_records`): o último vale e «Anular» volta a deixar o período sem registo. O complemento (100 − registado) aparece como derivado.
 - **Automático:** só as chamadas desta app à API do Gemini (`shop.gemini_calls`). É outra quota, não a do Antigravity.
 - **Porque não é tudo automático:** nenhuma das subscrições tem uma API de uso para um servidor. O Claude Code (`rate_limits` na status line) e o `agy usage` só dão os números no computador com sessão iniciada, e a Google não apoia que uma app chame o `agy` sozinha.
+- **Alura:** plano, créditos usados e restantes, workspace e renovação, cada valor com hora e fonte (`shop.alura_usage`, só se acrescenta). Com `ALURA_API_KEY` no Vercel (chave criada em platform.alura.io, basta o âmbito `usage:read`) o motor lê sozinho de 5 em 5 min `GET /v1/usage` e `/v1/me`, que custam 0 créditos; sem chave, ou se falhar, mostra o último valor registado, marcado com a hora. O Muse e o Claude registam leituras do conector com `POST /api/sala/alura` (`{"plan":"basic","allowance":2000,"used":0,"method":"conector","source":"get_usage"}`, opcionais `workspace` e `renews_on`). O plano renova na data da faturação; os créditos repõem-se no fim do mês civil UTC, e a partir daí o valor antigo passa a «a aguardar leitura».
 - **Desatualizado:** a janela já renovou, ou passaram 2 h (5 horas), 12 h (diário) ou 48 h (semanal) desde que foi visto.
 
 ### Reuniões
@@ -184,6 +185,7 @@ Testes:
 - `npm run test:descanso`: quem não trabalha aparece a descansar (sofá, passeio, pausa), nunca "sem sinal"; quem trabalha continua à secretária.
 - `npm run test:tempo-real`: canal em tempo real do Office (mudanças, falhas, fim da ligação, separador escondido, inatividade).
 - `npm run test:usage`: sala Usage (estados dos números, registo manual, quadro clicável).
+- `npm run test:alura`: usage do Alura (valor verificado, leitura automática, registo pela Sala).
 - `createdb usagetest && psql -v ON_ERROR_STOP=1 -d usagetest -f scripts/test-usage-db.sql`: registos de uso, num Postgres LOCAL.
 - `npm run test:gemini`: Gemini na Sala, com a API simulada.
 - `npm run test:gemini-producao`: fila, validação e ficheiros dos produtos, com a API simulada.
