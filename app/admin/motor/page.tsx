@@ -45,7 +45,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     <div className="admin">
       <h1>Motor — painel</h1>
       <p className="muted">
-        Publicação automática: <b>{env.autoPublish() ? 'ligada' : 'desligada (produtos ficam em review)'}</b> ·
+        Publicação automática na loja própria (Plano B, não no Etsy): <b>{env.autoPublish() ? 'ligada' : 'desligada (produtos ficam em review)'}</b> ·
         Nichos automáticos: <b>{env.autoApproveNiches() ? 'ligado' : 'desligado'}</b> ·
         Vendas: <b>{(orders.data ?? []).length}</b> ({formatPrice(totalCents, 'eur')})
       </p>
