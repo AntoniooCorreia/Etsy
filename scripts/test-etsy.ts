@@ -1,5 +1,5 @@
 /**
- * Rascunhos do Etsy como transferência imediata (when_made). npm run test:etsy
+ * Rascunhos do Etsy: transferência imediata (when_made) e «Craft type» nos esquemas. npm run test:etsy
  * O Etsy, o Supabase e o Drive são simulados em fetch: nada sai para a rede e nenhum rascunho real é criado.
  */
 import assert from 'node:assert/strict'
@@ -15,6 +15,12 @@ type Call = { method: string; path: string; body: unknown }
 let calls: Call[] = []
 /** Resposta do Etsy simulado à criação do rascunho. */
 let onCreate: (form: URLSearchParams) => Response = () => json({ listing_id: 123 })
+/** Atributos que a categoria pede, os que o rascunho já tem e a resposta do Etsy ao gravar um. */
+let categoryProps: unknown[] = []
+let draftProps: unknown[] = []
+let onProperty: () => Response = () => json({})
+/** O que o motor gravou em shop.listings, por ordem. */
+let saved: Record<string, unknown>[] = []
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } })
 
 globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -28,12 +34,16 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
       if (key === 'eq.etsy_taxonomy') return json([{ value: { id: 12471, path: 'x' } }])
       return json([])
     }
+    if (method === 'PATCH' && url.pathname.endsWith('/listings')) saved.push(JSON.parse(String(init.body)))
     return new Response(null, { status: 204 })
   }
   if (url.host === 'api.etsy.com') {
     const body = init.body instanceof URLSearchParams ? new URLSearchParams(init.body) : init.body
     calls.push({ method, path: url.pathname, body })
     if (method === 'POST' && url.pathname.endsWith('/shops/7/listings')) return onCreate(body as URLSearchParams)
+    if (/\/seller-taxonomy\/nodes\/\d+\/properties$/.test(url.pathname)) return json({ results: categoryProps })
+    if (url.pathname.endsWith('/listings/123/properties')) return json({ results: draftProps })
+    if (method === 'PUT' && /\/listings\/123\/properties\/\d+$/.test(url.pathname)) return onProperty()
     return json({ count: 0, results: [] })
   }
   if (url.host === 'drive.google.com' || url.host === 'site.test') return new Response('x', { headers: { 'content-type': 'image/png' } })
@@ -52,10 +62,15 @@ const product = { id: 'p1', slug: 'sheet', title: 'Sheet', description: 'd', pri
 
 async function main() {
   const { sendListingToEtsy, createEtsyDraft, recentlyMade } = await import('../lib/etsy')
+  const { pickCraftTypes } = await import('../lib/craft-type')
   let n = 0
   const t = async (name: string, fn: () => unknown) => {
     calls = []
     onCreate = () => json({ listing_id: 123 })
+    onProperty = () => json({})
+    categoryProps = []
+    draftProps = []
+    saved = []
     await fn()
     n++
     console.log('ok', name)
@@ -98,6 +113,67 @@ async function main() {
     onCreate = () => json({ error: 'x' }, 500)
     await assert.rejects(send, /→ 500/)
     assert.equal(created().length, 1)
+  })
+
+  // recorte da resposta real do Etsy para a categoria 6343 (lida a 25/12/2026)
+  const craftType = {
+    property_id: 47626759760, name: 'Craft type', display_name: 'Craft type', is_required: true, supports_attributes: true, is_multivalued: true, max_values_allowed: 5,
+    possible_values: [{ value_id: 543, name: 'Crochet' }, { value_id: 544, name: 'Cross stitch' }, { value_id: 550, name: 'Embroidery' }], selected_values: [],
+  }
+  const occasion = { ...craftType, property_id: 46803063641, name: 'Occasion', display_name: 'Occasion', is_required: false, possible_values: [] }
+  const blackwork = 'Blackwork Pattern PDF, Azulejo Tile Sampler, 36 Portuguese Tiles, One Color Counted Embroidery Chart, Geometric Backstitch, Letter and A4'
+  const sashiko = 'Sashiko Pattern PDF, 24 Japanese Embroidery Designs, Visible Mending Patches, Hitomezashi, Printable Stick and Stitch Sheets, Letter and A4'
+  const sendPattern = (patch = {}) => sendListingToEtsy({ ...listing, taxonomy_id: 6343, title: sashiko, ...patch } as never)
+  const puts = () => calls.filter((c) => c.method === 'PUT')
+  const last = () => saved.at(-1)!
+
+  await t('tipo de artesanato: o título manda, as tags só desempatam', () => {
+    assert.deepEqual(pickCraftTypes({ title: blackwork }), ['Embroidery'])
+    assert.deepEqual(pickCraftTypes({ title: sashiko }), ['Embroidery'])
+    assert.deepEqual(pickCraftTypes({ title: 'Fox Pattern', tags: ['crochet fox'] }), ['Crochet'])
+    assert.deepEqual(pickCraftTypes({ title: 'Cross-Stitch Fox', tags: ['embroidery'] }), ['Cross stitch'])
+    assert.deepEqual(pickCraftTypes({ title: 'Macramé Wall Hanging' }), ['Macrame'])
+    assert.deepEqual(pickCraftTypes({ title: 'Logic Puzzles', tags: ['brain teaser'] }), [])
+  })
+
+  await t('esquema: o rascunho sai com o Craft type preenchido e sem aviso', async () => {
+    categoryProps = [craftType, occasion]
+    await sendPattern()
+    assert.equal(puts().length, 1)
+    assert.equal(puts()[0].path, '/v3/application/shops/7/listings/123/properties/47626759760')
+    const b = puts()[0].body as URLSearchParams
+    assert.deepEqual([b.getAll('value_ids[]'), b.getAll('values[]')], [['550'], ['Embroidery']])
+    assert.deepEqual([last().status, last().etsy_error], ['draft', null])
+  })
+
+  await t('categoria sem Craft type: não grava nada', async () => {
+    categoryProps = [occasion]
+    await sendPattern()
+    assert.equal(puts().length, 0)
+    assert.deepEqual([last().status, last().etsy_error], ['draft', null])
+  })
+
+  await t('escolha já feita no rascunho: não é substituída', async () => {
+    categoryProps = [craftType]
+    draftProps = [{ property_id: 47626759760, value_ids: [544], values: ['Cross stitch'] }]
+    await sendPattern()
+    assert.equal(puts().length, 0)
+    assert.equal(last().etsy_error, null)
+  })
+
+  await t('técnica desconhecida: não inventa, cria o rascunho e avisa', async () => {
+    categoryProps = [craftType]
+    await sendPattern({ title: 'Fox Pattern PDF', tags: ['fox'] })
+    assert.equal(puts().length, 0)
+    assert.deepEqual([last().status, last().etsy_error], ['draft', 'Antes de publicar, preenche no Etsy: Craft type.'])
+  })
+
+  await t('o Etsy recusa o atributo: o rascunho fica, com aviso', async () => {
+    categoryProps = [craftType]
+    onProperty = () => json({ error: 'x' }, 400)
+    assert.equal(await sendPattern(), 123)
+    assert.equal(last().status, 'draft')
+    assert.match(String(last().etsy_error), /confirma no Etsy o «Craft type».*400/)
   })
 
   console.log(`${n} testes passaram`)

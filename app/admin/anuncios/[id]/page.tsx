@@ -51,7 +51,20 @@ export default async function ListingDetail({
 
       <Flash ok={ok} error={error} />
       <LiveRefresh active={l.status === 'sending'} />
-      {l.etsy_error && l.status === 'failed' && <div className="error-box" style={{ marginBottom: 16 }}>{l.etsy_error}</div>}
+      {l.etsy_error && (l.status === 'failed' || l.status === 'draft') && <div className="error-box" style={{ marginBottom: 16 }}>{l.etsy_error}</div>}
+
+      {l.status === 'draft' && (
+        <section className="panel">
+          <header><h2>Falta publicar no Etsy</h2></header>
+          <div className="body">
+            <ul className="steps">
+              <li><i>1</i><span>Carrega em <b>Abrir no Etsy</b> e revê o rascunho, incluindo o «Craft type» nos esquemas.</span></li>
+              <li><i>2</i><span>Carrega em <b>Publish</b> no Shop Manager. O Etsy cobra $0,20 por anúncio.</span></li>
+              <li><i>3</i><span>Volta aqui e carrega em <b>Atualizar estado</b>, para o painel passar a «Publicado».</span></li>
+            </ul>
+          </div>
+        </section>
+      )}
 
       {l.etsy_listing_id && (
         <div style={{ marginBottom: 18 }}>

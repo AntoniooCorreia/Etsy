@@ -44,7 +44,10 @@ desde que passe nos três filtros: **procura provada**, **qualidade que eu consi
    jogos de festa 1350, fichas 12471, flashcards 12472, quadros de tarefas/rotinas 12479, finanças pessoais 12487,
    negócio/contabilidade 12478, diários de leitura 12475, planners 12476 (por defeito). Mudar `taxonomy_id` num anúncio
    já publicado faz o motor corrigir a categoria no Etsy (só se ainda estiver na categoria por defeito).
-   O piloto automático cria o rascunho no Etsy em ≤10 min (PDF de entrega gerado sozinho com estes botões).
+   Esquemas (bordado, croché, costura…): o título ou as tags têm de dizer a técnica em inglês (ex.: `embroidery`), porque é daí
+   que sai o «Craft type» que o Etsy exige para publicar (lista em `lib/craft-type.ts`).
+   O rascunho cria-se no painel, em "Enviar para o Etsy" (PDF de entrega gerado sozinho com estes botões). Publicar é à mão,
+   no Shop Manager ($0,20): ver "Do painel à loja" no `README.md`.
 6. **Projeto**: `produtos/<slug>.md` com quem/problema/prova/ângulo/título/tags/descrição/preço/ficheiros.
 
 ## Aprender com as vendas

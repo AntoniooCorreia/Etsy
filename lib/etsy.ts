@@ -3,6 +3,7 @@ import { env } from './env'
 import { db, getSetting, setSetting, FILES_BUCKET, type Product } from './db'
 import { buildDeliveryPdf } from './delivery-pdf'
 import { deliveryOf, directFiles, displayName, fetchDriveFile, storedRef, updateListing, type Listing } from './listings'
+import { fillCraftType } from './craft-type'
 import { pickTaxonomyId } from './taxonomy'
 
 /**
@@ -335,7 +336,13 @@ export async function sendListingToEtsy(listing: Listing) {
       await etsyFetch(`/application/shops/${shop}/listings/${listingId}/images`, { method: 'POST', body: form })
     }
 
-    await updateListing(listing.id, { status: 'draft', sent_at: new Date().toISOString(), etsy_error: null })
+    // atributos que o Etsy exige para publicar; uma falha aqui não estraga o rascunho, fica o aviso no painel
+    const warning = await fillCraftType(shop, listingId, taxonomyId, listing).then(
+      (missing) => (missing.length ? `Antes de publicar, preenche no Etsy: ${missing.join(', ')}.` : null),
+      (e) => `Antes de publicar, confirma no Etsy o «Craft type» e os outros campos obrigatórios (${(e as Error).message})`,
+    )
+
+    await updateListing(listing.id, { status: 'draft', sent_at: new Date().toISOString(), etsy_error: warning })
     return listingId
   } catch (err) {
     await updateListing(listing.id, { status: 'failed', etsy_error: (err as Error).message })
@@ -368,7 +375,7 @@ export async function syncListingState(listing: Listing) {
   if (!listing.etsy_listing_id) return listing.status
   const json = (await etsyFetch(`/application/listings/${listing.etsy_listing_id}`)) as { state: string }
   const status = json.state === 'active' ? 'active' : json.state === 'draft' ? 'draft' : 'archived'
-  if (status !== listing.status) await updateListing(listing.id, { status })
+  if (status !== listing.status) await updateListing(listing.id, { status, ...(status === 'active' ? { etsy_error: null } : {}) })
   return status
 }
 
