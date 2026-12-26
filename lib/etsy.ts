@@ -3,7 +3,7 @@ import { env } from './env'
 import { db, getSetting, setSetting, FILES_BUCKET, type Product } from './db'
 import { buildDeliveryPdf } from './delivery-pdf'
 import { deliveryOf, directFiles, displayName, fetchDriveFile, storedRef, updateListing, type Listing } from './listings'
-import { fillCraftType } from './craft-type'
+import { fillCraftType, logCraftType } from './craft-type'
 import { pickTaxonomyId } from './taxonomy'
 
 /**
@@ -303,6 +303,10 @@ export async function sendListingToEtsy(listing: Listing) {
       await markTaxonomyPushed(listingId, taxonomyId)
     }
 
+    // logo a seguir a criar: quem abrir o rascunho no Etsy durante o envio já o vê preenchido. Se falhar, repete-se no fim
+    const fill = () => fillCraftType(shop, listingId!, taxonomyId, listing)
+    await fill().catch(() => null)
+
     // produtos do fallback: os próprios ficheiros, sem PDF de links (o Etsy aceita até 5 por anúncio)
     const direct = directFiles(listing).slice(0, 5)
     const sent = direct.length ? await count(`/application/shops/${shop}/listings/${listingId}/files`) : 0
@@ -337,8 +341,11 @@ export async function sendListingToEtsy(listing: Listing) {
     }
 
     // atributos que o Etsy exige para publicar; uma falha aqui não estraga o rascunho, fica o aviso no painel
-    const warning = await fillCraftType(shop, listingId, taxonomyId, listing).then(
-      (missing) => (missing.length ? `Antes de publicar, preenche no Etsy: ${missing.join(', ')}.` : null),
+    const warning = await fill().then(
+      async ({ missing, craftType }) => {
+        if (craftType?.length) await logCraftType(listingId!, craftType).catch(() => null)
+        return missing.length ? `Antes de publicar, preenche no Etsy: ${missing.join(', ')}.` : null
+      },
       (e) => `Antes de publicar, confirma no Etsy o «Craft type» e os outros campos obrigatórios (${(e as Error).message})`,
     )
 

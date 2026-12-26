@@ -1,3 +1,4 @@
+import { getSetting, setSetting } from './db'
 import { etsyFetch } from './etsy'
 
 /**
@@ -42,19 +43,30 @@ type Property = {
   selected_values: unknown[]
 }
 
+/** O que o Etsy tem mesmo no rascunho, lido depois de gravar. */
+export type Attributes = {
+  /** Obrigatórios que continuam vazios: o Etsy não deixa publicar sem eles. */
+  missing: string[]
+  /** Valores do "Craft type"; null se a categoria não o tiver. */
+  craftType: string[] | null
+}
+
 /**
  * Preenche o "Craft type" do rascunho, se a categoria o tiver e ainda estiver vazio (uma escolha feita à mão fica).
- * Devolve os atributos obrigatórios que continuam vazios: o Etsy não deixa publicar sem eles.
+ * Depois de gravar volta a ler: a resposta do Etsy à gravação não chega como prova de que o valor ficou.
  */
-export async function fillCraftType(shop: number, listingId: number, taxonomyId: number, l: { title: string; tags?: string[] | null }) {
+export async function fillCraftType(shop: number, listingId: number, taxonomyId: number, l: { title: string; tags?: string[] | null }): Promise<Attributes> {
   const category = (await etsyFetch(`/application/seller-taxonomy/nodes/${taxonomyId}/properties`, {}, false)) as { results?: Property[] }
   const props = (category.results ?? []).filter((p) => p.supports_attributes)
   const craft = props.find((p) => p.name.toLowerCase() === 'craft type')
-  if (!craft && !props.some((p) => p.is_required)) return []
+  if (!craft && !props.some((p) => p.is_required)) return { missing: [], craftType: null }
 
   const path = `/application/shops/${shop}/listings/${listingId}/properties`
-  const current = (await etsyFetch(path)) as { results?: { property_id: number; value_ids?: number[]; values?: string[] }[] }
-  const filled = new Set((current.results ?? []).filter((p) => p.value_ids?.length || p.values?.length).map((p) => p.property_id))
+  const read = async () => {
+    const json = (await etsyFetch(path)) as { results?: { property_id: number; value_ids?: number[]; values?: string[] }[] }
+    return new Map((json.results ?? []).filter((p) => p.value_ids?.length || p.values?.length).map((p) => [p.property_id, p.values ?? []]))
+  }
+  let filled = await read()
 
   if (craft && !filled.has(craft.property_id)) {
     const wanted = pickCraftTypes(l)
@@ -74,8 +86,20 @@ export async function fillCraftType(shop: number, listingId: number, taxonomyId:
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body,
       })
-      filled.add(craft.property_id)
+      filled = await read()
     }
   }
-  return props.filter((p) => p.is_required && !p.selected_values?.length && !filled.has(p.property_id)).map((p) => p.display_name || p.name)
+  return {
+    missing: props.filter((p) => p.is_required && !p.selected_values?.length && !filled.has(p.property_id)).map((p) => p.display_name || p.name),
+    craftType: craft ? filled.get(craft.property_id) ?? [] : null,
+  }
+}
+
+/** Registo do que o Etsy confirmou em cada envio, por número do anúncio. Fica depois de publicar. */
+export type CraftLog = Record<string, { at: string; values: string[] }>
+export const CRAFT_LOG = 'craft_type_log'
+
+export async function logCraftType(listingId: number, values: string[]) {
+  const log = (await getSetting<CraftLog>(CRAFT_LOG)) ?? {}
+  await setSetting(CRAFT_LOG, { ...log, [String(listingId)]: { at: new Date().toISOString(), values } })
 }

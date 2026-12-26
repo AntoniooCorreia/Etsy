@@ -21,6 +21,9 @@ let draftProps: unknown[] = []
 let onProperty: () => Response = () => json({})
 /** O que o motor gravou em shop.listings, por ordem. */
 let saved: Record<string, unknown>[] = []
+let settings: { key: string; value: Record<string, { values: string[] }> }[] = []
+/** false: o Etsy responde bem à gravação, mas o valor não fica. */
+let keeps = true
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } })
 
 globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -34,6 +37,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
       if (key === 'eq.etsy_taxonomy') return json([{ value: { id: 12471, path: 'x' } }])
       return json([])
     }
+    if (method === 'POST' && url.pathname.endsWith('/settings')) settings.push(JSON.parse(String(init.body)))
     if (method === 'PATCH' && url.pathname.endsWith('/listings')) saved.push(JSON.parse(String(init.body)))
     return new Response(null, { status: 204 })
   }
@@ -43,7 +47,12 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
     if (method === 'POST' && url.pathname.endsWith('/shops/7/listings')) return onCreate(body as URLSearchParams)
     if (/\/seller-taxonomy\/nodes\/\d+\/properties$/.test(url.pathname)) return json({ results: categoryProps })
     if (url.pathname.endsWith('/listings/123/properties')) return json({ results: draftProps })
-    if (method === 'PUT' && /\/listings\/123\/properties\/\d+$/.test(url.pathname)) return onProperty()
+    if (method === 'PUT' && /\/listings\/123\/properties\/\d+$/.test(url.pathname)) {
+      const res = onProperty()
+      const b = body as URLSearchParams
+      if (res.ok && keeps) draftProps = [{ property_id: Number(url.pathname.split('/').pop()), value_ids: b.getAll('value_ids[]').map(Number), values: b.getAll('values[]') }]
+      return res
+    }
     return json({ count: 0, results: [] })
   }
   if (url.host === 'drive.google.com' || url.host === 'site.test') return new Response('x', { headers: { 'content-type': 'image/png' } })
@@ -71,6 +80,8 @@ async function main() {
     categoryProps = []
     draftProps = []
     saved = []
+    settings = []
+    keeps = true
     await fn()
     n++
     console.log('ok', name)
@@ -147,6 +158,9 @@ async function main() {
     assert.equal(puts()[0].path, '/v3/application/shops/7/listings/123/properties/47626759760')
     const b = puts()[0].body as URLSearchParams
     assert.deepEqual([b.getAll('value_ids[]'), b.getAll('values[]')], [['550'], ['Embroidery']])
+    const firstUpload = calls.findIndex((c) => c.method === 'POST' && /\/123\/(files|images)$/.test(c.path))
+    assert.ok(calls.indexOf(puts()[0]) < firstUpload, 'tem de ficar preenchido antes dos ficheiros e das imagens')
+    assert.deepEqual(settings.filter((s) => s.key === 'craft_type_log').map((s) => s.value['123'].values), [['Embroidery']])
     assert.deepEqual([last().status, last().etsy_error], ['draft', null])
   })
 
@@ -170,6 +184,23 @@ async function main() {
     await sendPattern({ title: 'Fox Pattern PDF', tags: ['fox'] })
     assert.equal(puts().length, 0)
     assert.deepEqual([last().status, last().etsy_error], ['draft', 'Antes de publicar, preenche no Etsy: Craft type.'])
+  })
+
+  await t('o Etsy aceita mas o valor não fica: avisa, em vez de dar por feito', async () => {
+    categoryProps = [craftType]
+    keeps = false
+    await sendPattern()
+    assert.deepEqual([last().status, last().etsy_error], ['draft', 'Antes de publicar, preenche no Etsy: Craft type.'])
+    assert.equal(settings.filter((s) => s.key === 'craft_type_log').length, 0)
+  })
+
+  await t('a primeira gravação falha: repete no fim e fica preenchido', async () => {
+    categoryProps = [craftType]
+    let n = 0
+    onProperty = () => (n++ ? json({}) : json({ error: 'x' }, 500))
+    await sendPattern()
+    assert.equal(puts().length, 2)
+    assert.equal(last().etsy_error, null)
   })
 
   await t('o Etsy recusa o atributo: o rascunho fica, com aviso', async () => {
