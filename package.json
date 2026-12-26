@@ -27,6 +27,7 @@
     "test:gemini-producao": "tsx scripts/test-gemini-producao.ts",
     "test:entrega-capas": "tsx scripts/test-entrega-capas.ts",
     "test:troca-imagens": "tsx scripts/test-troca-imagens.ts",
+    "test:limpeza": "tsx scripts/test-limpeza.ts",
     "test:trading": "tsx scripts/test-trading-atividade.tsx"
   },
   "dependencies": {
