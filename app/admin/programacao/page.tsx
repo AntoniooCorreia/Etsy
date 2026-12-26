@@ -68,7 +68,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
       <div className="page-head">
         <div>
           <h1>Programação de produtos</h1>
-          <p>O que a pesquisa de segunda decidiu fabricar em cada dia e o que se espera de cada produto. O lote diário (05:47) faz os do dia e liga-os aqui.</p>
+          <p>O plano de cada dia e o que se espera de cada produto. Só se fabrica o que o Muse aprovou e registou, produto a produto; o painel é um espelho desse registo.</p>
         </div>
         <div className="actions">
           <Link className="btn" href={`/admin/programacao?semana=${prev}`}>← Semana anterior</Link>
