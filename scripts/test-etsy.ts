@@ -123,6 +123,8 @@ async function main() {
   const occasion = { ...craftType, property_id: 46803063641, name: 'Occasion', display_name: 'Occasion', is_required: false, possible_values: [] }
   const blackwork = 'Blackwork Pattern PDF, Azulejo Tile Sampler, 36 Portuguese Tiles, One Color Counted Embroidery Chart, Geometric Backstitch, Letter and A4'
   const sashiko = 'Sashiko Pattern PDF, 24 Japanese Embroidery Designs, Visible Mending Patches, Hitomezashi, Printable Stick and Stitch Sheets, Letter and A4'
+  const flowers = 'Cross Stitch Pattern PDF, Flowers After Dark, 9 Night Flowers, Botanical Moon Garden Sampler for Black or Navy Fabric, Letter and A4'
+  const harbor = 'Coastal Cross Stitch Pattern PDF, Harbor Row, Seaside Houses and Boats Sampler, 10 Mini Charts, Nautical Counted Embroidery, Letter and A4'
   const sendPattern = (patch = {}) => sendListingToEtsy({ ...listing, taxonomy_id: 6343, title: sashiko, ...patch } as never)
   const puts = () => calls.filter((c) => c.method === 'PUT')
   const last = () => saved.at(-1)!
@@ -131,7 +133,9 @@ async function main() {
     assert.deepEqual(pickCraftTypes({ title: blackwork }), ['Embroidery'])
     assert.deepEqual(pickCraftTypes({ title: sashiko }), ['Embroidery'])
     assert.deepEqual(pickCraftTypes({ title: 'Fox Pattern', tags: ['crochet fox'] }), ['Crochet'])
-    assert.deepEqual(pickCraftTypes({ title: 'Cross-Stitch Fox', tags: ['embroidery'] }), ['Cross stitch'])
+    assert.deepEqual(pickCraftTypes({ title: flowers }), ['Embroidery'])
+    assert.deepEqual(pickCraftTypes({ title: harbor }), ['Embroidery'])
+    assert.deepEqual(pickCraftTypes({ title: 'Crochet Fox', tags: ['embroidery'] }), ['Crochet'])
     assert.deepEqual(pickCraftTypes({ title: 'Macramé Wall Hanging' }), ['Macrame'])
     assert.deepEqual(pickCraftTypes({ title: 'Logic Puzzles', tags: ['brain teaser'] }), [])
   })

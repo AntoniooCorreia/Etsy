@@ -38,7 +38,7 @@ Cria uma app em developers.etsy.com com o callback `https://<domínio>/api/etsy/
 
 1. No painel, abre o anúncio e carrega em **Enviar para o Etsy**. Isto cria um **rascunho** (texto, tags, categoria, imagens e ficheiro), sem taxa. O comprador ainda não o vê.
 2. Nas categorias que pedem «Craft type» (os esquemas, ex.: 6343), o motor preenche-o a partir do título, ou das tags se o título não disser nada (`lib/craft-type.ts`). Se nenhuma palavra bater ou faltar outro campo obrigatório, o rascunho é criado na mesma e o anúncio mostra o aviso «Antes de publicar, preenche no Etsy: …».
-3. Carrega em **Abrir no Etsy**, revê o rascunho e carrega em **Publish** no Shop Manager. É aqui que o Etsy cobra **$0,20** por anúncio.
+3. Carrega em **Abrir no Etsy**, revê o rascunho e, se o produto usou IA, marca «Com gerador de IA». Isto é sempre à mão: a API do Etsy não tem esse campo (especificação lida a 26/12/2026). Depois carrega em **Publish** no Shop Manager. É aqui que o Etsy cobra **$0,20** por anúncio.
 4. De volta ao painel, carrega em **Atualizar estado**: o anúncio passa de «Rascunho no Etsy» a «Publicado».
 
 O código também sabe publicar (estado `publish`, `publishListing`), mas só pelo piloto automático, desligado desde 20/12/2026 por ordem do Muse.

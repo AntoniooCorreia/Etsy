@@ -59,8 +59,9 @@ export default async function ListingDetail({
           <div className="body">
             <ul className="steps">
               <li><i>1</i><span>Carrega em <b>Abrir no Etsy</b> e revê o rascunho, incluindo o «Craft type» nos esquemas.</span></li>
-              <li><i>2</i><span>Carrega em <b>Publish</b> no Shop Manager. O Etsy cobra $0,20 por anúncio.</span></li>
-              <li><i>3</i><span>Volta aqui e carrega em <b>Atualizar estado</b>, para o painel passar a «Publicado».</span></li>
+              <li><i>2</i><span>Se o produto usou IA, marca «Com gerador de IA» na pergunta sobre como o conteúdo digital foi criado. O painel não consegue marcar isto: a API do Etsy não tem esse campo.</span></li>
+              <li><i>3</i><span>Carrega em <b>Publish</b> no Shop Manager. O Etsy cobra $0,20 por anúncio.</span></li>
+              <li><i>4</i><span>Volta aqui e carrega em <b>Atualizar estado</b>, para o painel passar a «Publicado».</span></li>
             </ul>
           </div>
         </section>

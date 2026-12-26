@@ -8,8 +8,8 @@ import { etsyFetch } from './etsy'
  * do anúncio correspondem a que opção (nomes tal como o Etsy os escreve).
  */
 const RULES: { type: string; re: RegExp }[] = [
-  { type: 'Embroidery', re: /\b(embroidery|blackwork|sashiko|hitomezashi|redwork|stick and stitch)\b/i },
-  { type: 'Cross stitch', re: /\bcross[- ]?stitch(ing)?\b/i },
+  // o ponto de cruz também vai como «Embroidery»: é a escolha do Muse nos anúncios da loja (26/12/2026)
+  { type: 'Embroidery', re: /\b(embroidery|cross[- ]?stitch(ing)?|blackwork|sashiko|hitomezashi|redwork|stick and stitch)\b/i },
   { type: 'Crewel', re: /\bcrewel(work)?\b/i },
   { type: 'Needlepoint', re: /\bneedlepoint\b/i },
   { type: 'Plastic canvas', re: /\bplastic canvas\b/i },
