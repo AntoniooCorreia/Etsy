@@ -1,5 +1,6 @@
 import { db, getSetting, setSetting } from './db'
 import { etsyFetch, etsyShopId, etsyStatus } from './etsy'
+import { pendingListings } from './prune-guard'
 import { DEFAULT_PRUNE, LEVELS, scoreListing, shopBaseline, type Level, type PruneSettings } from './prune-score'
 
 /**
@@ -293,10 +294,13 @@ async function log(listing_id: number | null, action: string, detail: string) {
 /**
  * Ação manual no painel.
  * - religar: também protege o anúncio, para o automático não o voltar a cortar.
- * - desligar: fica como decisão tua (cut_by_us = false), o automático nunca a desfaz.
+ * - desligar: recusado se houver encomenda pendente; fica como decisão tua (cut_by_us = false), o automático nunca a desfaz.
  */
 export async function toggleListing(listingId: number, on: boolean) {
   const shopId = await etsyShopId()
+  if (!on && (await pendingListings(etsyFetch, shopId)).has(listingId)) {
+    throw new Error('Este anúncio tem uma encomenda pendente: não foi cortado.')
+  }
   await setAutoRenew(shopId, listingId, on)
   await db()
     .from('inventory')
@@ -308,13 +312,25 @@ export async function toggleListing(listingId: number, on: boolean) {
 async function applyActions(rows: InventoryRow[], s: PruneSettings, unlimited = false) {
   const shopId = await etsyShopId()
   let budget = unlimited ? Number.MAX_SAFE_INTEGER : Math.max(0, s.dailyCap - (await changesToday()))
-  const res = { renewOff: 0, renewOn: 0, errors: 0, capped: false }
+  const res = { renewOff: 0, renewOn: 0, errors: 0, capped: false, held: 0, guardError: null as string | null }
   // 1. religar o que cortámos e voltou a valer (vendeu, ganhou favoritos, foi protegido)
   const revive = rows.filter((r) => r.cut_by_us && !r.auto_renew && r.decision && r.decision !== 'cut')
   // 2. cortar: os piores primeiro, e só os que acabam primeiro dentro do período
-  const cut = rows
+  let cut = rows
     .filter((r) => r.decision === 'cut' && r.auto_renew)
     .sort((a, b) => (a.score ?? 0) - (b.score ?? 0))
+  // 3. guarda: nunca cortar um anúncio com encomenda pendente; se não der para saber, não corta nenhum
+  if (cut.length) {
+    try {
+      const pending = await pendingListings(etsyFetch, shopId)
+      const free = cut.filter((r) => !pending.has(r.listing_id))
+      res.held = cut.length - free.length
+      cut = free
+    } catch (e) {
+      res.guardError = (e as Error).message.slice(0, 300)
+      cut = []
+    }
+  }
   const one = async (r: InventoryRow, on: boolean) => {
     try {
       await setAutoRenew(shopId, r.listing_id, on)

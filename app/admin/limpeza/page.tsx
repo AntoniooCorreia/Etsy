@@ -3,6 +3,7 @@ import { LiveRefresh } from '../live'
 import { Flash } from '../ui'
 import { Submit } from '../submit'
 import { etsyStatus } from '@/lib/etsy'
+import { savedListings } from '@/lib/prune-guard'
 import { LEVELS, shopBaseline, type Level } from '@/lib/prune-score'
 import { getPruneSettings, getPrunerState, listInventory, simulateLevels, type InventoryRow } from '@/lib/pruner'
 import { cutAllNow, protect, renew, runNow, saveSettings } from './actions'
@@ -92,7 +93,9 @@ export default async function Cleanup({ searchParams }: { searchParams: Promise<
   const offCount = count('off')
   const cutCount = count('cut')
   const cutPending = rows.filter((r) => r.decision === 'cut' && r.auto_renew).length
-  const saving = (cutCount + offCount) * settings.renewFee * 3
+  const savedCount = savedListings(rows).length
+  const saving = savedCount * settings.renewFee * 3
+  const guard = (state.last_result?.actions ?? {}) as { held?: number; guardError?: string | null }
   const running = live === '1' && (!state.last_run || now - new Date(state.last_run).getTime() > 60_000)
 
   return (
@@ -129,11 +132,19 @@ export default async function Cleanup({ searchParams }: { searchParams: Promise<
         </div>
       )}
 
+      {guard.guardError && (
+        <div className="alert error">
+          <b>Última passagem sem cortes.</b> Não consegui ler as encomendas pendentes no Etsy, e sem isso não corto nada.
+          <small style={{ display: 'block', marginTop: 4, opacity: 0.8 }}>{guard.guardError.slice(0, 160)}</small>
+        </div>
+      )}
+      {!!guard.held && <div className="alert info">{guard.held === 1 ? '1 anúncio ficou' : `${guard.held} anúncios ficaram`} por cortar na última passagem: encomenda pendente.</div>}
+
       <div className="kpis">
         <div className="kpi"><span>Anúncios ativos</span><b>{rows.length.toLocaleString('pt-PT')}</b><small>analisados {ago(state.last_inventory_sync ?? null)} · todos os dias às 06:00</small></div>
         <Link className="kpi" href="?tab=cut"><span>A cortar</span><b>{cutCount}</b><small>{settings.mode === 'auto' ? 'cortados na análise diária (06:00)' : 'à espera de decisão'}</small></Link>
         <Link className="kpi" href="?tab=off"><span>Já cortados</span><b>{offCount}</b><small>saem no fim do período</small></Link>
-        <div className="kpi"><span>Poupança / ano</span><b>${saving.toFixed(0)}</b><small>3 renovações × $0.20 por anúncio</small></div>
+        <div className="kpi"><span>Poupança / ano</span><b>${saving.toFixed(0)}</b><small>{savedCount} anúncios × 3 renovações × $0.20</small></div>
       </div>
 
       <div className="grid-2 cleanup">
@@ -213,6 +224,9 @@ export default async function Cleanup({ searchParams }: { searchParams: Promise<
                   ? `Regra ativa: só fica quem vendeu nos últimos 12 meses. Nunca corta anúncios com menos de ${settings.minAgeDays} dias nem os que protegeres. A fórmula acima serve só para ordenar.`
                   : `Nunca corta: anúncios com menos de ${settings.minAgeDays} dias, com venda nos últimos 12 meses, com ${settings.protectFavorites}+ favoritos, ou protegidos por ti.`}{' '}
                 Se um anúncio cortado volta a vender, a renovação é religada sozinha.
+              </p>
+              <p className="muted">
+                Nunca corta um anúncio com encomenda pendente, em nenhum nível. As mensagens de clientes não são lidas, porque a API do Etsy não as dá: se houver uma conversa em aberto, carrega em “Proteger” nesse anúncio.
               </p>
             </div>
           </section>
