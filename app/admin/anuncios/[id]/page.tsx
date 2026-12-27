@@ -6,6 +6,8 @@ import { notFound } from 'next/navigation'
 import { etsyDescription, etsyEditUrl, etsyTags, etsyTitle } from '@/lib/etsy'
 import { categoryChecks, deliveryOf, displayName, driveFolder, driveThumb, getListing } from '@/lib/listings'
 import { categoryLabel } from '@/lib/taxonomy'
+import { CRAFT_LOG, type CraftLog } from '@/lib/craft-type'
+import { getSetting } from '@/lib/db'
 import { sendOne, setStatus, syncOne } from '../../actions'
 import { Badge, CategoryCheck, Flash, money, when } from '../../ui'
 import { Submit } from '../../submit'
@@ -25,6 +27,8 @@ export default async function ListingDetail({
   if (!l) notFound()
   const checked = (await categoryChecks([l.id])).get(l.id)
 
+  const craft = l.etsy_listing_id ? (await getSetting<CraftLog>(CRAFT_LOG))?.[String(l.etsy_listing_id)] : undefined
+
   const title = etsyTitle(l.title)
   const tags = etsyTags(l.tags)
   const canSend = l.status === 'ready' || l.status === 'failed'
@@ -38,7 +42,8 @@ export default async function ListingDetail({
           <p><Badge status={l.status} /> <span className="muted">· criado {when(l.created_at)}{l.sent_at ? ` · enviado ${when(l.sent_at)}` : ''}</span></p>
         </div>
         <div className="actions">
-          {l.etsy_listing_id && <a className="btn accent" href={etsyEditUrl(l.etsy_listing_id)} target="_blank" rel="noreferrer">Abrir no Etsy</a>}
+          {l.etsy_listing_id && l.status === 'sending' && <span className="muted">Ainda a enviar. O botão para abrir no Etsy aparece quando o rascunho estiver completo.</span>}
+          {l.etsy_listing_id && l.status !== 'sending' && <a className="btn accent" href={etsyEditUrl(l.etsy_listing_id)} target="_blank" rel="noreferrer">Abrir no Etsy</a>}
           {l.etsy_listing_id && <form action={syncOne}><input type="hidden" name="id" value={l.id} /><Submit pending="A atualizar…">Atualizar estado</Submit></form>}
           {canSend && (
             <form action={sendOne}>
@@ -99,6 +104,7 @@ export default async function ListingDetail({
               <div className="field"><span>Título ({title.length}/140)</span>{title}</div>
               <div className="field"><span>Tags ({tags.length}/13)</span><div className="chips">{tags.map((t) => <span key={t} className="chip">{t}</span>)}</div></div>
               <div className="field"><span>Categoria do Etsy</span>{categoryLabel(l.taxonomy_id)} · <CategoryCheck ok={checked} /></div>
+              {craft && <div className="field"><span>Craft type</span>{craft.values.join(', ')} · <span className="muted">confirmado no Etsy {when(craft.at)}, ao enviar o rascunho</span></div>}
               {l.niche && <div className="field"><span>Nicho</span>{l.niche}</div>}
               {l.problem && <div className="field"><span>Problema que resolve</span>{l.problem}</div>}
             </div>
