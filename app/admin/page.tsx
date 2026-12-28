@@ -4,7 +4,8 @@ import { defaultTaxonomy, etsyStatus } from '@/lib/etsy'
 import { getOverview } from '@/lib/dash'
 import { totals, windows } from '@/lib/kpis'
 import { getOrders } from '@/lib/kpis-live'
-import { driveThumb, listListingSummaries, type ListingStatus } from '@/lib/listings'
+import { todayLisbon } from '@/lib/plan'
+import { daysBetween, driveThumb, listListingSummaries, publishedDates, type ListingStatus } from '@/lib/listings'
 import { sendAllReady, syncNow } from './actions'
 import { Badge, Flash } from './ui'
 import { Submit } from './submit'
@@ -12,13 +13,13 @@ import { Bars, Delta, dayLabel, monthLabel, num, eur } from './charts'
 
 export const maxDuration = 300
 
-const DAY = 86_400_000
 const GROUP_LABEL = { novos: 'Novos (motor, dez 2026)', outros_recentes: 'Outros com < 30 dias', antigos: 'Catálogo antigo' } as const
 const DECISION_LABEL: Record<string, string> = { cut: 'a cortar', watch: 'a vigiar', keep: 'a manter', protected: 'protegido', new: 'novo' }
 
 export default async function Overview({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { ok, error } = await searchParams
-  const [d, all, etsy, tax, orders] = await Promise.all([getOverview(), listListingSummaries(), etsyStatus(), defaultTaxonomy(), getOrders()])
+  const [d, all, etsy, tax, orders, dates] = await Promise.all([getOverview(), listListingSummaries(), etsyStatus(), defaultTaxonomy(), getOrders(), publishedDates()])
+  const today = todayLisbon()
   const n = (s: ListingStatus) => all.filter((l) => l.status === s).length
   const ready = n('ready')
   const setupDone = etsy.configured && etsy.connected && !!tax
@@ -32,6 +33,8 @@ export default async function Overview({ searchParams }: { searchParams: Promise
   const fromEtsy = orders.source === 'etsy'
   const ordersNote = `${w.last30.label} · ${fromEtsy ? 'Etsy, após descontos' : 'preço de tabela, sem descontos'}`
   const novos = d.groups.find((g) => g.grp === 'novos')
+  // publicados depois da última leitura do Etsy: ainda não estão na contagem dos novos
+  const unread = Math.max(0, n('active') - (novos?.n ?? 0))
   const antigos = d.groups.find((g) => g.grp === 'antigos')
   const p = d.prune
   const pruneTotal = p.cut + p.watch + p.keep + p.protected + p.new || 1
@@ -150,6 +153,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
             <div className="verdict">
               Os {novos.n} produtos novos têm em média {novos.views_per_day} views/dia ({novos.zero_views} ainda sem nenhuma view) contra {antigos.views_per_day} no catálogo antigo.
               {novos.sales ? ` Já venderam ${novos.sales} (${eur(novos.revenue)}).` : ' Ainda sem vendas.'} Anúncios novos no Etsy costumam precisar de 2–4 semanas para ganhar tração.
+              {unread > 0 && ` Falta contar ${unread} publicado(s) depois da última leitura do Etsy: carrega em «Atualizar dados agora» ou espera pela leitura das 06:10.`}
             </div>
           </div>
         )}
@@ -166,7 +170,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
                   <tr key={o.id}>
                     <td className="thumb">{o.cover ? <img src={driveThumb(o.cover, 120)} alt="" loading="lazy" /> : null}</td>
                     <td className="t compact full"><Link href={`/admin/anuncios/${o.id}`}>{o.name}</Link><small>{eur(o.price, 2)}{o.decision ? ` · limpeza: ${DECISION_LABEL[o.decision] ?? o.decision}` : ''}</small></td>
-                    <td className="n" data-label="Idade">{Math.max(0, Math.floor((Date.now() - new Date(o.created_at).getTime()) / DAY))} d</td>
+                    <td className="n" data-label="Idade">{Math.max(0, daysBetween(dates.get(o.id) ?? o.created_at.slice(0, 10), today))} d</td>
                     <td className="n" data-label="Views">{num(o.views)}</td>
                     <td className="n" data-label="Views 7 d">{num(o.views_7d)}</td>
                     <td className="n" data-label="Fav.">{num(o.favorers)}</td>

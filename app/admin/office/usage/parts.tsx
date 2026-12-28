@@ -36,10 +36,11 @@ export function ManualCell({
   nowInput: string
 }) {
   const r = c.state === 'manual' ? c.record : (c.lastRecord ?? null)
-  const isRenewed = c.state === 'aguardar' && !!c.lastRecord
+  const isPast = c.state === 'aguardar' && !!c.lastRecord
+  const tooOld = c.state === 'aguardar' && c.why === 'antiga'
   const split = usageSplit(c)
   const countdown = r?.resets_at ? formatCountdownSeconds(r.resets_at, nowMs) : null
-  const emptyNote = isRenewed ? 'janela já renovou' : 'a aguardar nova leitura'
+  const emptyNote = tooOld ? 'valor atual desconhecido' : isPast ? 'janela já renovou' : 'a aguardar nova leitura'
 
   return (
     <article className="usage-cell">
@@ -119,10 +120,10 @@ export function ManualCell({
             )}
           </dl>
         </>
-      ) : isRenewed && r ? (
+      ) : isPast && r ? (
         <>
           <p className="usage-stale">
-            A janela já renovou{countdown ? ` (${countdown.text})` : ''}. Última leitura anterior: <b>{measureText(r)}</b>, última leitura{' '}
+            {tooOld ? 'Leitura antiga: o valor atual é desconhecido.' : `A janela já renovou${countdown ? ` (${countdown.text})` : ''}.`} Última leitura anterior: <b>{measureText(r)}</b>, última leitura{' '}
             <span className="usage-tabular">{formatAgeSeconds(r.observed_at, nowMs)}</span>.
           </p>
           <dl>
@@ -134,9 +135,9 @@ export function ManualCell({
             </div>
             {r.resets_at && countdown && (
               <div>
-                <dt>Renovou</dt>
+                <dt>{countdown.expired ? 'Renovou' : 'Renova'}</dt>
                 <dd>
-                  {whenY(r.resets_at)} · <strong className="usage-live-countdown usage-tabular is-expired">{countdown.text}</strong>
+                  {whenY(r.resets_at)} · <strong className={`usage-live-countdown usage-tabular ${countdown.expired ? 'is-expired' : ''}`}>{countdown.text}</strong>
                 </dd>
               </div>
             )}

@@ -152,7 +152,7 @@ async function main() {
   await t('manual: usado e restante sempre separados, com derivação identificada', () => {
     const c = usageCell('5h', GIVEN[0], NOW)
     assert.ok(c.state === 'manual')
-    assert.deepEqual([measureText(c.record), c.derived, c.used, c.old], ['98% usado', { label: 'restante', pct: 2 }, 98, false])
+    assert.deepEqual([measureText(c.record), c.derived, c.used], ['98% usado', { label: 'restante', pct: 2 }, 98])
     const s1 = usageSplit(c)
     assert.deepEqual([s1.used.text, s1.used.derived, s1.remaining.text, s1.remaining.derived], ['98%', false, '2%', true])
     assert.match(s1.remaining.note!, /derivado/)
@@ -171,9 +171,8 @@ async function main() {
 
   await t('janela renovada: não mostra percentagem antiga como atual e passa a aguardar leitura', () => {
     // antes do reset: mantém o valor
-    const beforeReset = usageCell('5h', GIVEN[0], at('2026-12-22T02:53:00Z'))
+    const beforeReset = usageCell('5h', GIVEN[0], at('2026-12-22T02:51:00Z'))
     assert.equal(beforeReset.state, 'manual')
-    assert.equal(beforeReset.old, true)
     assert.equal(usageSplit(beforeReset).used.text, '98%')
 
     // no instante ou depois do reset: passa a aguardar leitura e guarda lastRecord como referência
@@ -185,11 +184,13 @@ async function main() {
     assert.equal(split.used.text, 'a aguardar leitura')
     assert.equal(split.remaining.text, 'a aguardar leitura')
 
-    // registo velho mas dentro da janela semanal: mantém valor com old=true
+    // leitura velha dentro da janela semanal, ou sem hora de renovação: o valor atual é desconhecido
     const oldWeekly = usageCell('semanal', GIVEN[1], at('2026-12-24T01:00:00Z'))
-    assert.equal(oldWeekly.state, 'manual')
-    assert.equal(oldWeekly.old, true)
-    assert.equal(usageSplit(oldWeekly).used.text, '71%')
+    assert.ok(oldWeekly.state === 'aguardar')
+    assert.deepEqual([oldWeekly.why, oldWeekly.lastRecord!.pct], ['antiga', 71])
+    assert.equal(usageSplit(oldWeekly).used.text, 'a aguardar leitura')
+    const noReset = usageCell('semanal', { ...GIVEN[1], resets_at: null }, at('2026-12-28T11:33:00Z'))
+    assert.ok(noReset.state === 'aguardar' && noReset.why === 'antiga')
   })
 
   await t('API do Gemini (app): mantém 5h, diário e semanal reais com usado/restante separados', () => {

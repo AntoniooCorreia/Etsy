@@ -1,8 +1,14 @@
 import { db } from '@/lib/db'
+import { currentAlura } from '@/lib/alura'
+import { creditsText } from '@/lib/alura-shared'
+import { wasPublished } from '@/lib/listings'
 import { categoryLabel } from '@/lib/taxonomy'
 import { num } from '../charts'
 
 export const dynamic = 'force-dynamic'
+
+/** Primeiro dia do plano Basic do Alura: os créditos de antes são de outro plano. */
+const BASIC_SINCE = '2026-12-24'
 
 /**
  * Registo por produto (regras de 17/12/2026, auditoria do Muse 21/12/2026):
@@ -43,14 +49,15 @@ const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-
 const cell = (v: number | null, due: boolean) => (v === null || v === undefined ? (due ? 's/ dados' : '—') : num(Number(v)))
 
 export default async function Registo() {
-  const { data, error } = await db()
-    .from('product_log_v')
-    .select('*')
-    .order('published_on', { ascending: false })
-    .order('slug')
+  const [{ data, error }, alura] = await Promise.all([
+    db().from('product_log_v').select('*').order('published_on', { ascending: false }).order('slug'),
+    currentAlura().catch(() => null),
+  ])
   const rows = (data ?? []) as Row[]
   const noSource = rows.filter((r) => r.demand_source === 'sem fonte registada').length
   const credits = rows.reduce((a, r) => a + Number(r.credits_spent ?? 0), 0)
+  const basic = rows.filter((r) => r.published_on >= BASIC_SINCE).reduce((a, r) => a + Number(r.credits_spent ?? 0), 0)
+  const reading = alura?.reading.observed_at.startsWith('2026-12') ? alura.reading : null
   const d7 = rows.filter((r) => r.age_days >= 7)
   const d14 = rows.filter((r) => r.age_days >= 14)
   const sum = (xs: Row[], k: keyof Row) => xs.reduce((a, r) => a + Number(r[k] ?? 0), 0)
@@ -66,7 +73,7 @@ export default async function Registo() {
       {error && <p className="bad-text">Não consegui ler o registo: {error.message}</p>}
       <div className="kpis">
         <div className="kpi"><span>Produtos no registo</span><b>{num(rows.length)}</b><small>{noSource} sem fonte registada</small></div>
-        <div className="kpi"><span>Créditos registados</span><b>{num(credits)}</b><small>por produto; o total gasto está em pesquisa/creditos.md</small></div>
+        <div className="kpi"><span>Créditos registados</span><b>{num(credits)}</b><small>{reading ? `${num(basic)} dos ${creditsText(reading.used)} gastos no plano Basic. Os outros ${creditsText(reading.used - basic)} foram em candidatos sem produto e pesquisas gerais, ou não se sabe em que produto (24 e 25/12).` : 'ligados a um produto.'} Contas por ronda em pesquisa/creditos.md</small></div>
         <div className="kpi"><span>Aos 7 dias ({d7.length})</span><b>{num(sum(d7, 'views_d7'))} views</b><small>{num(sum(d7, 'favs_d7'))} fav. · {num(sum(d7, 'sales_d7'))} vendas</small></div>
         <div className="kpi"><span>Aos 14 dias ({d14.length})</span><b>{num(sum(d14, 'views_d14'))} views</b><small>{num(sum(d14, 'favs_d14'))} fav. · {num(sum(d14, 'sales_d14'))} vendas</small></div>
       </div>
@@ -81,7 +88,7 @@ export default async function Registo() {
           <tbody>
             {rows.map((r) => (
               <tr key={r.slug}>
-                <td>{fmtDay(r.published_on)}<small>{r.age_days} d</small></td>
+                <td>{wasPublished(r.status) ? <>{fmtDay(r.published_on)}<small>{Math.max(0, r.age_days)} d</small></> : <>por publicar<small>previsto {fmtDay(r.published_on)}</small></>}</td>
                 <td>{r.short_name}<small>{[r.niche, r.product_type].filter(Boolean).join(' · ')}{r.etsy_listing_id ? ` · ${r.etsy_listing_id}` : ''}</small></td>
                 <td className="n">{r.price != null ? `€${Number(r.price).toFixed(2)}` : '—'}</td>
                 <td style={{ maxWidth: 320 }}>

@@ -69,6 +69,23 @@ export async function categoryChecks(ids?: string[]) {
   return new Map((data ?? []).map((r: { listing_id: string; category_ok: boolean | null }) => [r.listing_id, r.category_ok]))
 }
 
+const WAS_PUBLISHED = new Set<string>(['active', 'inactive', 'sold_out', 'expired', 'archived'])
+/** Um anúncio por enviar ou em rascunho tem no registo a data prevista, não a de publicação. */
+export const wasPublished = (status: string) => WAS_PUBLISHED.has(status)
+
+/** Dias de calendário entre duas datas AAAA-MM-DD (a mesma conta da vista shop.product_log_v). */
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000)
+
+/** Data de publicação por anúncio (shop.product_log): a mesma em Anúncios, Visão geral, Programação e Custos. */
+export async function publishedDates() {
+  const { data, error } = await db().from('product_log').select('listing_id,published_on')
+  if (error) {
+    console.error('publishedDates', error.message)
+    return new Map<string, string>()
+  }
+  return new Map((data ?? []).map((r: { listing_id: string; published_on: string }) => [r.listing_id, r.published_on]))
+}
+
 export async function countByStatus(status: ListingStatus) {
   const { count } = await db().from('listings').select('id', { count: 'exact', head: true }).eq('status', status)
   return count ?? 0
