@@ -53,8 +53,9 @@ export type UsageCell =
   | {
       state: 'aguardar'
       period: UsagePeriod
-      /** Quando a janela já renovou: guarda a última leitura anterior apenas como referência (nunca como valor atual). */
+      /** Janela já renovada ou leitura com mais de STALE_HOURS: a última leitura fica só como referência, nunca como valor atual. */
       lastRecord?: UsageRecord & { pct: number }
+      why?: 'renovou' | 'antiga'
     }
   | {
       state: 'manual'
@@ -64,8 +65,6 @@ export type UsageCell =
       derived: { label: 'usado' | 'restante'; pct: number } | null
       /** percentagem usada, para a barra (null quando não se sabe) */
       used: number | null
-      /** true quando passou mais do que STALE_HOURS dentro da janela (mantém o valor com idade ao segundo) */
-      old: boolean
     }
 
 export const round2 = (n: number) => Math.round(n * 100) / 100
@@ -75,12 +74,11 @@ export function usageCell(period: UsagePeriod, r: UsageRecord | undefined, now: 
   const pct = Number(r.pct)
   const record = { ...r, pct }
   if (r.resets_at && Date.parse(r.resets_at) <= now.getTime()) {
-    return { state: 'aguardar', period, lastRecord: record }
+    return { state: 'aguardar', period, lastRecord: record, why: 'renovou' }
   }
+  if (now.getTime() - Date.parse(r.observed_at) > STALE_HOURS[period] * HOUR) return { state: 'aguardar', period, lastRecord: record, why: 'antiga' }
   const derived = r.measure === 'usado' ? { label: 'restante' as const, pct: round2(100 - pct) } : r.measure === 'restante' ? { label: 'usado' as const, pct: round2(100 - pct) } : null
-  const age = now.getTime() - Date.parse(r.observed_at)
-  const old = age > STALE_HOURS[period] * HOUR
-  return { state: 'manual', period, record, derived, used: r.measure === 'usado' ? pct : (derived?.pct ?? null), old }
+  return { state: 'manual', period, record, derived, used: r.measure === 'usado' ? pct : (derived?.pct ?? null) }
 }
 
 /** Contador automático: chamadas desta app à API do Gemini. Não é a quota do Antigravity. */
@@ -317,7 +315,7 @@ export function buildUsageSnapshot(input: Omit<UsageLiveSnapshot, 'v'>): UsageLi
 }
 
 /** Um quadro por pessoa: as mesmas linhas no Office (2D, 3D e cartão). */
-export type BoardRow = { key: string; label: string; cells: { period: UsagePeriod; text: string; split: UsageSplit; old: boolean; empty: boolean }[] }
+export type BoardRow = { key: string; label: string; cells: { period: UsagePeriod; text: string; split: UsageSplit; empty: boolean }[] }
 export type UsageBoard = { rows: BoardRow[]; api: ApiUsage | null; alura: AluraBoardRow }
 
 export const pctText = (n: number) => `${n.toLocaleString('pt-PT', { maximumFractionDigits: 2 })}%`
@@ -336,8 +334,8 @@ export function usageBoard(records: UsageRecord[], api: ApiUsage | null, now: Da
       label: PROVIDER_LABEL[p],
       cells: cellsFor(records, p, now).map((c) =>
         c.state === 'aguardar'
-          ? { period: c.period, text: 'a aguardar leitura', split: usageSplit(c), old: false, empty: true }
-          : { period: c.period, text: measureText(c.record), split: usageSplit(c), old: c.old, empty: false },
+          ? { period: c.period, text: 'a aguardar leitura', split: usageSplit(c), empty: true }
+          : { period: c.period, text: measureText(c.record), split: usageSplit(c), empty: false },
       ),
     })),
   }

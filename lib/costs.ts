@@ -1,4 +1,5 @@
 import { db } from './db'
+import { wasPublished } from './listings'
 
 /**
  * Custos por produto (regras de 17/12/2026): taxas acumuladas desde a publicação.
@@ -11,7 +12,6 @@ import { db } from './db'
 export const LISTING_FEE_USD = 0.2
 export const TRANSACTION_RATE = 0.065
 const RENEW_DAYS = 120
-const PUBLISHED = new Set(['active', 'inactive', 'sold_out', 'expired', 'archived'])
 
 export type CostRow = {
   slug: string
@@ -80,8 +80,8 @@ export async function getCosts(): Promise<{ rows: CostRow[]; error?: string; mis
   }
   const rows = log.map((r): CostRow => {
     // ativo conta sempre como publicado, mesmo sem data no registo
-    const published = r.status === 'active' || (PUBLISHED.has(r.status) && !!r.published_on)
-    const age = Number(r.age_days ?? 0)
+    const published = r.status === 'active' || (wasPublished(r.status) && !!r.published_on)
+    const age = Math.max(0, Number(r.age_days ?? 0))
     const sales = Number(r.sales_now ?? 0)
     // só os ativos renovam sozinhos; inativos, expirados e arquivados ficam com a taxa inicial e as vendas
     const renewals = published && r.status === 'active' ? Math.floor(age / RENEW_DAYS) : 0

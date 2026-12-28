@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { addDays, getWeekPlan, mondayOf, todayLisbon, type PlanItem } from '@/lib/plan'
+import { daysBetween, publishedDates, wasPublished } from '@/lib/listings'
 import { Badge } from '../ui'
 import { num } from '../charts'
 
@@ -16,10 +17,11 @@ const validDay = (s?: string) => {
   const d = new Date(`${s}T12:00:00Z`)
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
 }
-const DAY = 86_400_000
+/** Palavra-chave medida: a primeira entre « » na prova. */
+const keyword = (i: PlanItem) => i.evidence?.match(/«([^»]+)»/)?.[1] ?? null
 
 function NicheBar({ v }: { v: number | null }) {
-  if (v == null) return <span className="muted">—</span>
+  if (v == null) return <small>Niche Score não medido</small>
   const color = v >= 60 ? 'var(--p-green)' : v >= 45 ? 'var(--p-amber)' : 'var(--p-red)'
   return (
     <div className="scorebar" title={`Niche Score ${v}/100 (ProfitTree)`}>
@@ -29,16 +31,16 @@ function NicheBar({ v }: { v: number | null }) {
   )
 }
 
-function State({ i, today }: { i: PlanItem; today: string }) {
+function State({ i, today, publishedOn }: { i: PlanItem; today: string; publishedOn?: string }) {
   if (i.status === 'skipped' && i.note?.startsWith('CORTADO')) return <span className="badge archived" title={i.note}>Cortado (Muse)</span>
   if (i.status === 'skipped') return <span className="badge archived">Saltado</span>
   if (i.status === 'replaced' && !i.listing) return <span className="badge archived">Substituído</span>
   if (i.listing) {
-    const age = Math.max(0, Math.floor((Date.now() - new Date(i.listing.created_at).getTime()) / DAY))
+    const age = publishedOn && wasPublished(i.listing.status) ? Math.max(0, daysBetween(publishedOn, today)) : null
     return (
       <>
         <Badge status={i.listing.status} />
-        {i.stats && <small>{num(i.stats.views)} views · {i.stats.favorers} fav. · {age} d</small>}
+        {i.stats && <small>{num(i.stats.views)} views · {i.stats.favorers} fav.{age != null && ` · ${age} d`}</small>}
       </>
     )
   }
@@ -49,7 +51,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
   const { semana } = await searchParams
   const today = todayLisbon()
   const week = mondayOf(validDay(semana) ? semana! : today)
-  const { items, statsError } = await getWeekPlan(week)
+  const [{ items, statsError }, dates] = await Promise.all([getWeekPlan(week), publishedDates()])
   const days = Array.from({ length: 7 }, (_, k) => addDays(week, k))
   // produtos trocados ficam no fim do dia, a cinzento, e não contam para o total
   // (uma troca feita pelo lote fica com o anúncio do substituto: essa conta como feita)
@@ -108,7 +110,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                 <div className="table-wrap">
                   <table className="table cards">
                     <thead>
-                      <tr><th>#</th><th>Produto</th><th>Preço</th><th>Niche</th><th>Procura</th><th>Esperado</th><th>Estado</th></tr>
+                      <tr><th>#</th><th>Produto</th><th>Preço</th><th>Nicho</th><th>Procura</th><th>Esperado</th><th>Estado</th></tr>
                     </thead>
                     <tbody>
                       {rows.map((i) => (
@@ -121,7 +123,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                             {i.evidence && <small>{i.evidence}</small>}
                           </td>
                           <td className="n" data-label="Preço">{price(i)}</td>
-                          <td data-label="Niche"><NicheBar v={i.niche_score} /></td>
+                          <td data-label="Nicho">{keyword(i) && <div>{keyword(i)}</div>}<NicheBar v={i.niche_score} />{i.note?.includes('FONTE ANTIGA') && <small className="bad-text">fonte antiga</small>}</td>
                           <td className="n full wide-list" data-label="Procura">
                             {i.searches_month == null && i.niche_sales_month == null && i.competitors == null ? <span className="muted">—</span> : null}
                             {i.searches_month != null && <div>{num(i.searches_month)} <small style={{ display: 'inline' }}>pesq./mês</small></div>}
@@ -133,9 +135,9 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                             {(i.expected_views_30d != null || i.expected_sales_30d != null) && (
                               <small>30 dias: {num(i.expected_views_30d)} views · {i.expected_sales_30d ?? '—'} vendas</small>
                             )}
-                            {i.listing?.expectation ? <small>{i.listing.expectation}</small> : i.score == null && i.expected_views_30d == null ? <small>—</small> : null}
+                            {i.listing?.expectation ? <small>{i.listing.expectation}</small> : i.score == null && i.expected_views_30d == null && i.expected_sales_30d == null ? <small>sem estimativa: os anúncios novos ainda têm poucas vendas para prever</small> : null}
                           </td>
-                          <td className="full"><State i={i} today={today} /></td>
+                          <td className="full"><State i={i} today={today} publishedOn={i.listing ? dates.get(i.listing.id) : undefined} /></td>
                         </tr>
                       ))}
                     </tbody>
@@ -147,7 +149,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
         })
       )}
       <p className="muted" style={{ fontSize: 12.5, marginTop: 14 }}>
-        Niche = Niche Score do ProfitTree (0–100, mais alto é melhor). Procura = pesquisas por mês, vendas por mês no nicho e n.º de anúncios concorrentes, da pesquisa semanal; &quot;—&quot; quando não foram medidos.
+        Nicho = palavra-chave medida e Niche Score do ProfitTree (0–100, mais alto é melhor), quando foi medido. Fonte antiga = dados com mais de 30 dias à data programada. Procura = pesquisas por mês, vendas por mês no nicho e n.º de anúncios concorrentes, da pesquisa semanal; &quot;—&quot; quando não foram medidos.
       </p>
     </>
   )

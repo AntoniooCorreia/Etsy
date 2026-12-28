@@ -39,6 +39,12 @@ export const TAXONOMY_NAME: Record<number, string> = {
   [TAXONOMY.invitations]: 'Invitation Templates',
   [TAXONOMY.planner]: 'Planner Templates',
   [TAXONOMY.templates]: 'Templates',
+  // confirmadas no Alura (browse_categories) a 28/12/2026; escolhidas à mão, o motor não as deduz do título
+  6343: 'Patterns & Blueprints',
+  2394: 'Role Playing Games',
+  2387: 'Mahjong',
+  12626: 'Word & Number Puzzles',
+  12380: '3D Printer Files',
 }
 
 /** "Worksheets (12471)", ou só o id quando não é uma das categorias confirmadas. */

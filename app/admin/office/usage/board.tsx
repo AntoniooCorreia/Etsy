@@ -105,7 +105,7 @@ export function UsageCard({ initial }: { initial: UsageLiveSnapshot }) {
                       )}
                       {renewed && (
                         <span className="usage-card-meta usage-tabular">
-                          última leitura ({measureText(renewed)}) {formatAgeSeconds(renewed.observed_at, nowMs)}
+                          {c.state === 'aguardar' && c.why === 'antiga' ? 'valor atual desconhecido · ' : ''}última leitura ({measureText(renewed)}) {formatAgeSeconds(renewed.observed_at, nowMs)}
                           {countdown ? ` · ${countdown.text}` : ''}
                         </span>
                       )}

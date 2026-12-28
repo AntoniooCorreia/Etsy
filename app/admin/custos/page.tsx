@@ -1,4 +1,5 @@
 import { getCosts, LISTING_FEE_USD, TRANSACTION_RATE } from '@/lib/costs'
+import { wasPublished } from '@/lib/listings'
 import { getMonthlyPnl } from '@/lib/pnl'
 import { num } from '../charts'
 import { GeminiCalls } from '../office/gemini/parts'
@@ -50,7 +51,7 @@ export default async function Custos() {
             {rows.map((r) => (
               <tr key={r.slug}>
                 <td>{r.short_name}<small>{r.status}{r.etsy_listing_id ? ` · ${r.etsy_listing_id}` : ''}</small></td>
-                <td>{fmtDay(r.published_on)}</td>
+                <td>{wasPublished(r.status) ? fmtDay(r.published_on) : <>por publicar{r.published_on && <small>previsto {fmtDay(r.published_on)}</small>}</>}</td>
                 <td className="n">{r.listing_fees_usd ? r.age_days : '—'}</td>
                 <td className="n">{r.renewals}</td>
                 <td className="n">{r.sales}</td>
