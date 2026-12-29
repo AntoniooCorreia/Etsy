@@ -111,11 +111,12 @@ Quando o Muse publica o `resumo` de uma reunião (06:30 ou 20:30), o servidor en
 
 - **Chave:** `GEMINI_API_KEY`, só na Vercel, ambiente **Production**. Sem ela (ou sem a migração `20261223_gemini_calls.sql`) o Gemini não é chamado e o resto da Sala funciona igual.
 - **Custo:** o projeto Google da chave **não pode ter faturação ativada**. O código não consegue ver se tem; essa garantia é da conta Google. Sem faturação, passar o limite grátis dá erro 429, não custo.
-- **Teto:** 4 chamadas por dia (Lisboa) por omissão, configurável em Office → Gemini em produção, e 1 por reunião, contadas em `shop.gemini_calls` antes de chamar, falhadas incluídas. Timeout de 15 s, sem repetições.
+- **Teto:** 4 chamadas por dia (Lisboa) por omissão, configurável em Office → Gemini em produção, e 1 por reunião, contadas em `shop.gemini_calls` antes de chamar, falhadas incluídas. Timeout de 15 s no total. Só um HTTP 503 (sobrecarga da Google) se repete: no máximo 3 tentativas, com espera exponencial e variação aleatória (cerca de 1 s e 2 s; nas tarefas, 5 s e 10 s, dentro de 120 s). As repetições gastam uma única chamada do teto. Cada tentativa fica nos logs da Vercel com modelo, número e HTTP.
+- **Modelo:** `gemini-3.1-flash-lite` (`GEMINI_MODEL`), estável e com nível grátis. A Google não o desliga antes de 7/5/2027: escolher outro até lá.
 - **Chamar fora das reuniões:** botão **Chamar Gemini** no Office (sessão do António), ou `POST /api/sala/gemini` com o token do Muse, que atende o último pedido «@gemini marca presença» do António no Geral. É 1 chamada de presença, gasta o mesmo teto e não envia nada da Sala.
 - **Falha:** não publica nada; fica o código do erro em `shop.gemini_calls` e no estado do Gemini.
 - **Desligar:** botão do Gemini (ou a pausa) no Office, ou apagar a variável e fazer redeploy.
-- **Diagnóstico:** `POST /api/sala/gemini/diagnostico` com o token do Muse ou do Claude. Lista os modelos, faz um pedido mínimo ao modelo em uso e, se fizer falta, uma comparação, sempre com a chave configurada. Devolve hora, HTTP e mensagem da Google (nunca a chave). Gasta no máximo 2 chamadas do teto, uma vez por dia. Testes: `npm run test:gemini-diagnostico`.
+- **Diagnóstico:** `POST /api/sala/gemini/diagnostico` com o token do Muse ou do Claude. Lista os modelos, faz um pedido curto com a configuração das tarefas e, só se der 5xx, um pedido mínimo para comparar, sempre com a chave configurada. Devolve hora, HTTP, tentativas e mensagem da Google (nunca a chave). Gasta no máximo 2 chamadas do teto, uma vez por dia. Testes: `npm run test:gemini-diagnostico`.
 
 ### Gemini assume produção (quando o Claude está sem uso)
 

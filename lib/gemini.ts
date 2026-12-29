@@ -9,8 +9,8 @@ import {
  * Gemini na Sala, pelo nível grátis da API (custo 0 €).
  *
  * Quando o Muse publica o resumo de uma reunião (06:30 ou 20:30), o servidor pede UMA resposta ao Gemini
- * e publica-a nessa reunião como "gemini". Não há cron, rota nova nem repetição: se falhar, fica o erro
- * registado e nada é publicado. A resposta do Gemini nunca dispara outra chamada nem chama outro agente.
+ * e publica-a nessa reunião como "gemini". Não há cron nem rota nova. Só um HTTP 503 (sobrecarga da Google) se
+ * repete, no máximo 3 tentativas; se falhar, fica o erro registado e nada é publicado. A resposta do Gemini nunca dispara outra chamada nem chama outro agente.
  *
  * Fora das reuniões só há a chamada de presença ("Chamar Gemini" no Office): o António carrega no botão,
  * ou o Muse usa POST /api/sala/gemini. Mesmo contador, mesmo teto, e nada da Sala é enviado à Google.
@@ -22,12 +22,16 @@ import {
 
 /**
  * Modelo estável com nível grátis. Fixo no código de propósito: nenhum pedido nem variável o muda.
- * Não é o gemini-3.8-flash porque esse responde muitas vezes 503 (sobrecarga) no nível grátis, e aqui
- * só há uma tentativa por pedido.
+ * Trocado a 29/12/2026: o gemini-3.5-flash-lite e o gemini-3.8-flash davam 503 (sobrecarga), e no nível grátis há
+ * relatos de 429 imediato no gemini-3.6-flash. A Google diz que este não se desliga antes de 7/5/2027: rever até lá.
  */
-export const GEMINI_MODEL = 'gemini-3.5-flash-lite'
+export const GEMINI_MODEL = 'gemini-3.1-flash-lite'
 export const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions'
+/** Tempo total de um pedido, com as repetições e as esperas incluídas. */
 export const GEMINI_TIMEOUT_MS = 15_000
+/** Só o 503 se repete. Um pedido repetido gasta uma única reserva do teto diário. */
+export const MAX_ATTEMPTS = 3
+const RETRY_BASE_MS = 1_000
 
 /** Limites de tamanho (caracteres, exceto os tokens de saída, que incluem o raciocínio do modelo). */
 export const MAX_SUMMARY = 4000
@@ -57,7 +61,7 @@ export const ANSWER_LABEL = '[Resposta automática do Gemini: é uma opinião, n
 export type GeminiErrorCode = 'limite_429' | 'timeout' | 'rede' | 'erro_api' | 'resposta_invalida' | 'resposta_cortada' | 'nao_publicada'
 
 /** O que fica no registo de cada chamada. Os tokens só existem quando a API os devolve. */
-export type Metrics = { model: string; latency_ms: number; input_tokens?: number; output_tokens?: number; thought_tokens?: number }
+export type Metrics = { model: string; latency_ms: number; input_tokens?: number; output_tokens?: number; thought_tokens?: number; attempts?: number; http_status?: number }
 
 /** Erro com código fixo: a mensagem nunca leva a chave, o que foi enviado, nem o corpo da resposta. */
 export class GeminiError extends Error {
@@ -142,41 +146,86 @@ export function buildInput(summary: Pick<TeamMessage, 'id' | 'body'>, meetingMes
 /* ---------------- a chamada ---------------- */
 
 export type GeminiReply = { text: string; metrics: Metrics }
-type CallOptions = { fetchFn?: typeof fetch; timeoutMs?: number; maxChars?: number }
+export type CallOptions = {
+  fetchFn?: typeof fetch; timeoutMs?: number; maxChars?: number
+  /** espera antes da 2.ª tentativa; a da 3.ª é o dobro */
+  retryBaseMs?: number
+  sleep?: (ms: number) => Promise<void>
+  random?: () => number
+  log?: (line: string) => void
+}
 
-/** Um pedido, um timeout, zero repetições. Devolve o texto em bruto ou lança GeminiError, sempre com as métricas. */
-export async function requestGemini(body: Record<string, unknown>, key: string, { fetchFn = fetch, timeoutMs = GEMINI_TIMEOUT_MS, maxChars = MAX_RESPONSE_CHARS }: CallOptions = {}): Promise<GeminiReply> {
+/** Espera exponencial com variação aleatória: entre metade e o total de base, 2×base, … */
+export const retryDelay = (attempt: number, baseMs: number, random: () => number = Math.random) =>
+  Math.round(baseMs * 2 ** (attempt - 1) * (0.5 + random() / 2))
+
+export type HttpResult = { status: number; raw: string; attempts: number }
+
+/**
+ * O pedido HTTP. Repete só o 503, até MAX_ATTEMPTS tentativas e sem passar o tempo total; tudo o resto sai à primeira.
+ * Cada tentativa fica nos logs com o modelo, o número e o HTTP: nunca a chave, o que foi enviado nem a resposta.
+ * Se a rede falhar ou o tempo acabar, lança GeminiError com as tentativas feitas nas métricas.
+ */
+export async function postGemini(body: Record<string, unknown>, key: string, {
+  fetchFn = fetch, timeoutMs = GEMINI_TIMEOUT_MS, retryBaseMs = RETRY_BASE_MS, random = Math.random,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (l) => console.log(l),
+}: CallOptions = {}): Promise<HttpResult> {
   const started = Date.now()
   const signal = AbortSignal.timeout(timeoutMs)
-  let raw = ''
-  const metrics = (): Metrics => ({ model: GEMINI_MODEL, latency_ms: Date.now() - started, ...readUsage(raw) })
+  for (let attempt = 1; ; attempt++) {
+    const line = `gemini: modelo=${GEMINI_MODEL} tentativa=${attempt}/${MAX_ATTEMPTS}`
+    let status: number | undefined
+    try {
+      const res = await fetchFn(GEMINI_ENDPOINT, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        // o modelo e "store" ficam por último: nenhum pedido os muda
+        body: JSON.stringify({ ...body, model: GEMINI_MODEL, store: false }),
+        signal,
+        redirect: 'error',
+        cache: 'no-store',
+      })
+      status = res.status
+      const raw = await res.text()
+      const wait = retryDelay(attempt, retryBaseMs, random)
+      if (status === 503 && attempt < MAX_ATTEMPTS && Date.now() - started + wait < timeoutMs) {
+        log(`${line} http=503 repete_em_ms=${wait}`)
+        await sleep(wait)
+        continue
+      }
+      log(`${line} http=${status} final`)
+      return { status, raw, attempts: attempt }
+    } catch {
+      const err = new GeminiError(signal.aborted ? 'timeout' : 'rede')
+      log(`${line} http=${status ?? 'nenhum'} ${err.code} final`)
+      err.metrics = { model: GEMINI_MODEL, latency_ms: Date.now() - started, attempts: attempt }
+      throw err
+    }
+  }
+}
+
+/** Um pedido (com a repetição do 503). Devolve o texto em bruto ou lança GeminiError, sempre com as métricas. */
+export async function requestGemini(body: Record<string, unknown>, key: string, options: CallOptions = {}): Promise<GeminiReply> {
+  const started = Date.now()
+  const { status, raw, attempts } = await postGemini(body, key, options)
+  const metrics: Metrics = { model: GEMINI_MODEL, latency_ms: Date.now() - started, ...readUsage(raw), attempts, http_status: status }
   try {
-    const res = await fetchFn(GEMINI_ENDPOINT, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      // o modelo e "store" ficam por último: nenhum pedido os muda
-      body: JSON.stringify({ ...body, model: GEMINI_MODEL, store: false }),
-      signal,
-      redirect: 'error',
-      cache: 'no-store',
-    })
-    raw = await res.text()
-    if (!res.ok) throw new GeminiError(res.status === 429 ? 'limite_429' : 'erro_api', res.status, apiReason(raw))
-    return { text: parseText(raw, maxChars), metrics: metrics() }
+    if (status < 200 || status > 299) throw new GeminiError(status === 429 ? 'limite_429' : 'erro_api', status, apiReason(raw))
+    return { text: parseText(raw, options.maxChars ?? MAX_RESPONSE_CHARS), metrics }
   } catch (e) {
-    const err = e instanceof GeminiError ? e : new GeminiError(signal.aborted ? 'timeout' : 'rede')
-    err.metrics = metrics()
+    const err = e instanceof GeminiError ? e : new GeminiError('resposta_invalida')
+    err.metrics = metrics
     throw err
   }
 }
 
 /** Resposta curta para a Sala. */
-export async function askGemini(input: GeminiInput | typeof PRESENCE, key: string, fetchFn: typeof fetch = fetch, timeoutMs = GEMINI_TIMEOUT_MS): Promise<GeminiReply> {
+export async function askGemini(input: GeminiInput | typeof PRESENCE, key: string, options: CallOptions = {}): Promise<GeminiReply> {
   const { text, metrics } = await requestGemini({
     system_instruction: input === PRESENCE ? PRESENCE_INSTRUCTION : SYSTEM_INSTRUCTION,
     input: typeof input === 'string' ? input : JSON.stringify(input),
     generation_config: { max_output_tokens: MAX_OUTPUT_TOKENS, thinking_level: 'low' },
-  }, key, { fetchFn, timeoutMs })
+  }, key, options)
   return { text: cleanAnswer(text), metrics }
 }
 
@@ -315,7 +364,7 @@ type Job = {
   row: Pick<TeamMessage, 'channel' | 'trigger' | 'sync_slot' | 'meeting' | 'reply_to' | 'depth' | 'client_id'>
 }
 
-/** Reserva, uma chamada, publicação e estado. Nunca lança nem repete. */
+/** Reserva, uma chamada, publicação e estado. Nunca lança. */
 async function runJob(job: Job, apiKey: string, deps: GeminiDeps): Promise<GeminiResult> {
   const allowed = async () => {
     const [settings, sentLastHour] = await Promise.all([deps.settings(), deps.sentLastHour()])

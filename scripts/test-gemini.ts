@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import {
   ANSWER_LABEL, GEMINI_ENDPOINT, GEMINI_MODEL, GeminiError, MAX_ANSWER, MAX_QUESTION, MAX_QUESTIONS, MAX_SUMMARY,
-  PRESENCE, PRESENCE_CALL, apiReason, askGemini, buildInput, isPresenceCall, mayAddTaskByToken, mayCallByToken, presenceBlocked, runGeminiPresence, cleanAnswer, parseText, questionsToGemini, redact, runGeminiMeeting, triggersGemini,
+  PRESENCE, PRESENCE_CALL, MAX_ATTEMPTS, apiReason, askGemini, requestGemini, retryDelay, buildInput, isPresenceCall, mayAddTaskByToken, mayCallByToken, presenceBlocked, runGeminiPresence, cleanAnswer, parseText, questionsToGemini, redact, runGeminiMeeting, triggersGemini,
   type GeminiDeps, type Metrics,
 } from '../lib/gemini'
 import { DEFAULT_SETTINGS, SHORT_TASKS, type TeamMessage } from '../lib/team'
@@ -71,7 +71,7 @@ function room(o: { fetchFn?: typeof fetch; key?: string; messages?: TeamMessage[
     },
     ask: (input, k) => {
       log.order.push('chamada')
-      return askGemini(input, k, fetchFn, timeoutMs)
+      return askGemini(input, k, { fetchFn, timeoutMs, sleep: async () => {}, log: (l) => void log.logs.push(l) })
     },
     publish: async (row) => void log.published.push(row),
     setState: async (s, task) => void log.states.push(`${s}: ${task}`),
@@ -105,7 +105,7 @@ t('registo: modelo, tempo e tokens de cada chamada, com ou sem sucesso', async (
   const ok = room({ fetchFn: fakeFetch(() => new Response(JSON.stringify({ ...JSON.parse(reply('ok')), usage }))).fn })
   await runGeminiMeeting(summary, ok.deps)
   const { latency_ms, ...m } = ok.log.metrics[0]!
-  assert.deepEqual(m, { model: GEMINI_MODEL, input_tokens: 120, output_tokens: 30, thought_tokens: 5 })
+  assert.deepEqual(m, { model: GEMINI_MODEL, input_tokens: 120, output_tokens: 30, thought_tokens: 5, attempts: 1, http_status: 200 })
   assert.ok(latency_ms >= 0)
   const bad = room({ fetchFn: fakeFetch(() => new Response('', { status: 503 })).fn })
   await runGeminiMeeting(summary, bad.deps)
@@ -165,11 +165,11 @@ t('sem chave: desligado, sem reserva, sem chamada, sem estado', async () => {
   assert.equal(f.calls.length + log.reserved.length + log.published.length + log.states.length, 0)
 })
 
-/** Uma falha: uma só chamada, conta para o teto, nada publicado, estado de erro, logs sem chave nem conteúdo. */
-async function fails(code: string, o: Parameters<typeof room>[0], calls: Call[]) {
+/** Uma falha: uma só chamada (três se for 503), conta para o teto, nada publicado, estado de erro, logs sem chave nem conteúdo. */
+async function fails(code: string, o: Parameters<typeof room>[0], calls: Call[], expected = 1) {
   const { deps, log } = room(o)
   assert.equal(await runGeminiMeeting(summary, deps), 'erro')
-  assert.equal(calls.length, 1, 'sem repetições')
+  assert.equal(calls.length, expected, 'só o 503 se repete')
   assert.equal(log.published.length, 0)
   assert.equal(log.reserved.length, 1)
   assert.deepEqual(log.finished, [code])
@@ -179,7 +179,7 @@ async function fails(code: string, o: Parameters<typeof room>[0], calls: Call[])
   for (const s of [KEY, summary.body, 'SEGREDO-DA-API']) assert.ok(!all.includes(s))
   // repetir a mesma reunião não volta a chamar
   assert.equal(await runGeminiMeeting(summary, deps), 'sem_reserva')
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, expected)
 }
 
 t('429: erro sem publicação nem repetição', async () => {
@@ -190,7 +190,7 @@ t('429: erro sem publicação nem repetição', async () => {
 t('erro da API (400, 403, 500, 503) e falha de rede', async () => {
   for (const status of [400, 403, 500, 503]) {
     const f = fakeFetch(() => new Response('SEGREDO-DA-API', { status }))
-    await fails(`erro_api_${status}`, { fetchFn: f.fn }, f.calls)
+    await fails(`erro_api_${status}`, { fetchFn: f.fn }, f.calls, status === 503 ? MAX_ATTEMPTS : 1)
   }
   const f = fakeFetch(() => { throw new TypeError(`fetch failed SEGREDO-DA-API ${KEY}`) })
   await fails('rede', { fetchFn: f.fn }, f.calls)
@@ -199,11 +199,51 @@ t('erro da API (400, 403, 500, 503) e falha de rede', async () => {
 t('motivo do erro: só nomes conhecidos, nunca o texto da Google', async () => {
   const err = (code: string) => JSON.stringify({ error: { code, message: `SEGREDO-DA-API ${KEY}` } })
   const f = fakeFetch(() => new Response(err('service_unavailable'), { status: 503 }))
-  await fails('erro_api_503_service_unavailable', { fetchFn: f.fn }, f.calls)
+  await fails('erro_api_503_service_unavailable', { fetchFn: f.fn }, f.calls, MAX_ATTEMPTS)
   const q = fakeFetch(() => new Response(err('quota_exceeded'), { status: 429 }))
   await fails('limite_429_quota_exceeded', { fetchFn: q.fn }, q.calls)
   assert.equal(apiReason('{"error":{"code":503,"status":"UNAVAILABLE"}}'), 'unavailable')
   for (const raw of [err('SEGREDO'), 'null', '<html>', '{}']) assert.equal(apiReason(raw), undefined)
+})
+
+/** Pedidos com respostas em fila; devolve o que aconteceu, com esperas e logs. */
+async function retry(statuses: number[], timeoutMs?: number) {
+  const f = fakeFetch(() => {
+    const status = statuses.shift()!
+    return new Response(status === 200 ? reply('ok') : 'SEGREDO-DA-API', { status })
+  })
+  const waits: number[] = []
+  const logs: string[] = []
+  const r = await requestGemini({ input: 'PEDIDO-PRIVADO' }, KEY, { fetchFn: f.fn, timeoutMs, random: () => 1, sleep: async (ms) => void waits.push(ms), log: (l) => void logs.push(l) })
+    .catch((e: GeminiError) => e)
+  assert.ok(!/SEGREDO|PRIVADO/.test(logs.join()) && !logs.join().includes(KEY))
+  return { r, waits, logs, calls: f.calls.length }
+}
+
+t('503: repete com espera exponencial e fica nos logs; à 3.ª desiste', async () => {
+  const ok = await retry([503, 503, 200])
+  assert.deepEqual([ok.calls, ok.waits], [3, [1000, 2000]])
+  assert.deepEqual([ok.r.metrics!.attempts, ok.r.metrics!.http_status], [3, 200])
+  assert.deepEqual(ok.logs, [
+    `gemini: modelo=${GEMINI_MODEL} tentativa=1/3 http=503 repete_em_ms=1000`,
+    `gemini: modelo=${GEMINI_MODEL} tentativa=2/3 http=503 repete_em_ms=2000`,
+    `gemini: modelo=${GEMINI_MODEL} tentativa=3/3 http=200 final`,
+  ])
+  const bad = await retry([503, 503, 503, 200])
+  assert.equal(bad.calls, MAX_ATTEMPTS)
+  assert.ok(bad.r instanceof GeminiError && bad.r.status === 503)
+  assert.match(bad.logs.at(-1)!, /tentativa=3\/3 http=503 final/)
+})
+
+t('só o 503 se repete; um erro diferente a meio pára; sem tempo não espera', async () => {
+  for (const s of [400, 401, 402, 403, 404, 429, 500, 502, 504]) assert.equal((await retry([s, 200])).calls, 1, String(s))
+  const mid = await retry([503, 429, 200])
+  assert.ok(mid.calls === 2 && mid.r instanceof GeminiError && mid.r.code === 'limite_429')
+  assert.deepEqual(await retry([503, 200], 900).then((x) => [x.calls, x.waits]), [1, []])
+})
+
+t('espera: variação entre metade e o total, a dobrar', () => {
+  assert.deepEqual([retryDelay(1, 1000, () => 0), retryDelay(1, 1000, () => 1), retryDelay(2, 1000, () => 0), retryDelay(2, 1000, () => 1)], [500, 1000, 1000, 2000])
 })
 
 t('timeout: aborta mesmo o pedido, ou o corpo da resposta', async () => {
@@ -316,13 +356,13 @@ t('presença: 1 chamada, resposta no geral, estado vivo, nada da Sala enviado', 
   assert.deepEqual(log.states, [`a_trabalhar: ${SHORT_TASKS[0]}`, 'parado: Online na Sala'])
 })
 
-t('presença: falha = 1 chamada, sem repetição, sem publicação, com o motivo', async () => {
+t('presença: falha = 1 chamada (3 no 503), sem publicação, com o motivo', async () => {
   for (const [status, detail] of [[429, 'limite grátis da API atingido'], [401, 'a Google não aceitou a chave (HTTP 401)'], [403, 'a chave ou o projeto não têm permissão (HTTP 403)'], [404, 'o modelo não está disponível (HTTP 404)'], [503, 'o serviço da Google está sobrecarregado ou em baixo (HTTP 503)']] as const) {
     const f = fakeFetch(() => new Response('SEGREDO-DA-API', { status }))
     const { deps, log } = room({ fetchFn: f.fn, ...night })
     assert.deepEqual(await runGeminiPresence(call(), deps), { outcome: 'erro', detail })
     assert.equal((await runGeminiPresence(call(), deps)).outcome, 'sem_reserva') // a mesma mensagem não gasta duas
-    assert.equal(f.calls.length, 1)
+    assert.equal(f.calls.length, status === 503 ? MAX_ATTEMPTS : 1)
     assert.equal(log.published.length, 0)
     assert.ok(!log.logs.join().includes('SEGREDO-DA-API') && !log.logs.join().includes(KEY))
   }
