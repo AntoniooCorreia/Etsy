@@ -5,7 +5,7 @@ import { agentFromRequest } from '@/lib/team'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-export const maxDuration = 120
+export const maxDuration = 300
 
 /** Diagnóstico da ligação ao Gemini (Muse ou Claude, por token). O corpo do pedido é ignorado. No máximo 2 chamadas por dia, dentro do teto. */
 export async function POST(req: Request) {
