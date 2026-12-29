@@ -29,7 +29,9 @@ export type Actor = 'muse' | 'antonio'
 /** Quem pode meter tarefas. O Claude entra só aqui: nunca é um Actor, por isso não liga, não muda tetos e não decide. */
 export type TaskAuthor = Actor | 'claude'
 
+/** Total, com as repetições de um 503 e as esperas (cerca de 5 s e 10 s). */
 const TASK_TIMEOUT_MS = 120_000
+const TASK_RETRY_BASE_MS = 5_000
 const TASK_MAX_CHARS = 600_000
 /** As rotas têm 300 s: só se começa outra tarefa se couberem a chamada (120 s) e os ficheiros. */
 const START_BEFORE_MS = 140_000
@@ -80,7 +82,7 @@ const realDeps: QueueDeps = {
     const { error } = await db().storage.from(FILES_BUCKET).upload(path, f.bytes, { contentType: f.tipo, upsert: true })
     if (error) throw error
   },
-  ask: (body, key) => requestGemini(body, key, { timeoutMs: TASK_TIMEOUT_MS, maxChars: TASK_MAX_CHARS }),
+  ask: (body, key) => requestGemini(body, key, { timeoutMs: TASK_TIMEOUT_MS, maxChars: TASK_MAX_CHARS, retryBaseMs: TASK_RETRY_BASE_MS }),
   build: buildProductFiles,
   post: insertMessage,
   setState: (estado, tarefa) => setPresence('gemini', { estado, tarefa }, { keepExternal: true }),

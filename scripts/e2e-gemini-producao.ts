@@ -121,7 +121,7 @@ async function main() {
   fs.writeFileSync(`${OUT}/gemini-falha`, '')
   await api('producao', MUSE, { teto_dia: 10, teto_tarefas: 8 })
   const failed = await until(third.json.id, ['failed'])
-  ok(`falha 503: uma chamada, motivo «${failed.chamadas[0].error_code}», sem repetição`, failed.chamadas.length === 1 && !JSON.stringify(failed).includes('texto da Google') && (await api('producao', MUSE)).json.estado === 'erro')
+  ok(`falha 503: uma chamada do teto, motivo «${failed.chamadas[0].error_code}»`, failed.chamadas.length === 1 && !JSON.stringify(failed).includes('texto da Google') && (await api('producao', MUSE)).json.estado === 'erro')
 
   // 6. o Office, com a sessão do António
   const { chromium } = createRequire(import.meta.url)('playwright')
