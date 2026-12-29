@@ -17,6 +17,7 @@
     "test:alura": "tsx scripts/test-alura.tsx",
     "test:telemovel": "tsx scripts/test-telemovel.tsx",
     "test:gemini": "tsx scripts/test-gemini.ts",
+    "test:gemini-diagnostico": "tsx scripts/test-gemini-diagnostico.ts",
     "test:kpis": "tsx scripts/test-kpis.ts",
     "test:kpis-vivo": "tsx scripts/test-kpis-vivo.ts",
     "test:kpis-vivo-ui": "tsx scripts/test-kpis-vivo-ui.tsx",
