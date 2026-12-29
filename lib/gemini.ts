@@ -148,6 +148,8 @@ export function buildInput(summary: Pick<TeamMessage, 'id' | 'body'>, meetingMes
 export type GeminiReply = { text: string; metrics: Metrics }
 export type CallOptions = {
   fetchFn?: typeof fetch; timeoutMs?: number; maxChars?: number
+  /** só o diagnóstico o usa, com nomes fixos no código */
+  model?: string
   /** espera antes da 2.ª tentativa; a da 3.ª é o dobro */
   retryBaseMs?: number
   sleep?: (ms: number) => Promise<void>
@@ -167,20 +169,20 @@ export type HttpResult = { status: number; raw: string; attempts: number }
  * Se a rede falhar ou o tempo acabar, lança GeminiError com as tentativas feitas nas métricas.
  */
 export async function postGemini(body: Record<string, unknown>, key: string, {
-  fetchFn = fetch, timeoutMs = GEMINI_TIMEOUT_MS, retryBaseMs = RETRY_BASE_MS, random = Math.random,
+  fetchFn = fetch, timeoutMs = GEMINI_TIMEOUT_MS, model = GEMINI_MODEL, retryBaseMs = RETRY_BASE_MS, random = Math.random,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (l) => console.log(l),
 }: CallOptions = {}): Promise<HttpResult> {
   const started = Date.now()
   const signal = AbortSignal.timeout(timeoutMs)
   for (let attempt = 1; ; attempt++) {
-    const line = `gemini: modelo=${GEMINI_MODEL} tentativa=${attempt}/${MAX_ATTEMPTS}`
+    const line = `gemini: modelo=${model} tentativa=${attempt}/${MAX_ATTEMPTS}`
     let status: number | undefined
     try {
       const res = await fetchFn(GEMINI_ENDPOINT, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         // o modelo e "store" ficam por último: nenhum pedido os muda
-        body: JSON.stringify({ ...body, model: GEMINI_MODEL, store: false }),
+        body: JSON.stringify({ ...body, model, store: false }),
         signal,
         redirect: 'error',
         cache: 'no-store',
@@ -198,7 +200,7 @@ export async function postGemini(body: Record<string, unknown>, key: string, {
     } catch {
       const err = new GeminiError(signal.aborted ? 'timeout' : 'rede')
       log(`${line} http=${status ?? 'nenhum'} ${err.code} final`)
-      err.metrics = { model: GEMINI_MODEL, latency_ms: Date.now() - started, attempts: attempt }
+      err.metrics = { model, latency_ms: Date.now() - started, attempts: attempt }
       throw err
     }
   }

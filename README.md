@@ -116,7 +116,7 @@ Quando o Muse publica o `resumo` de uma reunião (06:30 ou 20:30), o servidor en
 - **Chamar fora das reuniões:** botão **Chamar Gemini** no Office (sessão do António), ou `POST /api/sala/gemini` com o token do Muse, que atende o último pedido «@gemini marca presença» do António no Geral. É 1 chamada de presença, gasta o mesmo teto e não envia nada da Sala.
 - **Falha:** não publica nada; fica o código do erro em `shop.gemini_calls` e no estado do Gemini.
 - **Desligar:** botão do Gemini (ou a pausa) no Office, ou apagar a variável e fazer redeploy.
-- **Diagnóstico:** `POST /api/sala/gemini/diagnostico` com o token do Muse ou do Claude. Lista os modelos, faz um pedido curto com a configuração das tarefas e, só se der 5xx, um pedido mínimo para comparar, sempre com a chave configurada. Devolve hora, HTTP, tentativas e mensagem da Google (nunca a chave). Gasta no máximo 2 chamadas do teto, uma vez por dia. Testes: `npm run test:gemini-diagnostico`.
+- **Diagnóstico:** `POST /api/sala/gemini/diagnostico` com o token do Muse ou do Claude. Lista os modelos e faz o mesmo pedido curto, com a configuração das tarefas, ao modelo em uso e à alternativa (`gemini-3.6-flash`), sempre com a chave configurada. Devolve hora, HTTP, tentativas e mensagem da Google (nunca a chave). Gasta no máximo 2 chamadas do teto, uma vez por dia. Testes: `npm run test:gemini-diagnostico`.
 
 ### Gemini assume produção (quando o Claude está sem uso)
 
