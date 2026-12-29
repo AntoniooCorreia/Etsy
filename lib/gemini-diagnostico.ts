@@ -20,7 +20,7 @@ const MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models?page
 const TIMEOUT_MS = 30_000
 const PROMPT = 'Responde só: ok'
 // a tabela só aceita "AAAA-MM-DD chamada <uuid>"; ids fixos = uma vez por dia cada
-const SLOT = { tarefa: 'd1a90000-0000-4000-8000-000000000001', comparacao: 'd1a90000-0000-4000-8000-000000000002' }
+const SLOT = { tarefa: 'd1a90000-0000-4000-8000-000000000003', comparacao: 'd1a90000-0000-4000-8000-000000000004' }
 
 export type Probe = {
   teste: string; modelo: string | null; inicio: string; latencia_ms: number; http: number | null
