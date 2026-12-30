@@ -5,6 +5,7 @@ import { after } from 'next/server'
 import { redirect } from 'next/navigation'
 import { setSetting } from '@/lib/db'
 import { disconnectEtsy, sendListingToEtsy, syncListingState } from '@/lib/etsy'
+import { replaceDraftFiles } from '@/lib/draft-files'
 import { displayName, getListing, listListings, updateListing } from '@/lib/listings'
 import { runPruner } from '@/lib/pruner'
 import { verifiedAdmin } from '@/lib/session'
@@ -68,6 +69,22 @@ export async function syncOne(formData: FormData) {
   }
   revalidatePath('/admin', 'layout')
   go(`/admin/anuncios/${id}`, 'Estado atualizado a partir do Etsy.')
+}
+
+export async function replaceFiles(formData: FormData) {
+  await guard()
+  const id = String(formData.get('id'))
+  const listing = await getListing(id)
+  if (!listing) go('/admin/anuncios', 'Anúncio não encontrado.', 'error')
+  let msg = ''
+  try {
+    const files = await replaceDraftFiles(listing)
+    msg = `${files.length} ficheiros no rascunho: ${files.map((f) => f.name).join(', ')}.`
+  } catch (e) {
+    go(`/admin/anuncios/${id}`, errText(e), 'error')
+  }
+  revalidatePath('/admin', 'layout')
+  go(`/admin/anuncios/${id}`, msg)
 }
 
 export async function syncAll() {

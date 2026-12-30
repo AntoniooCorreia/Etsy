@@ -8,7 +8,8 @@ import { categoryChecks, deliveryOf, displayName, driveFolder, driveThumb, getLi
 import { categoryLabel } from '@/lib/taxonomy'
 import { CRAFT_LOG, type CraftLog } from '@/lib/craft-type'
 import { getSetting } from '@/lib/db'
-import { sendOne, setStatus, syncOne } from '../../actions'
+import { buyerFiles } from '@/lib/draft-files'
+import { replaceFiles, sendOne, setStatus, syncOne } from '../../actions'
 import { Badge, CategoryCheck, Flash, money, when } from '../../ui'
 import { Submit } from '../../submit'
 
@@ -45,6 +46,12 @@ export default async function ListingDetail({
           {l.etsy_listing_id && l.status === 'sending' && <span className="muted">Ainda a enviar. O botão para abrir no Etsy aparece quando o rascunho estiver completo.</span>}
           {l.etsy_listing_id && l.status !== 'sending' && <a className="btn accent" href={etsyEditUrl(l.etsy_listing_id)} target="_blank" rel="noreferrer">Abrir no Etsy</a>}
           {l.etsy_listing_id && <form action={syncOne}><input type="hidden" name="id" value={l.id} /><Submit pending="A atualizar…">Atualizar estado</Submit></form>}
+          {l.etsy_listing_id && l.status === 'draft' && buyerFiles(l).length > 0 && (
+            <form action={replaceFiles}>
+              <input type="hidden" name="id" value={l.id} />
+              <Submit className="btn primary" pending="A anexar os ficheiros… (até 2 minutos)">Anexar os {buyerFiles(l).length} ficheiros ao rascunho</Submit>
+            </form>
+          )}
           {canSend && (
             <form action={sendOne}>
               <input type="hidden" name="id" value={l.id} />
