@@ -18,7 +18,7 @@ export type Listing = {
   sheets_drive_id: string | null
   delivery_drive_id: string | null
   format: string | null
-  deliverables: { label: string; sub?: string; button: string; url?: string; drive_id?: string }[]
+  deliverables: { label: string; sub?: string; button: string; url?: string; drive_id?: string; file?: string; bytes?: number }[]
   steps: string[] | null
   drive_folder_id: string | null
   status: ListingStatus

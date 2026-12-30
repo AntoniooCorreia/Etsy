@@ -116,6 +116,7 @@ export async function etsyFetch(path: string, init: RequestInit = {}, auth = tru
     const wait = Number(res.headers.get('retry-after') ?? NaN)
     throw new EtsyError(`Etsy ${init.method ?? 'GET'} ${path} → ${res.status}: ${(await res.text()).slice(0, 400)}`, res.status, Number.isFinite(wait) ? wait : null)
   }
+  if (res.status === 204) return null // apagar um ficheiro responde sem corpo
   return res.json()
 }
 
